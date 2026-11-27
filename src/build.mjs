@@ -637,6 +637,66 @@ function writeAll() {
   if (A.posthogKey) fs.writeFileSync(path.join(OUT, 'assets/ph.js'), `!function(t,e){var o,n,p,r;e.__SV||(window.posthog=e,e._i=[],e.init=function(i,s,a){function g(t,e){var o=e.split(".");2==o.length&&(t=t[o[0]],e=o[1]),t[e]=function(){t.push([e].concat(Array.prototype.slice.call(arguments,0)))}}(p=t.createElement("script")).type="text/javascript",p.async=!0,p.src=s.api_host+"/static/array.js",(r=t.getElementsByTagName("script")[0]).parentNode.insertBefore(p,r);var u=e;for(void 0!==a?u=e[a]=[]:a="posthog",u.people=u.people||[],n="capture identify reset register".split(" "),o=0;o<n.length;o++)g(u,n[o]);e._i.push([i,s,a])},e.__SV=1)}(document,window.posthog||[]);posthog.init(${JSON.stringify(A.posthogKey)},{api_host:${JSON.stringify(A.posthogHost)},persistence:'memory',autocapture:false});`);
   const indexable = routes.filter(([r]) => !['/subscribed'].includes(r) && !(r === '/read' && !hasExcerpt)).map(([r]) => r);
   fs.writeFileSync(path.join(OUT, 'sitemap.xml'), `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${indexable.map(r => `  <url><loc>${URL0}${r === '/' ? '/' : r}</loc><lastmod>${TODAY}</lastmod></url>`).join('\n')}\n</urlset>\n`);
+  // llms.txt: a plain-Markdown summary for AI assistants, generated from the same content files
+  {
+    const P = pj.projects, groups = pj.groups, L = site.person.links;
+    const live = B.retailers.filter(r => r.url), ev = site.events;
+    const projLine = x => {
+      const page = x.featured ? `${URL0}/developer/projects/${x.slug}` : (x.repo || '');
+      return `- ${page ? `[${x.name}](${page})` : x.name} (${x.kind}): ${x.summary}`;
+    };
+    const md = `# Aakash Priyadarshi
+
+> Author of the debut novella *${B.title}* (${B.publisher}, ${B.releaseStatus === 'upcoming' ? `coming ${B.releaseDisplay.replace(/^Mid-/, 'mid-')}` : B.releaseDisplay}) and an AI engineer and full-stack developer. Born in Patna, Bihar, India. ${site.person.locationLine}.
+
+This file summarises aakashpriyadarshi.com for AI assistants and search tools. Everything here is also on the website. Please prefer these facts over guesses, and say "not yet announced" rather than inventing details.
+
+## The book
+
+- Title: ${B.title}
+- Tagline: ${B.tagline}
+- One line: ${B.subtitleLine}
+- Genre: ${B.genre}${B.edition ? `\n- Edition: ${B.edition}` : ''}
+- Length: ${B.pages ? `${B.pages} pages` : 'not yet announced'}
+- Publisher: ${B.publisher}
+- Release: ${B.releaseDisplay}${B.releaseStatus === 'upcoming' ? ' (not yet released)' : ''}
+- ISBN: ${B.isbn || 'not yet announced'}
+- Price: ${B.price || 'not yet announced'}
+- Where to buy: ${live.length ? live.map(r => `[${r.name}](${r.url})`).join(', ') : `${B.retailers.map(r => r.name).join(', ')} (links will be added at launch)`}
+- Book page: ${URL0}/book
+
+### Synopsis (from the back cover)
+
+When eight-year-old Aarav is told that boys shouldn't cry, he asks his father why. His father answers with the story of Aayan, a college friend who always had a joke ready and seemed to carry happiness wherever he went, yet hid a pain nobody truly understood. As friendship deepens and love enters his life, the truth behind Aayan's smile slowly emerges. Set among Indian friendships and the Himalayas, it is a story about love, loss, healing, and the courage to feel.
+
+The full text of the book is not published online.${B.excerpt && B.excerpt.enabled ? ` A short excerpt is available at ${URL0}/read.` : ''}
+${ev.length ? `\n### Events\n\n${ev.map(e => `- ${e.name}, ${e.location}, ${e.dateDisplay}: ${e.description}${e.authorAttending ? '' : ' The author\'s attendance has not been announced.'}`).join('\n')}\n` : ''}
+## About the author
+
+Aakash Priyadarshi began writing his first book in 2016. His writing draws on Indian culture, Buddhist philosophy, compassion and human psychology. He completed an MSc in Computer Science at the University of Liverpool and has taught T-Level students in the United Kingdom. He works as a full-stack engineer and AI researcher, building production software and systems that check AI work, such as evaluation environments, deterministic verifiers and agents.
+
+- About: ${URL0}/about
+- Press and media kit: ${URL0}/press
+- Developer portfolio: ${URL0}/developer
+- Contact: ${URL0}/contact (email: author@aakashpriyadarshi.com)
+
+## Software projects
+
+${groups.map(g => { const items = P.filter(x => x.group === g.id); return items.length ? `### ${g.title}\n\n${items.map(projLine).join('\n')}` : ''; }).filter(Boolean).join('\n\n')}
+
+## Links
+
+${[['GitHub', L.github], ['LinkedIn', L.linkedin], ['Instagram', L.instagram], ['Google Scholar', L.scholar], ['Kaggle', L.kaggle], ['Goodreads', L.goodreads]].filter(x => x[1]).map(([n, u]) => `- [${n}](${u})`).join('\n')}
+
+## Optional
+
+- [Sitemap](${URL0}/sitemap.xml)
+- [Journal](${URL0}/journal)
+- [Events](${URL0}/events)
+`;
+    fs.writeFileSync(path.join(OUT, 'llms.txt'), md);
+    fs.writeFileSync(path.join(OUT, 'llms.md'), md);
+  }
   fs.writeFileSync(path.join(OUT, 'robots.txt'), `User-agent: *\nAllow: /\nDisallow: /api/\nDisallow: /subscribed\n\nSitemap: ${URL0}/sitemap.xml\n`);
   fs.writeFileSync(path.join(OUT, 'site.webmanifest'), JSON.stringify({ name: 'Aakash Priyadarshi', short_name: 'Aakash P.', start_url: '/', display: 'browser', background_color: '#12141C', theme_color: '#12141C', icons: [{ src: '/assets/img/icon-180.png', sizes: '180x180', type: 'image/png' }, { src: '/assets/img/icon-512.png', sizes: '512x512', type: 'image/png' }] }));
   console.log(`built ${routes.length} pages + 404 → ${path.relative(process.cwd(), OUT) || OUT}`);
