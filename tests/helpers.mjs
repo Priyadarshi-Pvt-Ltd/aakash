@@ -1,0 +1,95 @@
+// Test helpers: in-process mocks of Kit, Resend and Turnstile, and a launcher for the real server as a child process.
+// Nothing here talks to the real services, so tests never send email or touch real subscribers.
+import http from 'node:http';
+import { spawn, execFileSync } from 'node:child_process';
+import path from 'node:path';
+import fs from 'node:fs';
+
+export const ROOT = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..');
+export const DIST = path.join(ROOT, 'dist');
+
+export function build(env = {}) {
+  execFileSync(process.execPath, [path.join(ROOT, 'src/build.mjs')], { cwd: ROOT, env: { ...process.env, ...env }, stdio: 'pipe' });
+  return JSON.parse(fs.readFileSync(path.join(ROOT, '.build/routes.json'), 'utf8'));
+}
+
+const readBody = req => new Promise(r => { let b = ''; req.on('data', c => b += c); req.on('end', () => r(b)); });
+
+// One mock server that answers like Kit v4, Resend and Turnstile siteverify. Behaviour is driven by `state`.
+export async function startMocks() {
+  const state = {
+    calls: [],                 // { svc, method, path, body, headers }
+    kit: { subscribers: new Map(), failNext: [], authFail: false, tagFail: false, lookupFail: false },
+    resend: { verified: true, failTimes: 0, sent: [] },
+    turnstile: { success: true, action: null, hostname: '127.0.0.1', status: 200 }
+  };
+  let nextId = 1000;
+  const server = http.createServer(async (req, res) => {
+    const raw = await readBody(req); let body = null; try { body = raw ? JSON.parse(raw) : null; } catch { body = raw; }
+    const url = new URL(req.url, 'http://x'), p = url.pathname;
+    const send = (s, o, h = {}) => { res.writeHead(s, { 'Content-Type': 'application/json', ...h }); res.end(JSON.stringify(o)); };
+    // Turnstile
+    if (p === '/turnstile') {
+      const form = new URLSearchParams(raw);
+      state.calls.push({ svc: 'turnstile', method: req.method, path: p, body: Object.fromEntries(form) });
+      if (state.turnstile.status !== 200) return send(state.turnstile.status, {});
+      if (form.get('response') === 'XXXX.DUMMY.TOKEN.XXXX') return send(200, { success: false, 'error-codes': ['invalid-input-response'] });
+      if (!state.turnstile.success) return send(200, { success: false, 'error-codes': ['invalid-input-response'] });
+      return send(200, { success: true, action: state.turnstile.action ?? form.get('response').split(':')[0], hostname: state.turnstile.hostname });
+    }
+    // Resend
+    if (p.startsWith('/resend')) {
+      const rp = p.slice('/resend'.length);
+      state.calls.push({ svc: 'resend', method: req.method, path: rp, body, headers: req.headers });
+      if (rp === '/domains' && req.method === 'GET') return send(200, { data: [{ id: 'dom1', name: 'aakashpriyadarshi.com', status: state.resend.verified ? 'verified' : 'pending' }] });
+      if (rp === '/domains/dom1') return send(200, { id: 'dom1', name: 'aakashpriyadarshi.com', status: state.resend.verified ? 'verified' : 'pending', records: [] });
+      if (rp === '/emails') {
+        if (state.resend.failTimes > 0) { state.resend.failTimes--; return send(500, { message: 'boom' }); }
+        state.resend.sent.push({ body, idem: req.headers['idempotency-key'] });
+        return send(200, { id: 'email_' + state.resend.sent.length });
+      }
+      return send(404, {});
+    }
+    // Kit
+    if (p.startsWith('/kit')) {
+      const kp = p.slice('/kit'.length), K = state.kit;
+      state.calls.push({ svc: 'kit', method: req.method, path: kp, body });
+      if (K.authFail) return send(401, { errors: ['unauthorised'] });
+      const f = K.failNext.shift(); if (f) return send(f, { errors: ['transient'] }, f === 429 ? { 'Retry-After': '0.05' } : {});
+      if (kp === '/subscribers' && req.method === 'GET') {
+        if (K.lookupFail) return send(500, {});
+        const s = K.subscribers.get(url.searchParams.get('email_address'));
+        return send(200, { subscribers: s ? [s] : [] });
+      }
+      if (kp === '/subscribers' && req.method === 'POST') {
+        let s = K.subscribers.get(body.email_address);
+        if (!s) { s = { id: nextId++, email_address: body.email_address, state: body.state, fields: {} }; K.subscribers.set(body.email_address, s); }
+        else s.state = body.state;
+        return send(201, { subscriber: s });
+      }
+      const put = kp.match(/^\/subscribers\/(\d+)$/);
+      if (put && req.method === 'PUT') { for (const s of K.subscribers.values()) if (s.id === Number(put[1])) Object.assign(s.fields, body.fields || {}); return send(200, {}); }
+      if (/^\/forms\/\d+\/subscribers$/.test(kp)) { const s = K.subscribers.get(body.email_address); return send(201, { subscriber: s || { state: 'inactive' } }); }
+      if (/^\/tags\/\d+\/subscribers$/.test(kp) && req.method === 'POST') return K.tagFail ? send(500, {}) : send(201, {});
+      if (/^\/tags\/\d+\/subscribers$/.test(kp) && req.method === 'GET') return send(200, { subscribers: [] });
+      return send(404, {});
+    }
+    send(404, {});
+  });
+  await new Promise(r => server.listen(0, '127.0.0.1', r));
+  const base = `http://127.0.0.1:${server.address().port}`;
+  return { state, base, close: () => new Promise(r => server.close(r)), reset() { state.calls.length = 0; state.kit.subscribers.clear(); Object.assign(state.kit, { failNext: [], authFail: false, tagFail: false, lookupFail: false }); Object.assign(state.resend, { verified: true, failTimes: 0, sent: [] }); Object.assign(state.turnstile, { success: true, action: null, hostname: '127.0.0.1', status: 200 }); } };
+}
+
+// Start src/server.mjs on a free port. Returns { url, port, logs, stop }.
+export async function startServer(env = {}) {
+  const port = 20000 + Math.floor(Math.random() * 20000);
+  const child = spawn(process.execPath, [path.join(ROOT, 'src/server.mjs')], { cwd: ROOT, env: { ...process.env, PORT: String(port), KIT_RECONCILE: 'off', ...Object.fromEntries(Object.entries(env).map(([k, v]) => [k, String(v).replaceAll('{PORT}', port)])) }, stdio: ['ignore', 'pipe', 'pipe'] });
+  const logs = [];
+  child.stdout.on('data', d => String(d).split('\n').filter(Boolean).forEach(l => { try { logs.push(JSON.parse(l)); } catch { logs.push({ raw: l }); } }));
+  child.stderr.on('data', d => logs.push({ stderr: String(d) }));
+  const url = `http://127.0.0.1:${port}`;
+  for (let i = 0; i < 100; i++) { try { const r = await fetch(url + '/healthz'); if (r.ok) break; } catch {} await new Promise(r => setTimeout(r, 50)); }
+  await new Promise(r => setTimeout(r, 150)); // let startup checks (Resend domain, Turnstile) finish
+  return { url, port, logs, stop: () => new Promise(r => { child.once('exit', r); child.kill('SIGTERM'); }) };
+}

@@ -3,7 +3,7 @@
   "siteUrl": "https://aakashpriyadarshi.com",
   "person": {
     "name": "Aakash Priyadarshi",
-    "email": "aakashm301@gmail.com",
+    "email": "author@aakashpriyadarshi.com",
     "birthplace": "Patna, Bihar, India",
     "locationLine": "Based in India, working internationally across India and the UK",
     "links": {
@@ -14,7 +14,8 @@
       "kaggle": "https://kaggle.com/aakash-priyadarshi",
       "goodreads": ""
     },
-    "cvFile": ""
+    "cvFile": "",
+    "cvUpdated": ""
   },
   "book": {
     "title": "A Happy Man Who Didn't Cry",
@@ -45,7 +46,7 @@
       }
     ],
     "excerpt": {
-      "enabled": true,
+      "enabled": false,
       "title": "Chapter 1 · The answer’s yes.",
       "note": ""
     },
@@ -53,7 +54,8 @@
     "reviews": [],
     "bookClubGuide": "",
     "mediaKit": "",
-    "pressRelease": ""
+    "pressRelease": "",
+    "releaseConfirmed": false
   },
   "events": [
     {

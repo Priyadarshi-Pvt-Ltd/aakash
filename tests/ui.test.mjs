@@ -1,0 +1,202 @@
+// Browser tests with Playwright against the real server (development mode, mocked Kit and Resend).
+import { test, before, after } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import { chromium } from 'playwright';
+import { startMocks, startServer, build, ROOT } from './helpers.mjs';
+
+let mocks, srv, browser;
+const allow = new Set(JSON.parse('[' + fs.readFileSync(path.join(ROOT, 'src/server.mjs'), 'utf8').match(/const EVENTS = new Set\(\[([\s\S]*?)\]\)/)[1].replace(/'/g, '"') + ']'));
+before(async () => {
+  build();
+  mocks = await startMocks();
+  srv = await startServer({ KIT_API_KEY: 'k', KIT_API_BASE: mocks.base + '/kit', RESEND_API_KEY: 'r', RESEND_API_BASE: mocks.base + '/resend' });
+  browser = await chromium.launch();
+});
+after(async () => { await browser?.close(); await srv?.stop(); await mocks?.close(); });
+
+async function open(pathname, opts = {}) {
+  const ctx = await browser.newContext({ viewport: { width: 1280, height: 860 }, ...opts });
+  const page = await ctx.newPage();
+  const events = [], errors = [];
+  page.on('pageerror', e => errors.push(String(e)));
+  page.on('request', r => { if (r.url().endsWith('/api/event')) { try { events.push(JSON.parse(r.postData()).name); } catch {} } });
+  await page.route(/challenges\.cloudflare\.com|cloudflareinsights\.com/, r => r.abort()); // no third-party calls in tests
+  await page.goto(srv.url + pathname);
+  return { page, ctx, events, errors };
+}
+
+test('3D book: click, keyboard and drag turn the book; analytics event sent', async () => {
+  const { page, ctx, events, errors } = await open('/');
+  const book = page.locator('.b3').first();
+  await book.click({ force: true }); await page.waitForTimeout(300);
+  assert.equal(await book.getAttribute('aria-pressed'), 'true');
+  await book.focus(); await page.keyboard.press('Enter'); await page.waitForTimeout(200);
+  assert.equal(await book.getAttribute('aria-pressed'), 'false');
+  await page.keyboard.press(' '); await page.waitForTimeout(200);
+  assert.equal(await book.getAttribute('aria-pressed'), 'true');
+  const b = await book.boundingBox();
+  await page.mouse.move(b.x + b.width / 2, b.y + b.height / 2); await page.mouse.down();
+  await page.mouse.move(b.x + b.width / 2 - 220, b.y + b.height / 2, { steps: 12 }); await page.mouse.up(); await page.waitForTimeout(1200);
+  assert.equal(await book.getAttribute('aria-pressed'), 'false');
+  assert.match(await book.getAttribute('aria-label'), /back cover|front cover/);
+  assert.ok(events.includes('book_turn'));
+  assert.deepEqual(errors, []); await ctx.close();
+});
+
+test('reader: font size and light/sepia/dark controls work and are remembered', async () => {
+  const { page, ctx } = await open('/read');
+  const reader = page.locator('.reader');
+  await page.click('[data-size="2"]'); await page.click('[data-size="2"]');
+  assert.equal(await reader.evaluate(r => r.style.getPropertyValue('--r-size')), '24px');
+  for (const t of ['sepia', 'dark', 'light']) {
+    await page.click(`[data-theme-btn="${t}"]`);
+    assert.equal(await reader.getAttribute('data-theme'), t);
+    assert.equal(await page.getAttribute(`[data-theme-btn="${t}"]`, 'aria-pressed'), 'true');
+  }
+  await page.click('[data-theme-btn="sepia"]'); await page.reload();
+  assert.equal(await page.locator('.reader').getAttribute('data-theme'), 'sepia');
+  for (let i = 0; i < 10; i++) await page.click('[data-size="-2"]');
+  assert.equal(await page.locator('.reader').evaluate(r => r.style.getPropertyValue('--r-size')), '16px'); // clamped
+  await ctx.close();
+});
+
+test('developer projects: filters show only matching projects and update the count', async () => {
+  const { page, ctx, events } = await open('/developer');
+  const total = await page.locator('.proj').count();
+  const filters = await page.locator('.filters button').evaluateAll(bs => bs.map(b => b.getAttribute('data-filter')));
+  for (const f of filters.filter(f => f !== 'all')) {
+    await page.click(`.filters button[data-filter="${f}"]`);
+    const shown = await page.locator('.proj:not([hidden])').evaluateAll(ps => ps.map(p => p.getAttribute('data-tags')));
+    assert.ok(shown.length > 0 && shown.length <= total, f);
+    assert.ok(shown.every(t => t.split(' ').includes(f)), f);
+    assert.equal(await page.getAttribute(`.filters button[data-filter="${f}"]`, 'aria-pressed'), 'true');
+  }
+  await page.click('.filters button[data-filter="all"]');
+  assert.equal(await page.locator('.proj:not([hidden])').count(), total);
+  assert.ok(events.includes('project_filter'));
+  await ctx.close();
+});
+
+test('mode switch plays the wipe and lands on the developer side', async () => {
+  const { page, ctx, events } = await open('/');
+  await page.click('.mode-switch a[data-mode-link="developer"]');
+  await page.waitForSelector('.wipe.cover', { timeout: 2000 });
+  await page.waitForURL(/\/developer$/);
+  assert.equal(await page.getAttribute('html', 'data-mode'), 'developer');
+  assert.ok(events.includes('mode_switch'));
+  await ctx.close();
+});
+
+test('reduced motion: no wipe, no confetti, book still turns', async () => {
+  const { page, ctx } = await open('/', { reducedMotion: 'reduce' });
+  await page.locator('.b3').first().click({ force: true });
+  assert.equal(await page.locator('.b3').first().getAttribute('aria-pressed'), 'true');
+  await page.click('.mode-switch a[data-mode-link="developer"]');
+  await page.waitForURL(/\/developer$/);
+  assert.equal(await page.locator('.wipe').count(), 0);
+  await page.goto(srv.url + '/subscribed'); await page.waitForTimeout(1500);
+  assert.equal(await page.locator('.confetti-layer').count(), 0);
+  const anim = await page.locator('.b3-float').count() ? null : await page.evaluate(() => getComputedStyle(document.querySelector('.yay-check')).animationName);
+  assert.ok(anim === null || anim === 'none');
+  await ctx.close();
+});
+
+test('confirmed page celebrates (with motion) and records the confirmation', async () => {
+  const { page, ctx, events } = await open('/subscribed');
+  await page.waitForSelector('.confetti-layer', { timeout: 2500 });
+  assert.ok(events.includes('signup_confirmed'));
+  await ctx.close();
+});
+
+test('keyboard: skip link first, focus visible, mobile menu opens with Enter and closes with Escape', async () => {
+  const { page, ctx } = await open('/', { viewport: { width: 390, height: 844 } });
+  await page.keyboard.press('Tab');
+  assert.equal(await page.evaluate(() => document.activeElement.className), 'skip');
+  await page.keyboard.press('Enter');
+  assert.match(page.url(), /#main$/);
+  const btn = page.locator('.menu-btn');
+  await btn.focus(); await page.keyboard.press('Enter');
+  assert.equal(await btn.getAttribute('aria-expanded'), 'true');
+  await page.keyboard.press('Escape');
+  assert.equal(await btn.getAttribute('aria-expanded'), 'false');
+  assert.equal(await page.evaluate(() => document.activeElement.classList.contains('menu-btn')), true);
+  await ctx.close();
+});
+
+test('mobile: no horizontal overflow on key pages at 360px', async () => {
+  for (const p of ['/', '/book', '/about', '/quotes', '/journal', '/contact', '/developer', '/read', '/privacy', '/developer/projects/skyguard-ai', '/quotes/2020-03-06-rise-up-in-a-good-way']) {
+    const { page, ctx } = await open(p, { viewport: { width: 360, height: 760 }, isMobile: true, hasTouch: true });
+    await page.waitForTimeout(300);
+    const over = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+    assert.ok(over <= 0, `${p} overflows by ${over}px`);
+    await ctx.close();
+  }
+});
+
+test('newsletter form: client validation, then a successful signup through the server (mock Kit)', async () => {
+  mocks.reset();
+  const { page, ctx, events } = await open('/');
+  const form = page.locator('#newsletter form');
+  await form.scrollIntoViewIfNeeded();
+  await form.locator('input[type=email]').fill('nope');
+  await form.locator('button[type=submit]').click();
+  assert.match(await form.locator('.form-status').innerText(), /valid email/);
+  await form.locator('input[type=email]').fill('ui-test@example.com');
+  await form.locator('button[type=submit]').click();
+  assert.match(await form.locator('.form-status').innerText(), /tick the box/);
+  await form.locator('input[name=consent]').check();
+  await form.locator('button[type=submit]').click();
+  await page.waitForFunction(() => /check your inbox/i.test(document.querySelector('#newsletter .form-status').textContent), null, { timeout: 8000 });
+  assert.ok(mocks.state.calls.some(c => c.svc === 'kit' && c.path.startsWith('/forms/')));
+  assert.ok(events.includes('signup_start') && events.includes('signup_success'));
+  await ctx.close();
+});
+
+test('signed copy request records interest', async () => {
+  mocks.reset();
+  const { page, ctx, events } = await open('/book');
+  const form = page.locator('form[data-signup="signed"]');
+  await form.scrollIntoViewIfNeeded();
+  await form.locator('input[type=email]').fill('signed-ui@example.com');
+  await form.locator('input[name=consent]').check();
+  await form.locator('button[type=submit]').click();
+  await page.waitForFunction(() => /inbox/i.test(document.querySelector('form[data-signup="signed"] .form-status').textContent), null, { timeout: 8000 });
+  assert.ok(events.includes('signed_copy_request'));
+  assert.ok(mocks.state.calls.some(c => c.path === '/tags/26496486/subscribers'));
+  await ctx.close();
+});
+
+test('contact form: field errors, then a message delivered through the server (mock Resend)', async () => {
+  mocks.reset();
+  const { page, ctx, events } = await open('/contact');
+  await page.click('.send-btn');
+  assert.ok(await page.locator('.field.invalid').count() >= 2);
+  await page.fill('[name=name]', 'Test Reader'); await page.fill('[name=email]', 'test.reader@example.com');
+  await page.fill('[name=message]', 'This is a test message from the automated suite.');
+  await page.waitForTimeout(2700);
+  await page.click('.send-btn');
+  await page.waitForSelector('.contact-done:not([hidden])', { timeout: 8000 });
+  assert.equal(mocks.state.resend.sent.length, 1);
+  assert.ok(events.includes('contact_start') && events.includes('contact_success'));
+  await ctx.close();
+});
+
+test('every analytics event sent during these journeys is accepted by the server', async () => {
+  const { page, ctx, events } = await open('/journal');
+  await page.goto(srv.url + '/quotes/2018-02-03-every-race'); await page.goto(srv.url + '/developer/projects/browser-studio');
+  await page.waitForTimeout(300);
+  assert.ok(events.includes('quote_view') && events.includes('project_view'));
+  assert.deepEqual(events.filter(e => !allow.has(e)), []);
+  await ctx.close();
+});
+
+test('quote pages: share button copies the link when native sharing is unavailable', async () => {
+  const { page, ctx } = await open('/quotes/2020-03-06-rise-up-in-a-good-way', { permissions: ['clipboard-read', 'clipboard-write'] });
+  await page.evaluate(() => { delete Navigator.prototype.share; });
+  await page.click('[data-share]');
+  await page.waitForFunction(() => /copied/i.test(document.querySelector('.share-note').textContent));
+  assert.equal(await page.evaluate(() => navigator.clipboard.readText()), 'https://aakashpriyadarshi.com/quotes/2020-03-06-rise-up-in-a-good-way');
+  await ctx.close();
+});

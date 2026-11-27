@@ -1,0 +1,24 @@
+{
+  "_readme": "Thoughts Across the Years (/quotes). Each quote keeps Aakash's original wording and date exactly; do not correct grammar or spelling here. 'lines' are shown as separate lines; 'emphasis' is shown larger after the lines. Add 'source' (exact Instagram or YourQuote post URL) when known. Set 'published': false to hide a quote.",
+  "quotes": [
+    { "slug": "2018-02-03-every-race", "date": "2018-02-03", "theme": "Ambition", "published": true, "source": "",
+      "lines": ["I am gonna win every race of my life. Because I know where's the finishing line is."] },
+    { "slug": "2018-05-20-last-day", "date": "2018-05-20", "theme": "Creation", "published": true, "source": "",
+      "lines": ["If today is the last day of my life, then I am going to spend it like no one has ever had. By building something no one would ever could."] },
+    { "slug": "2019-04-21-god-singing", "date": "2019-04-21", "theme": "Personal growth", "published": true, "source": "", "dialogue": true,
+      "lines": ["Me: Can you hear the god singing.", "He: What?", "Me: He is happy. Because I have passed his another test. I am a better person now."] },
+    { "slug": "2019-04-24-live-forever", "date": "2019-04-24", "theme": "Purpose", "published": true, "source": "",
+      "lines": ["Afraid of death? Learn to live for others and become a reason for someone's smile. And believe me you'll live forever."] },
+    { "slug": "2019-07-20-teach-people", "date": "2019-07-20", "theme": "Learning from hardship", "published": true, "source": "",
+      "lines": ["You teach the people how to treat you.", "Life is unfair to you so that you can learn how many things are there that needs to be cured. So what happened with you doesn't happen with anyone else."] },
+    { "slug": "2020-03-06-rise-up-in-a-good-way", "date": "2020-03-06", "theme": "Compassion", "published": true, "source": "",
+      "lines": ["Whenever a person falls. Either they fall or either they get up again. When they get up again two things happen. Either they make sure everyone suffers the same faith as they did, or either they make sure whatever happens with them never happens with anyone else."],
+      "emphasis": "Rise up in a good way." },
+    { "slug": "2021-08-13-strong-and-weak", "date": "2021-08-13", "theme": "Self-awareness", "published": true, "source": "",
+      "lines": ["I know I'll win because I am strong. (Is overconfidence)", "I know I'll win because I'm weak. (Is a wise person speaking with confidence)"] },
+    { "slug": "2021-10-22-good-is-not-enough", "date": "2021-10-22", "theme": "Realism", "published": true, "source": "",
+      "lines": ["You can be a good person. But still you can be unloved and unwanted.", "You can be a honest and hardworking person. But still you can be financially weak or bad.", "Moral: Only goodness or positivity won't bring you great things. A mixture of both good and bad is needed or the world will devour you."] },
+    { "slug": "2023-10-27-smile-and-cry", "date": "2023-10-27", "theme": "Happiness and sadness", "published": true, "source": "",
+      "lines": ["Living is easy when you smile everyday. Dying is easy when you cry everyday."] }
+  ]
+}

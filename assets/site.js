@@ -25,12 +25,29 @@
     try { if (window.gtag) gtag('event', name, props); } catch (e) {}
   }
   window.apTrack = track;
+  // one view event per page; pages can name a more specific one (project_view, article_view, quote_view, signup_confirmed)
+  (function () {
+    var v = doc.querySelector('[data-view-event]');
+    track('pageview', {});
+    if (v) track(v.getAttribute('data-view-event'), { slug: v.getAttribute('data-slug') || '' });
+  })();
   doc.addEventListener('click', function (e) {
     var a = e.target.closest && e.target.closest('a[href]');
     if (!a) return;
     var kind = a.getAttribute('data-track');
     if (kind) track(kind, { label: a.getAttribute('data-label') || a.textContent.trim().slice(0, 60), href: a.href });
     else if (a.host && a.host !== location.host) track('outbound_click', { href: a.href });
+  });
+
+  /* ---------- share: native share sheet where available, otherwise copy the link ---------- */
+  doc.querySelectorAll('[data-share]').forEach(function (btn) {
+    btn.addEventListener('click', function () {
+      var url = btn.getAttribute('data-url') || location.href, title = btn.getAttribute('data-title') || doc.title, slug = btn.getAttribute('data-slug') || '';
+      var note = btn.parentNode.querySelector('.share-note');
+      function said(t) { if (note) { note.textContent = t; setTimeout(function () { note.textContent = ''; }, 2500); } }
+      if (navigator.share) { navigator.share({ title: title, url: url }).then(function () { track('share', { network: 'native', slug: slug }); }).catch(function () {}); return; }
+      (navigator.clipboard ? navigator.clipboard.writeText(url) : Promise.reject()).then(function () { said('Link copied'); track('share', { network: 'copy', slug: slug }); }, function () { said(url); });
+    });
   });
 
   /* ---------- mobile menu ---------- */
@@ -85,21 +102,21 @@
     return tsLoad;
   }
   function tsMount(form) {
-    var slot = form.querySelector('.ts-slot'), id = null, token = '', waiters = [];
+    var slot = form.querySelector('.ts-slot'), id = null, token = '', waiters = [], failed = false;
     var h = { get: function () {
-      if (!tsKey || !slot) return Promise.resolve('');
+      if (!tsKey || !slot || failed) return Promise.resolve(token);
       if (token) return Promise.resolve(token);
       return new Promise(function (res) { waiters.push(res); setTimeout(function () { res(token); }, 12000); });
     }, reset: function () { token = ''; slot && slot.classList.remove('ts-done'); if (id !== null && window.turnstile) try { turnstile.reset(id); } catch (e) {} } };
     if (!tsKey || !slot) return h;
     var render = function () {
       tsApi().then(function (ts) {
-        if (!ts || id !== null) { if (!ts) waiters.splice(0).forEach(function (w) { w(''); }); return; }
+        if (!ts || id !== null) { if (!ts) { failed = true; waiters.splice(0).forEach(function (w) { w(''); }); } return; }
         id = ts.render(slot, {
           sitekey: tsKey, action: slot.getAttribute('data-action'), appearance: 'interaction-only', size: 'flexible',
           theme: form.closest('.cta-band') ? 'light' : 'dark',
           callback: function (t) { token = t; waiters.splice(0).forEach(function (w) { w(t); }); setTimeout(function () { slot.classList.add('ts-done'); }, 1400); },
-          'expired-callback': function () { token = ''; slot.classList.remove('ts-done'); }, 'error-callback': function () { token = ''; return false; }
+          'expired-callback': function () { token = ''; slot.classList.remove('ts-done'); }, 'error-callback': function () { token = ''; waiters.splice(0).forEach(function (w) { w(''); }); return false; }
         });
       });
     };
@@ -137,7 +154,8 @@
           if (res.ok && res.j.ok) {
             say('success', res.j.message || 'Almost there. Please check your inbox and confirm your subscription.');
             form.querySelectorAll('input,button').forEach(function (el) { if (el.type !== 'hidden') el.disabled = true; });
-            track('signup_success', { form: form.getAttribute('data-signup'), interests: interests.join(',') });
+            track('signup_success', { form: form.getAttribute('data-signup'), interests: interests.concat(hidden).join(','), state: res.j.state || '', partial: !!res.j.partial });
+            if (hidden.indexOf('signed_copies') !== -1 || interests.indexOf('signed_copies') !== -1) track('signed_copy_request', { form: form.getAttribute('data-signup') });
           } else {
             say('error', (res.j && res.j.error) || 'Something went wrong. Please try again in a moment.');
             track('signup_error', { form: form.getAttribute('data-signup'), code: (res.j && res.j.code) || 'unknown' });
@@ -396,7 +414,7 @@
       if (b.hasAttribute('data-theme-btn')) { theme = b.getAttribute('data-theme-btn'); apply(); }
     });
     apply();
-    if (text && text.querySelector('p')) {
+    if (text && text.querySelector('.story p')) {
       track('excerpt_open', {});
       var tick = false;
       window.addEventListener('scroll', function () {

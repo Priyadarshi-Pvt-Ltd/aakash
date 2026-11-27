@@ -7,8 +7,14 @@ const ROOT = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..')
 const OUT = path.join(ROOT, 'dist');
 const site = JSON.parse(fs.readFileSync(path.join(ROOT, 'content/site.json'), 'utf8'));
 const pj = JSON.parse(fs.readFileSync(path.join(ROOT, 'content/projects.json'), 'utf8'));
+const QJ = JSON.parse(fs.readFileSync(path.join(ROOT, 'content/quotes.json'), 'utf8'));
+const CAREER = JSON.parse(fs.readFileSync(path.join(ROOT, 'content/career.json'), 'utf8'));
+const PREVIEW_DRAFTS = process.env.BUILD_DRAFTS === '1'; // local review only: also renders journal drafts (noindex, never deployed)
 const B = site.book, P = site.person, URL0 = site.siteUrl.replace(/\/$/, '');
 const TODAY = new Date().toISOString().slice(0, 10);
+// Release wording: until the date is confirmed, always say "Expected …".
+const REL = B.releaseConfirmed ? B.releaseDisplay : `Expected ${B.releaseDisplay.replace(/^Mid-/, 'mid-')}`;
+const REL_SHORT = B.releaseConfirmed ? B.releaseDisplay : `expected ${B.releaseDisplay.replace(/^Mid-/, 'mid-')}`;
 const ASSET_V = crypto.createHash('sha1').update(fs.readFileSync(path.join(ROOT, 'assets/site.css')) + fs.readFileSync(path.join(ROOT, 'assets/site.js'))).digest('hex').slice(0, 8);
 
 /* ---------------- helpers ---------------- */
@@ -48,6 +54,9 @@ if (A.cloudflareBeaconToken) analytics += `<script defer src="https://static.clo
 if (A.ga4Id) analytics += `<script async src="https://www.googletagmanager.com/gtag/js?id=${esc(A.ga4Id)}"></script><script src="/assets/ga.js"></script>`;
 if (A.posthogKey) analytics += `<script src="/assets/ph.js" defer></script>`;
 
+const preloadImg = n => `<link rel="preload" as="image" type="image/webp" href="/assets/img/${n}.webp?v=${iv(n + '.webp')}" fetchpriority="high">`;
+const pageMeta = new Map(); // route → { noindex, title, desc, og }, used for the sitemap and tests
+
 /* ---------------- layout ---------------- */
 const NAV = {
   author: [['/', 'Home'], ['/book', 'The book'], ['/about', 'About'], ['/journal', 'Journal'], ['/events', 'Events'], ['/contact', 'Contact']],
@@ -67,12 +76,15 @@ function footer(mode) {
   const L = P.links;
   return `<footer class="site-footer"><div class="container">
 <p style="margin:0">© ${new Date().getFullYear()} ${esc(P.name)} · ${esc(P.locationLine)}</p>
-<nav aria-label="Footer"><a href="${mode === 'author' ? '/contact' : '/developer/contact'}">Contact</a>${mode === 'author' ? '<a href="/press">Press</a>' : '<a href="/">Author side</a>'}<a href="/privacy">Privacy</a><a href="${L.instagram}">Instagram</a><a href="${L.linkedin}">LinkedIn</a><a href="${L.github}">GitHub</a><a href="mailto:${P.email}">Email</a></nav>
+<nav aria-label="Footer"><a href="${mode === 'author' ? '/contact' : '/developer/contact'}">Contact</a>${mode === 'author' ? '<a href="/press">Press</a><a href="/quotes">Thoughts</a>' : '<a href="/">Author side</a>'}<a href="/privacy">Privacy</a><a href="${L.instagram}">Instagram</a><a href="${L.linkedin}">LinkedIn</a><a href="${L.github}">GitHub</a><a href="mailto:${P.email}">Email</a></nav>
 </div></footer>`;
 }
-function page({ mode = 'author', title, desc, route, og = mode === 'author' ? 'og-book.jpg' : 'og-developer.jpg', jsonld = [], body, current, noindex = false, bare = false, head = '' }) {
+function page({ mode = 'author', title, desc, route, og = mode === 'author' ? 'og-book.jpg' : 'og-developer.jpg', ogType, jsonld = [], body, current, noindex = false, bare = false, head = '' }) {
   const canonical = URL0 + (route === '/' ? '/' : route);
-  const ld = jsonld.map(j => `<script type="application/ld+json">${JSON.stringify(j).replace(/</g, '\\u003c')}</script>`).join('\n');
+  const ogUrl = /^https?:/.test(og) ? og : og.startsWith('/') ? URL0 + og : `${URL0}/assets/img/${og}`;
+  const nodes = jsonld.flatMap(j => j && j['@graph'] ? j['@graph'] : [j]).filter(Boolean).map(({ '@context': _, ...n }) => n);
+  const ld = nodes.length ? `<script type="application/ld+json">${JSON.stringify({ '@context': 'https://schema.org', '@graph': nodes }).replace(/</g, '\\u003c')}</script>` : '';
+  pageMeta.set(route, { noindex, title, desc, og: ogUrl });
   return `<!doctype html>
 <html lang="en" data-mode="${mode}">
 <head>
@@ -80,23 +92,22 @@ function page({ mode = 'author', title, desc, route, og = mode === 'author' ? 'o
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>${esc(title)}</title>
 <meta name="description" content="${esc(desc)}">
-<link rel="canonical" href="${canonical}">
-${noindex ? '<meta name="robots" content="noindex">' : ''}
+${route === '/404' ? '' : `<link rel="canonical" href="${canonical}">`}
+${noindex ? '<meta name="robots" content="noindex, follow">' : ''}
 <meta name="theme-color" content="${mode === 'author' ? '#12141C' : '#0B0F14'}">
-<meta property="og:type" content="${route.startsWith('/journal/') ? 'article' : route === '/book' ? 'book' : 'website'}">
+<meta property="og:type" content="${ogType || (route.startsWith('/journal/') ? 'article' : route === '/book' ? 'book' : route === '/about' || route === '/developer' ? 'profile' : 'website')}">
 <meta property="og:site_name" content="Aakash Priyadarshi">
 <meta property="og:title" content="${esc(title)}">
 <meta property="og:description" content="${esc(desc)}">
 <meta property="og:url" content="${canonical}">
-<meta property="og:image" content="${URL0}/assets/img/${og}">
+<meta property="og:image" content="${ogUrl}"><meta property="og:image:alt" content="${esc(title)}"><meta property="og:locale" content="en_GB">
 <meta property="og:image:width" content="1200"><meta property="og:image:height" content="630">
 <meta name="twitter:card" content="summary_large_image">
-<meta name="twitter:title" content="${esc(title)}"><meta name="twitter:description" content="${esc(desc)}"><meta name="twitter:image" content="${URL0}/assets/img/${og}">
+<meta name="twitter:title" content="${esc(title)}"><meta name="twitter:description" content="${esc(desc)}"><meta name="twitter:image" content="${ogUrl}">
 ${A.turnstileSiteKey ? `<meta name="turnstile-sitekey" content="${esc(A.turnstileSiteKey)}">` : ''}
 ${A.googleSiteVerification ? `<meta name="google-site-verification" content="${esc(A.googleSiteVerification)}">` : ''}
 <link rel="icon" href="/assets/img/favicon.svg" type="image/svg+xml"><link rel="icon" href="/assets/img/icon-32.png" sizes="32x32"><link rel="apple-touch-icon" href="/assets/img/icon-180.png"><link rel="manifest" href="/site.webmanifest">
-<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Fraunces:ital,opsz,wght@0,9..144,400;0,9..144,600;1,9..144,400&family=Inter:wght@400;500;600&family=Space+Grotesk:wght@500;700&family=JetBrains+Mono:wght@400;600&display=swap">
+${mode === 'author' ? '<link rel="preload" href="/assets/fonts/fraunces.woff2" as="font" type="font/woff2" crossorigin>' : '<link rel="preload" href="/assets/fonts/space-grotesk-700.woff2" as="font" type="font/woff2" crossorigin>'}<link rel="preload" href="/assets/fonts/inter-400.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="/assets/site.css?v=${ASSET_V}">
 ${head}
 ${ld}
@@ -133,8 +144,8 @@ ${hidden.map(h => `<input type="hidden" name="interest" value="${h}">`).join('')
 </form>`;
 }
 const marqueeFacts = () => {
-  const f = [`Coming ${B.releaseDisplay}`, ...B.retailers.map(r => r.name), ...eventsUp.map(e => `${e.name} · ${e.dateDisplay}`), `A novella · ${B.pages} pages`, B.edition].filter(Boolean);
-  const items = f.concat(f).map(t => `<p>${esc(t)}<span aria-hidden="true">✦</span></p>`).join('');
+  const f = [REL, ...B.retailers.map(r => r.name), ...eventsUp.map(e => `${e.name} · ${e.dateDisplay}`), `A novella · ${B.pages} pages`, B.edition].filter(Boolean);
+  const items = f.map(t => `<p>${esc(t)}<span aria-hidden="true">✦</span></p>`).join('') + f.map(t => `<p class="dup">${esc(t)}<span aria-hidden="true">✦</span></p>`).join('');
   return `<section class="marquee-wrap" aria-label="Release highlights"><div class="marquee">${items}</div><p class="sr-only">${f.map(esc).join('. ')}</p></section>`;
 };
 function retailerButtons() {
@@ -143,7 +154,7 @@ function retailerButtons() {
 }
 const eventCard = e => `<div class="event-card"><p class="event-date">${esc(e.dateDisplay.split(' ')[0].slice(0, 3))}<small>${esc(e.dateDisplay.split(' ').slice(-1)[0])}</small></p><p style="margin:0;font-size:15px"><strong>${esc(e.name)}</strong>${e.location ? ` · ${esc(e.location)}` : ''}<br><span class="muted">${esc(e.description)}${e.authorAttending ? '' : ''}</span></p></div>`;
 const FAQ = [
-  ['When does the book come out?', `The release is planned for ${B.releaseDisplay.toLowerCase()}. Join the list and you'll hear the moment it's available.`],
+  ['When does the book come out?', B.releaseConfirmed ? `It comes out ${esc(B.releaseDisplay)}.` : `It is expected in ${esc(B.releaseDisplay.replace(/^Mid-/, 'mid-'))}. The exact date isn't confirmed yet; join the list and you'll hear the moment it's available.`],
   ['Where can I buy it?', retailersLive.length ? `It's available on ${retailersLive.map(r => r.name).join(', ')}.` : `On ${B.retailers.filter(r => r.name !== 'Kindle').map(r => r.name).join(' and ')} once it launches. The links will appear here on launch day.`],
   ['What kind of book is it?', `A short literary novella, ${B.pages} pages, about silence, love, and the courage to heal. You can read it in a weekend.`],
   ['Will there be signed copies?', `Not confirmed yet. If you'd like one, request it on the <a href="/book#signed">book page</a> and you'll be emailed if signed copies become available.`],
@@ -151,27 +162,32 @@ const FAQ = [
 ];
 const faqHtml = FAQ.map(([q, a]) => `<details class="faq rv"><summary>${esc(q)}<span class="plus" aria-hidden="true">+</span></summary><p>${a}</p></details>`).join('');
 
-/* ---------------- structured data ---------------- */
+/* ---------------- structured data: one Person (@id /#person) shared by every page ---------------- */
+const PERSON_ID = URL0 + '/#person', SITE_ID = URL0 + '/#website', BOOK_ID = URL0 + '/book#book';
 const personLD = {
-  '@context': 'https://schema.org', '@type': 'Person', '@id': URL0 + '/#person', name: P.name, url: URL0 + '/',
+  '@type': 'Person', '@id': PERSON_ID, name: P.name, url: URL0 + '/about',
   image: URL0 + '/assets/img/author-mountain.jpg', email: 'mailto:' + P.email,
   jobTitle: ['Author', 'Software engineer', 'AI researcher'], birthPlace: { '@type': 'Place', name: P.birthplace },
-  alumniOf: { '@type': 'CollegeOrUniversity', name: 'University of Liverpool' },
+  alumniOf: [{ '@type': 'CollegeOrUniversity', name: 'University of Liverpool' }, ...CAREER.education.filter(e => e.verified && !/Liverpool/.test(e.org)).map(e => ({ '@type': 'CollegeOrUniversity', name: e.org }))],
   sameAs: Object.values(P.links).filter(Boolean),
-  knowsAbout: ['Literary fiction', 'Artificial intelligence', 'Reinforcement learning', 'AI agents', 'Model evaluation', 'Full-stack software engineering']
+  knowsAbout: ['Literary fiction', 'Artificial intelligence', 'Reinforcement learning', 'AI agents', 'Model evaluation', 'Full-stack software engineering'],
+  subjectOf: { '@id': BOOK_ID }
 };
 const bookLD = {
-  '@context': 'https://schema.org', '@type': 'Book', '@id': URL0 + '/book#book', name: B.title, url: URL0 + '/book',
-  author: { '@id': URL0 + '/#person', '@type': 'Person', name: P.name }, publisher: { '@type': 'Organization', name: B.publisher },
-  image: URL0 + '/assets/img/book-cover.jpg', description: `${B.tagline} ${B.subtitleLine}`, inLanguage: 'en', genre: 'Literary fiction',
-  bookEdition: B.edition,
-  ...(B.isbn ? { isbn: B.isbn } : {}), ...(B.releaseDateISO ? { datePublished: B.releaseDateISO } : {}),
+  '@type': 'Book', '@id': BOOK_ID, name: B.title, url: URL0 + '/book',
+  author: { '@id': PERSON_ID }, publisher: { '@type': 'Organization', name: B.publisher },
+  image: URL0 + '/assets/img/book-cover.jpg', description: `${B.tagline} ${B.subtitleLine}`, inLanguage: 'en', genre: 'Literary fiction', bookFormat: 'https://schema.org/Paperback',
+  bookEdition: B.edition, ...(B.pages && /^\d+$/.test(B.pages) ? { numberOfPages: Number(B.pages) } : {}),
+  ...(B.isbn ? { isbn: B.isbn } : {}), ...(B.releaseConfirmed && B.releaseDateISO ? { datePublished: B.releaseDateISO } : {}),
   ...(retailersLive.length && B.price ? { offers: retailersLive.map(r => ({ '@type': 'Offer', url: r.url, price: B.price.replace(/[^\d.]/g, ''), priceCurrency: /₹|INR/.test(B.price) ? 'INR' : 'USD', availability: 'https://schema.org/InStock' })) } : {})
 };
-const websiteLD = { '@context': 'https://schema.org', '@type': 'WebSite', name: 'Aakash Priyadarshi', url: URL0 + '/', author: { '@id': URL0 + '/#person' } };
+const websiteLD = { '@type': 'WebSite', '@id': SITE_ID, name: 'Aakash Priyadarshi', url: URL0 + '/', inLanguage: 'en', author: { '@id': PERSON_ID }, publisher: { '@id': PERSON_ID } };
+// A WebPage node for each page, tied to the site, plus whatever the page is about.
+const webPage = (route, name, extra = {}) => ({ '@type': 'WebPage', '@id': URL0 + (route === '/' ? '/' : route) + '#page', url: URL0 + (route === '/' ? '/' : route), name, isPartOf: { '@id': SITE_ID }, inLanguage: 'en', ...extra });
+const profilePage = (route, name) => ({ ...webPage(route, name), '@type': 'ProfilePage', mainEntity: { '@id': PERSON_ID } });
 
 /* ---------------- author pages ---------------- */
-const shortBio = `I'm Aakash, a software engineer, AI researcher and entrepreneur, born in Patna, Bihar. I began writing my first book in 2016. My writing is shaped by Indian culture, Buddhist philosophy and a quiet curiosity about the gap between what people show the world and what they carry privately.`;
+const shortBio = `I'm Aakash, a software engineer, AI researcher and entrepreneur from Patna, Bihar. I began writing my first book in 2016, as a student at Galgotias College. My writing is shaped by Indian culture, Buddhist philosophy and a long curiosity about the gap between what people show the world and what they carry privately.`;
 const aboutPills = (withDev = true) => `<div class="row">
 <span class="pw" style="--i:0;animation-delay:.1s"><a class="pill" href="${P.links.instagram}">${icon.ig}Instagram</a></span>
 <span class="pw" style="--i:1;animation-delay:.2s"><a class="pill" href="${P.links.linkedin}">${icon.li}LinkedIn</a></span>
@@ -184,13 +200,13 @@ ${signup({ id, names: true })}
 </div></div></section>`;
 
 const home = page({
-  route: '/', current: '/', title: `Aakash Priyadarshi — author of ${B.title}`,
-  desc: `${B.title}, the debut novella by Aakash Priyadarshi. ${B.subtitleLine} Coming ${B.releaseDisplay}.`,
-  jsonld: [websiteLD, personLD, bookLD],
+  route: '/', current: '/', head: preloadImg('book-cover'), title: `Aakash Priyadarshi — author of ${B.title}`,
+  desc: `${B.title}, the debut novella by Aakash Priyadarshi. ${B.subtitleLine} ${REL}.`,
+  jsonld: [websiteLD, personLD, bookLD, webPage('/', `Aakash Priyadarshi — author of ${B.title}`, { about: { '@id': BOOK_ID } })],
   body: `
 <section id="home" class="container" style="padding-top:88px;padding-bottom:80px"><div class="split">
 <div class="stack">
-<p class="eyebrow in">Debut novella · Coming ${esc(B.releaseDisplay.replace('Mid-', ''))}</p>
+<p class="eyebrow in">Debut novella · <span style="white-space:nowrap">${esc(REL)}</span></p>
 <h1 class="h1">${words('Stories that keep you reading all night.', { load: true, hi: [5, 6], italic: true })}</h1>
 <p class="lead in d5" style="max-width:500px">I spend my days building AI systems and my nights writing fiction. My first book is a novella about silence, love, and the courage to heal.</p>
 <div class="row in d6"><a class="btn btn-primary" href="/book">Discover the book</a><a class="btn btn-ghost" href="#newsletter">Notify me at launch</a></div>
@@ -230,8 +246,8 @@ ${newsletterBand('home')}`
 const themes = ['masculinity', 'friendship', 'family', 'love', 'grief', 'emotional suppression', 'kindness', 'healing'];
 const bookPage = page({
   route: '/book', current: '/book', title: `${B.title} — a novella by Aakash Priyadarshi`,
-  desc: `${B.tagline} ${B.subtitleLine} The debut novella by Aakash Priyadarshi, coming ${B.releaseDisplay} from ${B.publisher}.`,
-  jsonld: [bookLD, personLD],
+  desc: `${B.tagline} ${B.subtitleLine} The debut novella by Aakash Priyadarshi from ${B.publisher}, ${REL_SHORT}.`,
+  jsonld: [websiteLD, personLD, bookLD, webPage('/book', `${B.title} — a novella by Aakash Priyadarshi`, { mainEntity: { '@id': BOOK_ID } })],
   body: `
 <section class="container" style="padding-top:88px;padding-bottom:96px"><div class="split">
 <div class="par" style="position:relative;display:flex;justify-content:center"><div class="glow"></div>${book3d(`Cover of ${B.title}`)}</div>
@@ -244,7 +260,7 @@ const bookPage = page({
 <p><em>${esc(B.title)}</em> is a novella about silence, love, and the courage to heal. It explores masculinity, friendship, family, grief and emotional suppression, and questions the expectation that men must stay strong no matter what they are going through inside.</p>
 </div>
 <dl class="facts in d6">
-<div><dt>Release</dt><dd>${esc(B.releaseDisplay)}</dd></div>
+<div><dt>Release</dt><dd>${esc(REL)}</dd></div>
 <div><dt>Length</dt><dd>Novella · ${esc(B.pages)} pages</dd></div>
 <div><dt>Edition</dt><dd>${esc(B.edition)}</dd></div>
 <div><dt>Publisher</dt><dd>${esc(B.publisher)}</dd></div>
@@ -277,18 +293,18 @@ ${newsletterBand('book')}`
 });
 
 const timeline = [
-  ['2016', 'Where the story began', 'I started writing what would become my first book.'],
+  ['Childhood', 'Patna, Bihar', 'Growing up, I watched Satyamev Jayate and began questioning what society accepted as normal, including what it expected of men and women.'],
+  ['2016', 'Where the story began', 'I joined Galgotias College to study Electronics and Instrumentation Engineering, and started writing what would become my first book.'],
   ['2017 onwards', 'Learning to build', 'My first GitHub projects: software development, mobile apps, and an early fascination with computer vision and autonomous vehicles.'],
-  ['The years between', 'From vision to intelligence', 'My work moved through application development and computer vision towards artificial intelligence.'],
-  ['2024', 'Liverpool', 'I completed my MSc in Computer Science at the University of Liverpool, and taught T-Level students in the United Kingdom.'],
-  ['2026', 'Research and building', 'Deeper into AI research, agents, reinforcement learning and my own ventures.'],
+  ['2018–2023', 'Thoughts across the years', 'I shared short reflections on ambition, kindness and hardship. In 2020 I wrote the line I still return to: “Rise up in a good way.”'],
+  ['2024', 'Liverpool', 'I completed my MSc in Computer Science at the University of Liverpool, and taught computer science in the United Kingdom.'],
   ['2026', 'Becoming an author', `The book begins its publishing journey with ${B.publisher}, nearly ten years after the first pages.`],
   ['January 2027', 'New Delhi World Book Fair', 'The book is planned to be on display at the fair.']
 ];
 const aboutPage = page({
   route: '/about', current: '/about', title: 'About Aakash Priyadarshi — author, engineer, researcher',
   desc: 'Born in Patna, Bihar. Software engineer, AI researcher, entrepreneur and author of the debut novella A Happy Man Who Didn\'t Cry.',
-  jsonld: [personLD],
+  jsonld: [websiteLD, personLD, profilePage('/about', 'About Aakash Priyadarshi')],
   body: `
 <section class="container" style="padding-top:88px;padding-bottom:64px"><div class="split">
 <div class="stack">
@@ -300,13 +316,14 @@ const aboutPage = page({
 </div></section>
 <section class="section" style="padding-top:32px"><div class="narrow prose">
 <p class="rv" style="font-family:var(--font-display);font-size:26px;line-height:1.45;color:var(--fg)">I build software for a living. Writing has always been a different part of who I am.</p>
-<p class="rv">I was born in Patna, Bihar. Today I work as a software engineer, AI researcher and entrepreneur, and I am about to become a published author. I live in India and travel between India and the United Kingdom for work.</p>
-<p class="rv">My interest in technology goes back many years. My GitHub activity begins in 2017, with early experiments in computer vision, autonomous vehicles, mobile applications and software development. Over time that work grew into full-stack engineering, artificial intelligence, autonomous agents, reinforcement learning and building my own ventures. In December 2024 I completed my MSc in Computer Science at the University of Liverpool, and in the United Kingdom I have also taught T-Level students.</p>
-<p class="rv">Writing has been the other constant. I began working on my first book in 2016, long before it was ready to be published. I have always been drawn to human nature, emotions and relationships, and to the way our experiences shape who we become.</p>
-<p class="rv">My writing is influenced by Indian culture, Buddhist philosophy, compassion, human psychology and what I notice in everyday life. I am especially interested in the contradiction between what people show the world and what they live with privately.</p>
-<p class="rv">I believe kindness is not a weakness, that vulnerability does not diminish strength, and that difficult experiences do not have to turn people bitter.</p>
-<p class="rv">My debut novella, <a href="/book"><em>${esc(B.title)}</em></a>, explores masculinity, friendship, family, love, grief, emotional suppression, kindness and healing. It questions the expectation that men must remain emotionally strong regardless of what they are carrying inside. It has taken nearly a decade for the story to travel from its beginnings in 2016 to publication with ${esc(B.publisher)} in 2026.</p>
-<p class="rv">Technology and literature can look like two different worlds, but both let me explore what it means to be human. Through engineering, I try to build systems that solve meaningful problems. Through writing, I explore the questions technology alone cannot answer.</p>
+<p class="rv">Growing up in Patna, Bihar, I experienced both the beautiful and difficult sides of life. My early years were not without challenges. Experiences with bullying, limited resources and struggles with self-confidence gradually shaped my understanding of people and the world around me.</p>
+<p class="rv">As a child, I watched <em>Satyamev Jayate</em>, hosted by Aamir Khan. Its conversations about gender inequality, social injustice and the expectations placed on men and women made me question things that many people around me accepted as normal.</p>
+<p class="rv">When I joined Galgotias College in 2016, I began discovering different aspects of my personality. I became a club head, built meaningful connections, made friends, made mistakes and learned from them. It was also the year I started writing what would become my first book.</p>
+<p class="rv">Over time, I developed a belief that difficult experiences can help us recognise what needs to change, both within ourselves and in society. Rather than allowing those experiences to make me bitter, I wanted to understand them. I began documenting my observations, writing philosophical reflections and exploring human emotions through literature. Some of those early reflections are collected in <a href="/quotes">Thoughts Across the Years</a>.</p>
+<p class="rv">Those thoughts eventually became part of the foundation of my debut book, <a href="/book"><em>${esc(B.title)}</em></a>, a novella about masculinity, friendship, family, love, grief and the courage to feel. It has taken nearly a decade for the story to travel from its beginnings in 2016 to publication with ${esc(B.publisher)}.</p>
+<p class="rv">Alongside writing, I became an engineer. My GitHub activity begins in 2017, and my work has moved from software development and computer vision to full-stack engineering, artificial intelligence, autonomous agents and reinforcement learning. In December 2024 I completed my MSc in Computer Science at the University of Liverpool, and I have taught computer science in the United Kingdom. Today I live in India and travel between India and the UK for work.</p>
+<p class="rv">My writing is influenced by Indian culture, Buddhist philosophy, compassion and what I notice in everyday life. I believe kindness is not a weakness, that vulnerability does not diminish strength, and that difficult experiences do not have to turn people bitter.</p>
+<p class="rv">Through engineering, I explore what technology can become. Through literature, I explore what human beings can become. Both are important parts of who I am.</p>
 </div></section>
 <section class="band-light"><div class="narrow section">
 <p class="eyebrow rv">The journey so far</p>
@@ -317,44 +334,119 @@ ${aboutPills()}
 ${newsletterBand('about')}`
 });
 
-/* journal: publish only files with status: ready in content/journal/*.md */
+/* ---------------- journal ----------------
+   Published essays: content/journal/<slug>.md with `status: ready`. Drafts live in content/journal/drafts/ and are never built for the
+   live site (the Dockerfile deletes them). For a private review build run: BUILD_DRAFTS=1 node src/build.mjs (drafts get noindex + a banner). */
 function md(src) {
   const inline = s => esc(s).replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>').replace(/\*(.+?)\*/g, '<em>$1</em>').replace(/\[(.+?)\]\((https?:\/\/[^)\s]+|\/[^)\s]*)\)/g, '<a href="$2">$1</a>');
   return src.replace(/<!--[\s\S]*?-->/g, '').trim().split(/\n{2,}/).map(b => {
     if (/^### /.test(b)) return `<h3>${inline(b.slice(4))}</h3>`;
     if (/^## /.test(b)) return `<h2>${inline(b.slice(3))}</h2>`;
-    if (/^> /.test(b)) return `<blockquote>${inline(b.replace(/^> ?/gm, ''))}</blockquote>`;
+    if (/^---+$/.test(b.trim())) return '<hr>';
+    const img = b.match(/^!\[(.*?)\]\((\/[^)\s]+)\)(?:\s*\n?\*(.+)\*)?$/);
+    if (img) return `<figure><img src="${esc(img[2])}" alt="${esc(img[1])}" loading="lazy" decoding="async">${img[3] ? `<figcaption>${inline(img[3])}</figcaption>` : ''}</figure>`;
+    if (/^> /.test(b)) return `<blockquote>${b.split(/\n/).map(l => inline(l.replace(/^> ?/, ''))).join('<br>')}</blockquote>`;
     if (/^- /.test(b)) return `<ul>${b.split('\n').map(l => `<li>${inline(l.replace(/^- /, ''))}</li>`).join('')}</ul>`;
     return `<p>${inline(b.replace(/\n/g, ' '))}</p>`;
   }).join('\n');
 }
 function frontmatter(txt) {
   const m = txt.match(/^---\n([\s\S]*?)\n---\n?([\s\S]*)$/); if (!m) return { meta: {}, body: txt };
-  const meta = {}; m[1].split('\n').forEach(l => { const i = l.indexOf(':'); if (i > 0) meta[l.slice(0, i).trim()] = l.slice(i + 1).trim(); });
+  const meta = {}; m[1].split('\n').forEach(l => { const i = l.indexOf(':'); if (i > 0) meta[l.slice(0, i).trim()] = l.slice(i + 1).trim().replace(/^"(.*)"$/, '$1'); });
   return { meta, body: m[2] };
 }
+const readMins = t => Math.max(1, Math.round(t.replace(/<!--[\s\S]*?-->/g, '').split(/\s+/).filter(Boolean).length / 230));
+const fmtDate = iso => { const d = new Date(iso + 'T00:00:00Z'); return isNaN(d) ? iso : d.toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' }); };
 const jdir = path.join(ROOT, 'content/journal');
-const posts = fs.readdirSync(jdir).filter(f => f.endsWith('.md')).map(f => ({ f, ...frontmatter(fs.readFileSync(path.join(jdir, f), 'utf8')) }))
-  .filter(p => p.meta.status === 'ready').sort((a, b) => (b.meta.date || '').localeCompare(a.meta.date || ''));
+const readPosts = (dir, draft) => fs.existsSync(dir) ? fs.readdirSync(dir).filter(f => f.endsWith('.md')).map(f => { const fm = frontmatter(fs.readFileSync(path.join(dir, f), 'utf8')); return { f, draft, ...fm, mins: readMins(fm.body), tags: (fm.meta.tags || '').split(',').map(t => t.trim()).filter(Boolean) }; }) : [];
+const posts = [...readPosts(jdir, false).filter(p => p.meta.status === 'ready' && p.meta.slug), ...(PREVIEW_DRAFTS ? readPosts(path.join(jdir, 'drafts'), true).filter(p => p.meta.slug) : [])]
+  .sort((a, b) => (b.meta.date || '').localeCompare(a.meta.date || '') || (a.meta.order || 99) - (b.meta.order || 99));
+const coverOf = p => p.meta.cover ? (p.meta.cover.startsWith('/') ? p.meta.cover : '/assets/img/journal/' + p.meta.cover) : '';
+const shareRow = (url, title, slug) => `<div class="share" aria-label="Share">
+<span class="faint" style="font-size:14px">Share</span>
+<button type="button" class="chip share-btn" data-share data-url="${esc(url)}" data-title="${esc(title)}" data-slug="${esc(slug)}">Copy link</button>
+<a class="chip" href="https://wa.me/?text=${encodeURIComponent(title + ' ' + url)}" rel="noopener" target="_blank" data-track="share" data-label="whatsapp">WhatsApp</a>
+<a class="chip" href="https://www.linkedin.com/sharing/share-offsite/?url=${encodeURIComponent(url)}" rel="noopener" target="_blank" data-track="share" data-label="linkedin">LinkedIn</a>
+<a class="chip" href="https://x.com/intent/post?text=${encodeURIComponent(title)}&url=${encodeURIComponent(url)}" rel="noopener" target="_blank" data-track="share" data-label="x">X</a>
+<span class="share-note faint" role="status" aria-live="polite" style="font-size:13px"></span></div>`;
+const postCard = (p, i) => `<a class="card fly post-card" style="--x:${[-80, 60, 100][i % 3]}px;--y:120px;--r:${[-6, 5, -4][i % 3]}deg" href="/journal/${esc(p.meta.slug)}">
+${coverOf(p) ? `<img class="post-cover" src="${esc(coverOf(p))}" alt="" loading="lazy" decoding="async">` : ''}
+<span class="chip">${esc(p.meta.category || 'Essay')}${p.draft ? ' · draft' : ''}</span><h2 class="h3">${esc(p.meta.title)}</h2><p class="muted">${esc(p.meta.summary || '')}</p>
+<span class="faint" style="font-size:13px">${p.meta.date ? esc(fmtDate(p.meta.date)) + ' · ' : ''}${p.mins} min read</span><span class="link-arrow">Read</span></a>`;
 const journalPage = page({
   route: '/journal', current: '/journal', title: 'Journal — Aakash Priyadarshi',
   desc: 'Essays on writing, feeling, kindness, and building things, by Aakash Priyadarshi.',
+  noindex: !posts.some(p => !p.draft),
+  jsonld: [websiteLD, personLD, { ...webPage('/journal', 'Journal — Aakash Priyadarshi'), '@type': 'CollectionPage' }],
   body: `
 <section class="container" style="padding-top:88px;padding-bottom:40px"><div class="stack" style="max-width:760px">
 <p class="eyebrow in">Journal</p>
 <h1 class="h1">${words('Notes on writing, feeling and building.', { load: true, hi: [3], italic: true })}</h1>
-<p class="lead in d4">Essays about the ideas behind the book, the slow work of writing it, and the space where technology and literature meet.</p>
+<p class="lead in d4">Essays about the ideas behind the book, the slow work of writing it, and the space where technology and literature meet. For shorter thoughts, see <a href="/quotes">Thoughts Across the Years</a>.</p>
 </div></section>
 <section class="section" style="padding-top:40px"><div class="container">
-${posts.length ? `<div class="grid">${posts.map((p, i) => `<a class="card fly" style="--x:${[-80, 60, 100][i % 3]}px;--y:120px;--r:${[-6, 5, -4][i % 3]}deg" href="/journal/${esc(p.meta.slug)}"><span class="chip">${esc(p.meta.category || 'Essay')}</span><h2 class="h3">${esc(p.meta.title)}</h2><p class="muted">${esc(p.meta.summary || '')}</p><span class="link-arrow">Read</span></a>`).join('')}</div>`
+${posts.length ? `<div class="grid">${posts.map(postCard).join('')}</div>`
     : `<div class="panel stack rv" style="max-width:760px"><h2 class="h3" style="font-size:28px">The first essays are being written</h2><p class="muted" style="margin:0">They'll be published here soon. Subscribe to author updates and they'll arrive in your inbox.</p>${signup({ id: 'journal', choose: ['author_updates', 'book_launch'], checked: ['author_updates'], button: 'Subscribe' })}</div>`}
 </div></section>`
 });
-const postPages = posts.map(p => [`/journal/${p.meta.slug}`, page({
-  route: `/journal/${p.meta.slug}`, current: '/journal', title: `${p.meta.title} — Aakash Priyadarshi`, desc: p.meta.summary || p.meta.title,
-  jsonld: [{ '@context': 'https://schema.org', '@type': 'Article', headline: p.meta.title, description: p.meta.summary, author: { '@id': URL0 + '/#person', '@type': 'Person', name: P.name }, ...(p.meta.date ? { datePublished: p.meta.date } : {}), mainEntityOfPage: `${URL0}/journal/${p.meta.slug}`, image: `${URL0}/assets/img/og-book.jpg` }],
-  body: `<article class="narrow section"><p class="eyebrow in">${esc(p.meta.category || 'Essay')}${p.meta.date ? ' · ' + esc(p.meta.date) : ''}</p><h1 class="h1" style="font-size:clamp(36px,5vw,60px);margin:12px 0 32px">${esc(p.meta.title)}</h1><div class="prose">${md(p.body)}</div><p style="margin-top:48px"><a href="/journal" class="link-arrow">All essays</a></p></article>${newsletterBand('post')}`
-})]);
+const postPages = posts.map(p => {
+  const route = `/journal/${p.meta.slug}`, url = URL0 + route, cover = coverOf(p);
+  const related = posts.filter(o => o !== p && !o.draft === !p.draft).map(o => ({ o, score: (o.meta.category === p.meta.category ? 2 : 0) + o.tags.filter(t => p.tags.includes(t)).length })).sort((a, b) => b.score - a.score).slice(0, 3).map(x => x.o);
+  return [route, page({
+    route, current: '/journal', title: `${p.meta.title} — Aakash Priyadarshi`, desc: p.meta.summary || p.meta.title, og: cover || 'og-book.jpg', ogType: 'article', noindex: p.draft,
+    head: `${p.meta.date ? `<meta property="article:published_time" content="${esc(p.meta.date)}">` : ''}<meta property="article:author" content="${URL0}/about">${p.tags.map(t => `<meta property="article:tag" content="${esc(t)}">`).join('')}`,
+    jsonld: [websiteLD, personLD, webPage(route, p.meta.title), { '@type': 'Article', '@id': url + '#article', headline: p.meta.title, description: p.meta.summary, author: { '@id': PERSON_ID }, publisher: { '@id': PERSON_ID }, isPartOf: { '@id': SITE_ID }, mainEntityOfPage: { '@id': url + '#page' }, inLanguage: 'en', wordCount: p.body.split(/\s+/).filter(Boolean).length, ...(p.meta.date ? { datePublished: p.meta.date, dateModified: p.meta.updated || p.meta.date } : {}), image: cover ? URL0 + cover : URL0 + '/assets/img/og-book.jpg', ...(p.tags.includes('book') ? { about: { '@id': BOOK_ID } } : {}), keywords: p.tags.join(', ') }],
+    body: `<article class="narrow section" data-view-event="article_view" data-slug="${esc(p.meta.slug)}">
+${p.draft ? `<p class="draft-banner">Draft for review · not published · ${esc(p.meta.review || '')}</p>` : ''}
+<p class="eyebrow in">${esc(p.meta.category || 'Essay')}${p.meta.date ? ' · ' + esc(fmtDate(p.meta.date)) : ''} · ${p.mins} min read</p>
+<h1 class="h1" style="font-size:clamp(36px,5vw,60px);margin:12px 0 24px">${esc(p.meta.title)}</h1>
+${p.meta.summary ? `<p class="lead" style="margin:0 0 28px">${esc(p.meta.summary)}</p>` : ''}
+${cover ? `<figure class="post-hero"><img src="${esc(cover)}" alt="${esc(p.meta.coverAlt || '')}" decoding="async"></figure>` : ''}
+<div class="prose">${md(p.body)}</div>
+${shareRow(url, p.meta.title, p.meta.slug)}
+${related.length ? `<section class="related"><h2 class="h3" style="margin:0 0 16px">Keep reading</h2><div class="grid">${related.map(postCard).join('')}</div></section>` : ''}
+<p style="margin-top:40px"><a href="/journal" class="link-arrow">All essays</a></p></article>${newsletterBand('post')}`
+  })];
+});
+
+/* ---------------- Thoughts Across the Years (/quotes) ---------------- */
+const quotes = QJ.quotes.filter(q => q.published).sort((a, b) => a.date.localeCompare(b.date));
+const quoteOg = q => fs.existsSync(path.join(ROOT, 'assets/img/quotes', q.slug + '.jpg')) ? `/assets/img/quotes/${q.slug}.jpg?v=${iv('quotes/' + q.slug + '.jpg')}` : 'og-book.jpg';
+const quoteText = q => q.lines.join(' ') + (q.emphasis ? ' ' + q.emphasis : '');
+const quoteBlock = (q, big = false) => `<blockquote class="q${big ? ' q-big' : ''}${q.dialogue ? ' q-dialogue' : ''}">${q.lines.map(l => `<p>${esc(l)}</p>`).join('')}${q.emphasis ? `<p class="q-em">${esc(q.emphasis)}</p>` : ''}</blockquote>`;
+const quotesPage = page({
+  route: '/quotes', current: '/about', title: 'Thoughts Across the Years — Aakash Priyadarshi',
+  desc: 'Short reflections Aakash Priyadarshi shared between 2018 and 2023, in their original words, on ambition, kindness, hardship and growing up.',
+  jsonld: [websiteLD, personLD, { ...webPage('/quotes', 'Thoughts Across the Years'), '@type': 'CollectionPage' }],
+  body: `
+<section class="container" style="padding-top:88px;padding-bottom:24px"><div class="stack" style="max-width:780px">
+<p class="eyebrow in">From my notebooks</p>
+<h1 class="h1">${words('Thoughts across the years.', { load: true, hi: [2], italic: true })}</h1>
+<p class="lead in d4">Short reflections I shared online between 2018 and 2023, kept exactly as I wrote them at the time, imperfections included. Read in order, they show how my thinking moved from ambition towards compassion, and from blind positivity towards something more honest.</p>
+</div></section>
+<section class="section" style="padding-top:24px"><div class="narrow"><ol class="qline">
+${quotes.map(q => `<li class="rv" id="${esc(q.slug)}"><p class="q-meta"><time datetime="${q.date}">${esc(fmtDate(q.date))}</time> · ${esc(q.theme)}</p>${quoteBlock(q)}<p class="q-links"><a class="link-arrow" href="/quotes/${esc(q.slug)}">Share this thought</a>${q.source ? ` · <a href="${esc(q.source)}" rel="noopener">Original post</a>` : ''}</p></li>`).join('\n')}
+</ol>
+<p class="faint" style="font-size:14px;margin-top:40px">These are my own words from the dates shown. Where a link to the original post exists, it is included.${P.links.yourquote ? ` More on <a href="${P.links.yourquote}">YourQuote</a>.` : ''}</p>
+</div></section>
+${newsletterBand('quotes')}`
+});
+const quotePages = quotes.map((q, i) => {
+  const route = `/quotes/${q.slug}`, url = URL0 + route, prev = quotes[i - 1], next = quotes[i + 1];
+  const short = quoteText(q).slice(0, 150) + (quoteText(q).length > 150 ? '…' : '');
+  return [route, page({
+    route, current: '/about', title: `“${q.emphasis || q.lines[0].slice(0, 60) + (q.lines[0].length > 60 ? '…' : '')}” — Aakash Priyadarshi, ${fmtDate(q.date)}`, desc: short, og: quoteOg(q),
+    jsonld: [websiteLD, personLD, webPage(route, `A thought from ${fmtDate(q.date)}`, { mainEntity: { '@id': url + '#quote' } }), { '@type': 'Quotation', '@id': url + '#quote', text: quoteText(q), creator: { '@id': PERSON_ID }, dateCreated: q.date, inLanguage: 'en', isPartOf: { '@id': URL0 + '/quotes#page' }, ...(q.source ? { url: q.source } : {}) }],
+    body: `<section class="narrow section stack" data-view-event="quote_view" data-slug="${esc(q.slug)}" style="min-height:60vh;justify-content:center">
+<p class="breadcrumb in"><a href="/quotes">Thoughts across the years</a> / ${esc(fmtDate(q.date))}</p>
+<p class="eyebrow in" style="margin-top:20px">${esc(q.theme)}</p>
+<div class="in d2">${quoteBlock(q, true)}</div>
+<p class="muted in d3" style="margin:0">— Aakash Priyadarshi, <time datetime="${q.date}">${esc(fmtDate(q.date))}</time>${q.source ? ` · <a href="${esc(q.source)}" rel="noopener">original post</a>` : ''}</p>
+${shareRow(url, `“${quoteText(q).slice(0, 120)}” — Aakash Priyadarshi`, q.slug)}
+<nav class="row q-nav" aria-label="More thoughts">${prev ? `<a class="btn btn-ghost" href="/quotes/${esc(prev.slug)}">← ${esc(fmtDate(prev.date))}</a>` : ''}<a class="btn btn-ghost" href="/quotes">All thoughts</a>${next ? `<a class="btn btn-ghost" href="/quotes/${esc(next.slug)}">${esc(fmtDate(next.date))} →</a>` : ''}</nav>
+</section>`
+  })];
+});
 
 const excerptFile = path.join(ROOT, 'content/excerpt/excerpt.md');
 const hasExcerpt = B.excerpt.enabled && fs.existsSync(excerptFile);
@@ -371,7 +463,7 @@ const readPage = page({
 ${hasExcerpt ? `<p class="sub read-time">${Math.max(1, Math.round(fs.readFileSync(excerptFile, 'utf8').split(/\s+/).filter(Boolean).length / 230))} min read · free sample</p>` : ''}
 ${hasExcerpt ? (B.excerpt.note ? `<p class="sub" style="font-style:italic">${esc(B.excerpt.note)}</p>` : '') + `<div class="story">${md(fs.readFileSync(excerptFile, 'utf8'))}</div>`
     : `<div class="reader-end" style="border:0;margin:0"><p style="font-size:20px">The free excerpt isn't published yet.</p><p>It will appear here once it has been approved. Leave your email on the <a href="/book#newsletter" style="color:inherit;text-decoration:underline">book page</a> and you'll be told when it's ready.</p></div>`}
-${hasExcerpt ? `<div class="reader-end"><p class="end-mark" aria-hidden="true">❦</p><p style="font-size:24px;font-family:var(--font-display);margin:0 0 6px">Want to know what happened next?</p><p style="margin:0 0 22px">Aayan’s story continues in <em>${esc(B.title)}</em>${B.releaseStatus === 'upcoming' ? `, coming ${esc(B.releaseDisplay.replace(/^Mid-/, 'mid‑'))}` : ''}.</p><div class="end-btns">${retailersLive.length ? retailersLive.map(r => `<a class="end-btn" href="${esc(r.url)}" data-track="retailer_click" data-label="${esc(r.name)}">Buy on ${esc(r.name)}</a>`).join('') : `<a class="end-btn" href="/book#newsletter" data-track="excerpt_end_cta">Notify me at launch</a>`}<a class="end-btn ghost" href="/book">About the book</a></div></div>` : ''}
+${hasExcerpt ? `<div class="reader-end"><p class="end-mark" aria-hidden="true">❦</p><p style="font-size:24px;font-family:var(--font-display);margin:0 0 6px">Want to know what happened next?</p><p style="margin:0 0 22px">Aayan’s story continues in <em>${esc(B.title)}</em>${B.releaseStatus === 'upcoming' ? `, ${esc(REL_SHORT)}` : ''}.</p><div class="end-btns">${retailersLive.length ? retailersLive.map(r => `<a class="end-btn" href="${esc(r.url)}" data-track="retailer_click" data-label="${esc(r.name)}">Buy on ${esc(r.name)}</a>`).join('') : `<a class="end-btn" href="/book#newsletter" data-track="excerpt_end_cta">Notify me at launch</a>`}<a class="end-btn ghost" href="/book">About the book</a></div></div>` : ''}
 </article></div>`
 });
 
@@ -401,8 +493,8 @@ const pressPage = page({
 </div></section>
 <section class="section" style="padding-top:32px"><div class="narrow stack">
 <div class="panel stack rv"><p class="eyebrow">Short bio</p><p style="margin:0">${esc(P.name)} is a software engineer, AI researcher and entrepreneur born in Patna, Bihar. His debut novella, <em>${esc(B.title)}</em>, ${esc(B.subtitleLine.toLowerCase().replace(/^a novella /, 'is a story '))}</p></div>
-<div class="panel stack rv"><p class="eyebrow">Longer bio</p><p style="margin:0">${esc(P.name)} was born in Patna, Bihar, and works internationally across India and the United Kingdom as a software engineer, AI researcher and entrepreneur. He completed his MSc in Computer Science at the University of Liverpool in 2024. He began writing his first book in 2016. Influenced by Indian culture, Buddhist philosophy and an interest in human psychology, his writing explores the gap between what people show the world and what they carry privately. His debut novella, <em>${esc(B.title)}</em>, explores masculinity, friendship, family, love, grief and healing, and is published by ${esc(B.publisher)}.</p></div>
-<div class="panel stack rv"><p class="eyebrow">Book facts</p><dl class="facts" style="border:0;padding:0"><div><dt>Title</dt><dd>${esc(B.title)}</dd></div><div><dt>Publisher</dt><dd>${esc(B.publisher)}</dd></div><div><dt>Release</dt><dd>${esc(B.releaseDisplay)}</dd></div><div><dt>Length</dt><dd>${esc(B.pages)} pages</dd></div>${B.isbn ? `<div><dt>ISBN</dt><dd>${esc(B.isbn)}</dd></div>` : ''}</dl></div>
+<div class="panel stack rv"><p class="eyebrow">Longer bio</p><p style="margin:0">${esc(P.name)} was born in Patna, Bihar, and works internationally across India and the United Kingdom as a software engineer, AI researcher and entrepreneur. He began writing his first book in 2016 while studying engineering at Galgotias College, and completed his MSc in Computer Science at the University of Liverpool in 2024. Influenced by Indian culture, Buddhist philosophy and an interest in human psychology, his writing explores the gap between what people show the world and what they carry privately. His debut novella, <em>${esc(B.title)}</em>, explores masculinity, friendship, family, love, grief and healing, and is published by ${esc(B.publisher)}.</p></div>
+<div class="panel stack rv"><p class="eyebrow">Book facts</p><dl class="facts" style="border:0;padding:0"><div><dt>Title</dt><dd>${esc(B.title)}</dd></div><div><dt>Publisher</dt><dd>${esc(B.publisher)}</dd></div><div><dt>Release</dt><dd>${esc(REL)}</dd></div><div><dt>Length</dt><dd>${esc(B.pages)} pages</dd></div>${B.isbn ? `<div><dt>ISBN</dt><dd>${esc(B.isbn)}</dd></div>` : ''}</dl></div>
 <div class="panel stack rv"><p class="eyebrow">Images</p><p class="muted" style="margin:0">Free to use for coverage of the book, with credit.</p><div class="row">
 <a class="btn btn-ghost" href="/assets/press/book-cover-full.png" download data-track="download" data-label="cover">Book cover (PNG)</a><a class="btn btn-ghost" href="/assets/press/book-back-full.jpg" download data-track="download" data-label="back-cover">Back cover (JPG)</a>
 <a class="btn btn-ghost" href="/assets/press/author-photo.jpg" download data-track="download" data-label="author-photo">Author photo (JPG)</a>
@@ -412,30 +504,80 @@ ${site.press.length ? `<div class="panel stack rv"><p class="eyebrow">Coverage</
 </div></section>`
 });
 
+const PRIVACY_UPDATED = '2026-11-28';
+const h2p = t => `<h2 class="h3" style="color:var(--fg);margin:40px 0 12px">${t}</h2>`;
 const privacyPage = page({
-  route: '/privacy', title: 'Privacy policy — Aakash Priyadarshi', desc: 'How this website handles your email address and visit data.',
+  route: '/privacy', title: 'Privacy policy — Aakash Priyadarshi', desc: 'What this website collects through its forms and analytics, which services process it, how long it is kept, and how to unsubscribe or ask for deletion.',
+  jsonld: [websiteLD, personLD, webPage('/privacy', 'Privacy policy')],
   body: `<article class="narrow section prose">
 <p class="eyebrow">Privacy policy</p>
-<h1 class="h2" style="color:var(--fg);margin:12px 0 32px">Your privacy</h1>
-<p><em>Last updated ${TODAY}.</em> This website is run by ${esc(P.name)} (contact: <a href="mailto:${P.email}">${P.email}</a>). It explains, in plain language, what is collected and why.</p>
-<h2 class="h3" style="color:var(--fg);margin:32px 0 12px">Mailing list</h2>
-<p>If you sign up, I collect your email address, your first name if you give it, the topics you chose (for example book launches or events), and the page and campaign link you signed up from. I use this only to send you the emails you asked for. Your sign-up is processed by <strong>Kit</strong> (ConvertKit LLC, United States), the service that stores the list and sends the emails.</p>
-<p>I use double opt-in: you'll receive a confirmation email and you are only added once you confirm. Every email includes a link to update your preferences or unsubscribe instantly. You can also email me to have your data deleted. I never sell or share your address.</p>
-<p>The legal basis is your consent, which you can withdraw at any time.</p>
-<h2 class="h3" style="color:var(--fg);margin:32px 0 12px">Visit statistics</h2>
-<p>This site does not use advertising or tracking cookies. To understand what's useful, it records simple, anonymous events on its own server, such as which page was opened, whether a sign-up succeeded, which retailer link was clicked, how far an excerpt was read, and any campaign tags in the link you followed (utm parameters). These records don't include your name or email. Your IP address is used briefly to prevent abuse and is not stored with these records.${A.cloudflareBeaconToken ? ' The site also uses Cloudflare Web Analytics, which is cookie-free and does not track you across sites.' : ''}${A.posthogKey || A.ga4Id ? ' Additional analytics providers are listed here when enabled.' : ''}</p>
-<h2 class="h3" style="color:var(--fg);margin:32px 0 12px">Spam protection</h2>
-<p>Forms on this site are protected by Cloudflare Turnstile, which checks that a real person is submitting them. It may process technical signals from your browser for that purpose only. See Cloudflare's <a href="https://www.cloudflare.com/privacypolicy/">privacy policy</a>.</p>
-<h2 class="h3" style="color:var(--fg);margin:32px 0 12px">Hosting</h2>
-<p>The site is hosted on Railway, with DNS by Cloudflare. Like any web server, they may process technical data such as IP addresses to deliver pages and protect against attacks.</p>
-<h2 class="h3" style="color:var(--fg);margin:32px 0 12px">Your rights</h2>
-<p>You can ask to see, correct or delete the personal data I hold about you by emailing <a href="mailto:${P.email}">${P.email}</a>.</p>
+<h1 class="h2" style="color:var(--fg);margin:12px 0 24px">Your privacy</h1>
+<p><em>Last updated ${fmtDate(PRIVACY_UPDATED)}.</em> This website is run by ${esc(P.name)}. You can contact me about anything in this policy at <a href="mailto:${P.email}">${P.email}</a>. This page describes what the site actually does; if that changes, this page changes with it.</p>
+
+${h2p('The short version')}
+<ul>
+<li>There are no advertising cookies and no cross-site tracking.</li>
+<li>The site only receives your name, email address or message if you type them into a form.</li>
+<li>I use a small number of services to run the site: <strong>Kit</strong> for the mailing list, <strong>Resend</strong> to deliver form messages to me, <strong>Cloudflare</strong> for security, spam protection and anonymous visit statistics, and <strong>Railway</strong> for hosting.</li>
+<li>You can unsubscribe from emails at any time, and you can ask me to delete what I hold about you.</li>
+</ul>
+
+${h2p('1. The contact form')}
+<p><strong>What is collected:</strong> the topic you choose, your name, your email address and your message. The form also sends the page you wrote from and the first page you arrived on (its address and any campaign tags such as <code>utm_source</code>), so I know the context of your message.</p>
+<p><strong>Why:</strong> to read your message and reply to you. The legal basis is my legitimate interest in answering messages people choose to send me.</p>
+<p><strong>How it is processed:</strong> the website server checks the form (including the spam check described below) and passes the message to <strong>Resend</strong>, an email delivery service, which emails it to my author address. That address forwards to my personal mailbox using Cloudflare Email Routing, and the mailbox is provided by Google (Gmail). The website itself does not store your message in a database. Its server logs only record that a message was sent and the topic, never your name, email or message.</p>
+<p><strong>How long it is kept:</strong> I keep correspondence in my mailbox for as long as it is useful for replying to you and keeping a record of our conversation, and I delete it if you ask. Resend keeps a copy of delivered emails for a limited period under its own policy.</p>
+
+${h2p('2. The mailing list')}
+<p><strong>What is collected:</strong> your email address, your first name if you give it, the topics you choose (for example book launches, author updates, events, signed copies or technical articles), the page you signed up on and any campaign tags in the link you followed.</p>
+<p><strong>Why:</strong> to send you the emails you asked for, about the topics you chose. The legal basis is your consent.</p>
+<p><strong>How it is processed:</strong> your sign-up is sent from the website server to <strong>Kit</strong> (ConvertKit LLC), which stores the list and sends the emails. Your topics are saved in Kit as tags and in a field that records your choices, so they can be restored automatically if saving a tag fails. The list uses <strong>double opt-in</strong>: Kit emails you a confirmation link first, and you are only subscribed once you click it. If you sign up when you are already subscribed, your topics are updated and you are not sent the welcome email again.</p>
+<p>If you ask about <strong>signed copies</strong> or <strong>events</strong>, Resend also sends me a short private notification with your name, email address and chosen topics, so I can reply personally.</p>
+<p><strong>How long it is kept:</strong> until you unsubscribe or ask me to delete it. If you never confirm your subscription, you will not receive any newsletters. After you unsubscribe, Kit keeps a record that the address unsubscribed, so that you are not emailed again by mistake. If you ask me to delete your data completely, I will remove you from Kit.</p>
+
+${h2p('3. Spam protection: Cloudflare Turnstile')}
+<p>The forms use <strong>Cloudflare Turnstile</strong> to check that a real person is submitting them. Turnstile runs in your browser and may process technical signals such as your IP address and browser characteristics. When you submit a form, the website server sends the one-time Turnstile token, and your IP address, to Cloudflare to confirm the check. Turnstile is used only for this purpose. See <a href="https://www.cloudflare.com/turnstile-privacy-policy/">Cloudflare's Turnstile privacy addendum</a>.</p>
+<p>The forms also include a hidden field that people cannot see and a minimum completion time, which catch simple bots without involving any third party.</p>
+
+${h2p('4. Visit statistics')}
+<p><strong>Cloudflare Web Analytics</strong> counts page views without cookies and without tracking you across other websites.</p>
+<p>The site also records a small number of anonymous interaction events on its own server, for example that a page was viewed, the book cover was turned, a sign-up started, succeeded or failed, an excerpt was read to a certain point, or a retailer link was clicked. Each event contains the event name, the page, a few non-personal details (such as which form was used), any campaign tags from the link you followed, and the domain of the website that referred you. Events never contain your name, email address, message or IP address. A retailer click only means a link was clicked; it does not show that a book was bought. These records are kept in Railway's server logs, which are deleted automatically after the retention period of the hosting plan.</p>
+
+${h2p('5. Hosting, security and server logs')}
+<p>The site is hosted by <strong>Railway</strong> on servers in the United States, and all traffic passes through <strong>Cloudflare</strong>, which provides the domain name service, caching and protection against attacks. Like any web service, they process technical information such as your IP address and browser details in order to deliver pages and keep the site secure. Cloudflare may set strictly necessary security cookies (such as <code>__cf_bm</code>) to tell people apart from automated traffic.</p>
+<p>The website server uses your IP address briefly to limit repeated form submissions. This is held in memory for up to an hour and is not written to logs.</p>
+
+${h2p('6. What is stored in your browser')}
+<p>No tracking cookies are set by this site. It uses your browser's storage for three small things that never leave your device unless you submit a form or an event is recorded as described above: the first page you landed on during a visit and its campaign tags (session storage, cleared when you close the tab), a note to play the transition animation when switching between the Author and Developer sides (session storage), and your text size and colour choice in the reading view (local storage).</p>
+
+${h2p('7. International processing')}
+<p>I live in India and work between India and the United Kingdom. Kit, Resend, Railway and Google are based in the United States, and Cloudflare operates a global network. Your information may therefore be processed outside your country, including in the United States. These providers state that they protect personal data with contractual and technical safeguards; their policies are linked below.</p>
+
+${h2p('8. Your choices and rights')}
+<ul>
+<li><strong>Unsubscribe:</strong> use the unsubscribe link at the bottom of any email. It takes effect immediately.</li>
+<li><strong>Change your topics:</strong> use the "update your profile" link in any email, or sign up again with different choices.</li>
+<li><strong>Withdraw consent or ask for deletion:</strong> email <a href="mailto:${P.email}?subject=Delete%20my%20data">${P.email}</a> from the address concerned. I will delete your mailing-list record and our correspondence, and confirm when it is done.</li>
+<li><strong>Access or correction:</strong> you can ask what I hold about you and have it corrected.</li>
+</ul>
+<p>Depending on where you live, laws such as India's Digital Personal Data Protection Act 2023 or the UK and EU GDPR may give you these rights and others, including the right to complain to a data protection authority. I will respond to requests within one month.</p>
+<p>The mailing list is not intended for children. If you are under 18, please ask a parent or guardian before subscribing.</p>
+
+${h2p('9. Service providers')}
+<ul>
+<li>Kit (mailing list): <a href="https://kit.com/privacy">privacy policy</a></li>
+<li>Resend (email delivery): <a href="https://resend.com/legal/privacy-policy">privacy policy</a></li>
+<li>Cloudflare (security, Turnstile, Web Analytics, DNS, email forwarding): <a href="https://www.cloudflare.com/privacypolicy/">privacy policy</a></li>
+<li>Railway (hosting): <a href="https://railway.com/legal/privacy">privacy policy</a></li>
+<li>Google (the mailbox that receives forwarded messages): <a href="https://policies.google.com/privacy">privacy policy</a></li>
+</ul>
+<p>I do not sell or share your information with anyone else, and I do not use it for advertising.</p>
 </article>`
 });
 
 const subscribedPage = page({
   route: '/subscribed', title: 'You’re subscribed — Aakash Priyadarshi', desc: 'Thank you for confirming your subscription.', noindex: true,
-  body: `<section class="narrow section stack" style="text-align:center;align-items:center">
+  body: `<section class="narrow section stack" data-view-event="signup_confirmed" style="text-align:center;align-items:center">
 <button type="button" class="yay" data-yay aria-label="Celebrate again"><span class="yay-ring" aria-hidden="true"></span><span class="yay-ring r2" aria-hidden="true"></span><svg class="yay-badge" viewBox="0 0 96 96" aria-hidden="true"><circle class="yay-disc" cx="48" cy="48" r="44"/><path class="yay-check" d="M29 49.5l12.5 12.5L68 35.5" fill="none" stroke-width="7" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
 <p class="eyebrow in">Confirmed</p><h1 class="h1">${words('Thank you for being here.', { load: true, hi: [4], italic: true })}</h1>
 <p class="lead in d4">Your subscription is confirmed. A short welcome note is on its way to your inbox.</p>
@@ -469,11 +611,53 @@ const skills = [
   ['Agents & retrieval', ['LangChain', 'LangGraph', 'LangSmith', 'Qdrant', 'MCP']],
   ['Infrastructure', ['Docker', 'Google Cloud', 'Railway', 'CI/CD']]
 ];
-const devLD = { ...personLD, '@id': URL0 + '/developer#person', url: URL0 + '/developer', image: URL0 + '/assets/img/dev-office.jpg', jobTitle: ['Software engineer', 'AI researcher'] };
+
+const ym = v => { if (!v) return 'Present'; const [y, m] = v.split('-'); return m ? new Date(Date.UTC(+y, +m - 1)).toLocaleDateString('en-GB', { month: 'short', year: 'numeric', timeZone: 'UTC' }) : y; };
+const XP = CAREER.experience.filter(x => x.verified), EDU = CAREER.education.filter(x => x.verified);
+const PUBS = CAREER.publications.filter(x => x.verified), PATENTS = CAREER.patents.filter(x => x.verified), AWARDS = CAREER.awards.filter(x => x.verified), MEDIA = CAREER.media.filter(x => x.verified);
+const hasResearch = PUBS.length + PATENTS.length + AWARDS.length > 0, hasMedia = MEDIA.length > 0;
+if (hasResearch) NAV.developer.splice(3, 0, ['/developer/research', './research']);
+if (hasMedia) NAV.developer.splice(hasResearch ? 4 : 3, 0, ['/developer/media', './media']);
+const cvBlock = () => P.cvFile
+  ? `<a class="btn btn-primary" href="${esc(P.cvFile)}" download data-track="cv_download" data-label="cv">Download CV (PDF)</a>${P.cvUpdated ? `<span class="faint" style="font-size:13px">Updated ${esc(P.cvUpdated)}</span>` : ''}`
+  : `<a class="btn btn-ghost" href="mailto:${P.email}?subject=CV%20request" data-track="cv_request">Request my CV</a><span class="faint" style="font-size:13px">A downloadable CV is being updated.</span>`;
+const experienceSection = () => `<section id="experience" class="container section" style="padding-top:24px">
+<div class="head-row rv"><h2 class="h2">Experience &amp; education</h2><div class="row" style="gap:12px;align-items:center">${cvBlock()}</div></div>
+${XP.length ? `<ol class="xp-line">${XP.map(x => `<li class="rv"><p class="when">${esc(ym(x.start))} – ${esc(ym(x.end))}</p><h3 class="h3">${esc(x.role)} · ${esc(x.org)}</h3>${x.summary ? `<p class="muted">${esc(x.summary)}</p>` : ''}</li>`).join('')}</ol>`
+    : `<div class="xp">
+<div class="card rv"><span class="chip">AI training &amp; evaluation</span><h3 class="h3">Mercor</h3><p class="muted">Model training and evaluation projects, including reviewer responsibilities: simulated software environments where models interact with MCP tools, evaluation datasets, reviewing model behaviour and validating outcomes. Also worked with JAX on Google Cloud.</p></div>
+<div class="card rv"><span class="chip">Founder</span><h3 class="h3">Wevory · Orivraa</h3><p class="muted">Founder-led products: shared memory infrastructure for AI assistants, and a platform for jewellery businesses.</p></div>
+<div class="card rv"><span class="chip">Teaching</span><h3 class="h3">Computer science, United Kingdom</h3><p class="muted">Teaching experience with T-Level students in the UK.</p></div>
+</div>`}
+<div class="xp" style="margin-top:20px">${EDU.map(e => `<div class="card rv"><span class="chip">Education</span><h3 class="h3">${esc(e.award)}</h3><p class="muted">${esc(e.org)}, ${esc(e.years)}${e.distinctionVerified && e.distinction ? ` · ${esc(e.distinction)}` : ''}${e.note ? `. ${esc(e.note)}.` : ''}</p></div>`).join('')}</div>
+</section>`;
+const researchPage = hasResearch ? page({
+  mode: 'developer', route: '/developer/research', current: '/developer/research', title: 'Research, patents & awards — Aakash Priyadarshi',
+  desc: 'Publications, patents and awards by Aakash Priyadarshi, listed only where verified.',
+  jsonld: [websiteLD, personLD, webPage('/developer/research', 'Research, patents & awards'), ...PUBS.map((x, i) => ({ '@type': 'ScholarlyArticle', '@id': `${URL0}/developer/research#pub-${i}`, headline: x.title, author: { '@id': PERSON_ID }, ...(x.year ? { datePublished: x.year } : {}), ...(x.url ? { url: x.url } : {}), ...(x.doi ? { identifier: { '@type': 'PropertyValue', propertyID: 'DOI', value: x.doi } } : {}) }))],
+  body: `<div class="dev-grid-bg"><section class="container" style="padding-top:96px;padding-bottom:96px"><div class="stack" style="max-width:820px">
+<p class="eyebrow in">// research</p><h1 class="h1">${words('Research, patents and awards.', { load: true, hi: [0] })}</h1>
+<p class="lead in d3">Only items checked against a primary source are listed. Full list on <a href="${P.links.scholar}">Google Scholar</a>.</p></div>
+${PUBS.length ? `<h2 class="h2 rv" style="margin:56px 0 20px">Publications</h2><div class="stack">${PUBS.map(x => `<div class="card rv"><h3 class="h3">${x.url ? `<a href="${esc(x.url)}">${esc(x.title)}</a>` : esc(x.title)}</h3><p class="muted">${[x.authors, x.venue, x.year].filter(Boolean).map(esc).join(' · ')}</p>${x.doi ? `<p class="faint" style="font-family:var(--font-mono);font-size:13px">DOI: <a href="https://doi.org/${esc(x.doi)}">${esc(x.doi)}</a></p>` : ''}</div>`).join('')}</div>` : ''}
+${PATENTS.length ? `<h2 class="h2 rv" style="margin:56px 0 20px">Patents &amp; inventions</h2><div class="stack">${PATENTS.map(x => `<div class="card rv"><h3 class="h3">${esc(x.title)}</h3><p class="muted">${[x.area, x.office, x.number, x.status].filter(Boolean).map(esc).join(' · ')}</p></div>`).join('')}</div>` : ''}
+${AWARDS.length ? `<h2 class="h2 rv" style="margin:56px 0 20px">Awards</h2><ol class="xp-line">${AWARDS.map(x => `<li class="rv"><p class="when">${esc(x.year)}</p><h3 class="h3">${esc(x.title)}</h3><p class="muted">${esc(x.by)}</p></li>`).join('')}</ol>` : ''}
+</section></div>`
+}) : null;
+const mediaPage = hasMedia ? page({
+  mode: 'developer', route: '/developer/media', current: '/developer/media', title: 'Engineering in the media — Aakash Priyadarshi',
+  desc: 'News coverage and interviews about Aakash Priyadarshi\'s engineering projects.',
+  jsonld: [websiteLD, personLD, webPage('/developer/media', 'Engineering in the media')],
+  body: `<div class="dev-grid-bg"><section class="container" style="padding-top:96px;padding-bottom:96px"><div class="stack" style="max-width:820px">
+<p class="eyebrow in">// media</p><h1 class="h1">${words('Engineering in the media.', { load: true, hi: [2] })}</h1>
+<p class="lead in d3">Coverage of earlier engineering projects. For book-related press, see the <a href="/press">author press page</a>.</p></div>
+<div class="grid" style="margin-top:48px">${MEDIA.map(x => `<${x.url ? `a href="${esc(x.url)}" rel="noopener"` : 'div'} class="card rv"><span class="chip">${esc(x.kind)}</span><h3 class="h3">${esc(x.project)}</h3><p class="muted">${esc(x.summary)}</p><p class="faint" style="font-size:13px">${[x.outlet, x.date && ym(x.date)].filter(Boolean).map(esc).join(' · ')}</p></${x.url ? 'a' : 'div'}>`).join('')}</div>
+</section></div>`
+}) : null;
+
 const devPage = page({
   mode: 'developer', route: '/developer', current: '', title: 'Aakash Priyadarshi — AI engineer & full-stack developer',
   desc: 'AI has to be correct, not just confident. Full-stack engineer and AI researcher working on evaluation, verifiers, RL environments, agents and production systems.',
-  jsonld: [devLD],
+  jsonld: [websiteLD, personLD, profilePage('/developer', 'Aakash Priyadarshi — AI engineer & full-stack developer')],
   body: `<div class="dev-grid-bg">
 <section id="home" class="container" style="padding-top:96px;padding-bottom:88px"><div class="split">
 <div class="stack">
@@ -511,14 +695,7 @@ ${pj.groups.map(g => { const list = projects.filter(p => p.group === g.id); retu
 <p class="faint" style="font-size:13px;margin-top:32px">Forks of other people's projects aren't listed as my work. Private projects are described at a high level without code links.</p>
 </section>
 
-<section id="experience" class="container section" style="padding-top:24px">
-<h2 class="h2 rv" style="margin-bottom:40px">Experience &amp; education</h2>
-<div class="xp">
-<div class="card rv"><span class="chip">AI training &amp; evaluation</span><h3 class="h3">Mercor</h3><p class="muted">Model training and evaluation projects, including reviewer responsibilities: simulated software environments where models interact with MCP tools, evaluation datasets, reviewing model behaviour and validating outcomes. Also worked with JAX on Google Cloud.</p></div>
-<div class="card rv"><span class="chip">Founder</span><h3 class="h3">Wevory · Orivraa</h3><p class="muted">Founder-led products: shared memory infrastructure for AI assistants, and a platform for jewellery businesses.</p></div>
-<div class="card rv"><span class="chip">Teaching</span><h3 class="h3">T-Level students, United Kingdom</h3><p class="muted">Teaching experience with T-Level students in the UK.</p></div>
-<div class="card rv"><span class="chip">Education</span><h3 class="h3">MSc Computer Science</h3><p class="muted">University of Liverpool, completed December 2024.</p></div>
-</div></section>
+${experienceSection()}
 
 <section id="focus" class="container section" style="padding-top:24px">
 <h2 class="h2 rv" style="margin-bottom:40px">What I work on</h2>
@@ -541,7 +718,7 @@ ${signup({ id: 'tech', choose: [], hidden: ['technical_articles'], button: 'Subs
 <div class="row">
 <a class="btn" style="background:#0B0F14;color:#E6EDF3" href="/developer/contact">Send a message →</a><a class="btn" style="border:2px solid #0B0F14;color:#0B0F14" href="mailto:${P.email}">${P.email}</a>
 ${['linkedin', 'github', 'scholar', 'kaggle'].map(k => `<a class="btn" style="border:2px solid #0B0F14;color:#0B0F14" href="${P.links[k]}">${{ linkedin: 'LinkedIn', github: 'GitHub', scholar: 'Google Scholar', kaggle: 'Kaggle' }[k]}</a>`).join('')}
-${P.cvFile ? `<a class="btn" style="border:2px solid #0B0F14;color:#0B0F14" href="${esc(P.cvFile)}" download data-track="download" data-label="cv">Download CV</a>` : `<a class="btn" style="border:2px solid #0B0F14;color:#0B0F14" href="mailto:${P.email}?subject=CV%20request" data-track="cv_request">Request my CV</a>`}
+${P.cvFile ? `<a class="btn" style="border:2px solid #0B0F14;color:#0B0F14" href="${esc(P.cvFile)}" download data-track="cv_download" data-label="cv">Download CV</a>` : `<a class="btn" style="border:2px solid #0B0F14;color:#0B0F14" href="mailto:${P.email}?subject=CV%20request" data-track="cv_request">Request my CV</a>`}
 </div>
 <a href="/" data-mode-link="author" style="color:#0B0F14;font-weight:600;text-decoration:underline">Also an author: see my first book →</a>
 </div></section>
@@ -550,8 +727,8 @@ ${P.cvFile ? `<a class="btn" style="border:2px solid #0B0F14;color:#0B0F14" href
 
 const projectPages = featured.filter(p => p.detail).map(p => [`/developer/projects/${p.slug}`, page({
   mode: 'developer', route: `/developer/projects/${p.slug}`, current: '/developer#projects', title: `${p.name} — Aakash Priyadarshi`, desc: p.summary,
-  jsonld: [{ '@context': 'https://schema.org', '@type': 'SoftwareSourceCode', name: p.name, description: p.summary, author: { '@id': URL0 + '/developer#person', '@type': 'Person', name: P.name }, ...(p.repo ? { codeRepository: p.repo } : {}), programmingLanguage: p.stack }],
-  body: `<article class="narrow section case">
+  jsonld: [websiteLD, personLD, webPage(`/developer/projects/${p.slug}`, p.name, { about: { '@id': `${URL0}/developer/projects/${p.slug}#code` } }), { '@type': 'SoftwareSourceCode', '@id': `${URL0}/developer/projects/${p.slug}#code`, name: p.name, description: p.summary, author: { '@id': PERSON_ID }, ...(p.repo ? { codeRepository: p.repo } : {}), programmingLanguage: p.stack }],
+  body: `<article class="narrow section case" data-view-event="project_view" data-slug="${esc(p.slug)}">
 <p class="breadcrumb in"><a href="/developer#projects">developer</a> / projects / ${esc(p.slug)}</p>
 <p class="eyebrow in" style="margin-top:28px">${esc(p.kind)}</p>
 <h1 class="h1" style="font-size:clamp(40px,6vw,68px);margin:10px 0 20px">${words(p.name, { load: true })}</h1>
@@ -561,6 +738,12 @@ const projectPages = featured.filter(p => p.detail).map(p => [`/developer/projec
 <h2 class="rv">The approach</h2><p class="muted rv">${esc(p.detail.approach)}</p>
 <h2 class="rv">My role</h2><p class="muted rv">${esc(p.detail.role)}</p>
 <h2 class="rv">Status</h2><p class="muted rv">${esc(p.detail.results)}</p>
+${(p.detail.metrics || []).filter(m => m.verified).length ? `<h2 class="rv">Verified results</h2><dl class="facts rv">${p.detail.metrics.filter(m => m.verified).map(m => `<div><dt>${esc(m.label)}</dt><dd>${esc(m.value)}${m.source ? ` <a class="faint" style="font-size:13px" href="${esc(m.source)}">source</a>` : ''}</dd></div>`).join('')}</dl>` : ''}
+${(p.detail.media || []).length ? `<h2 class="rv">${(p.detail.media || []).some(m => m.type === 'video') ? 'Screenshots, diagrams &amp; demo' : 'Screenshots &amp; diagrams'}</h2><div class="case-media">${p.detail.media.map(m => m.type === 'youtube'
+    ? `<figure class="rv"><div class="video"><iframe src="https://www.youtube-nocookie.com/embed/${esc(m.id)}" title="${esc(m.caption || p.name + ' demo')}" loading="lazy" allow="encrypted-media; picture-in-picture" allowfullscreen></iframe></div>${m.caption ? `<figcaption>${esc(m.caption)}</figcaption>` : ''}</figure>`
+    : m.type === 'video'
+    ? `<figure class="rv"><video src="${esc(m.src)}" controls preload="none"${m.poster ? ` poster="${esc(m.poster)}"` : ''} playsinline></video>${m.caption ? `<figcaption>${esc(m.caption)}</figcaption>` : ''}</figure>`
+    : `<figure class="rv${m.type === 'diagram' ? ' diagram' : ''}"><img src="${esc(m.src)}" alt="${esc(m.alt || '')}" loading="lazy" decoding="async">${m.caption ? `<figcaption>${esc(m.caption)}</figcaption>` : ''}</figure>`).join('')}</div>` : ''}
 ${p.repoNote ? `<p class="faint rv" style="font-size:14px">${esc(p.repoNote)}</p>` : ''}
 <div class="row rv" style="margin-top:36px">${p.repo ? `<a class="btn btn-primary" href="${esc(p.repo)}">View on GitHub</a>` : '<span class="chip">Private · no public repository</span>'}<a class="btn btn-ghost" href="/developer#projects">All projects</a></div>
 </article>`
@@ -629,7 +812,7 @@ const contactPage = mode => page({
 /* ---------------- write ---------------- */
 function writeAll() {
   fs.rmSync(OUT, { recursive: true, force: true });
-  const routes = [['/', home], ['/book', bookPage], ['/about', aboutPage], ['/journal', journalPage], ['/read', readPage], ['/events', eventsPage], ['/press', pressPage], ['/privacy', privacyPage], ['/subscribed', subscribedPage], ['/contact', contactPage('author')], ['/developer', devPage], ['/developer/contact', contactPage('developer')], ...postPages, ...projectPages];
+  const routes = [['/', home], ['/book', bookPage], ['/about', aboutPage], ['/quotes', quotesPage], ...quotePages, ['/journal', journalPage], ['/read', readPage], ['/events', eventsPage], ['/press', pressPage], ['/privacy', privacyPage], ['/subscribed', subscribedPage], ['/contact', contactPage('author')], ['/developer', devPage], ['/developer/contact', contactPage('developer')], ...(researchPage ? [['/developer/research', researchPage]] : []), ...(mediaPage ? [['/developer/media', mediaPage]] : []), ...postPages, ...projectPages];
   for (const [r, html] of routes) {
     const f = r === '/' ? path.join(OUT, 'index.html') : path.join(OUT, r, 'index.html');
     fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, html);
@@ -638,8 +821,9 @@ function writeAll() {
   fs.cpSync(path.join(ROOT, 'assets'), path.join(OUT, 'assets'), { recursive: true });
   if (A.ga4Id) fs.writeFileSync(path.join(OUT, 'assets/ga.js'), `window.dataLayer=window.dataLayer||[];function gtag(){dataLayer.push(arguments)}gtag('js',new Date());gtag('config',${JSON.stringify(A.ga4Id)},{anonymize_ip:true});`);
   if (A.posthogKey) fs.writeFileSync(path.join(OUT, 'assets/ph.js'), `!function(t,e){var o,n,p,r;e.__SV||(window.posthog=e,e._i=[],e.init=function(i,s,a){function g(t,e){var o=e.split(".");2==o.length&&(t=t[o[0]],e=o[1]),t[e]=function(){t.push([e].concat(Array.prototype.slice.call(arguments,0)))}}(p=t.createElement("script")).type="text/javascript",p.async=!0,p.src=s.api_host+"/static/array.js",(r=t.getElementsByTagName("script")[0]).parentNode.insertBefore(p,r);var u=e;for(void 0!==a?u=e[a]=[]:a="posthog",u.people=u.people||[],n="capture identify reset register".split(" "),o=0;o<n.length;o++)g(u,n[o]);e._i.push([i,s,a])},e.__SV=1)}(document,window.posthog||[]);posthog.init(${JSON.stringify(A.posthogKey)},{api_host:${JSON.stringify(A.posthogHost)},persistence:'memory',autocapture:false});`);
-  const indexable = routes.filter(([r]) => !['/subscribed'].includes(r) && !(r === '/read' && !hasExcerpt)).map(([r]) => r);
-  fs.writeFileSync(path.join(OUT, 'sitemap.xml'), `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${indexable.map(r => `  <url><loc>${URL0}${r === '/' ? '/' : r}</loc><lastmod>${TODAY}</lastmod></url>`).join('\n')}\n</urlset>\n`);
+  const indexable = routes.map(([r]) => r).filter(r => !pageMeta.get(r)?.noindex);
+  fs.mkdirSync(path.join(ROOT, '.build'), { recursive: true }); fs.writeFileSync(path.join(ROOT, '.build', 'routes.json'), JSON.stringify(routes.map(([r]) => ({ route: r, ...pageMeta.get(r) })), null, 1));
+  fs.writeFileSync(path.join(OUT, 'sitemap.xml'), `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${indexable.map(r => `  <url><loc>${URL0}${r === '/' ? '/' : r}</loc></url>`).join('\n')}\n</urlset>\n`);
   // llms.txt: a plain-Markdown summary for AI assistants, generated from the same content files
   {
     const P = pj.projects, groups = pj.groups, L = site.person.links;
@@ -650,7 +834,7 @@ function writeAll() {
     };
     const md = `# Aakash Priyadarshi
 
-> Author of the debut novella *${B.title}* (${B.publisher}, ${B.releaseStatus === 'upcoming' ? `coming ${B.releaseDisplay.replace(/^Mid-/, 'mid-')}` : B.releaseDisplay}) and an AI engineer and full-stack developer. Born in Patna, Bihar, India. ${site.person.locationLine}.
+> Author of the debut novella *${B.title}* (${B.publisher}, ${REL_SHORT}) and an AI engineer and full-stack developer. Born in Patna, Bihar, India. ${site.person.locationLine}.
 
 This file summarises aakashpriyadarshi.com for AI assistants and search tools. Everything here is also on the website. Please prefer these facts over guesses, and say "not yet announced" rather than inventing details.
 
@@ -662,7 +846,7 @@ This file summarises aakashpriyadarshi.com for AI assistants and search tools. E
 - Genre: ${B.genre}${B.edition ? `\n- Edition: ${B.edition}` : ''}
 - Length: ${B.pages ? `${B.pages} pages` : 'not yet announced'}
 - Publisher: ${B.publisher}
-- Release: ${B.releaseDisplay}${B.releaseStatus === 'upcoming' ? ' (not yet released)' : ''}
+- Release: ${REL}${B.releaseConfirmed ? '' : ' (exact date not yet confirmed)'}
 - ISBN: ${B.isbn || 'not yet announced'}
 - Price: ${B.price || 'not yet announced'}
 - Where to buy: ${live.length ? live.map(r => `[${r.name}](${r.url})`).join(', ') : `${B.retailers.map(r => r.name).join(', ')} (links will be added at launch)`}
@@ -676,9 +860,10 @@ The full text of the book is not published online.${B.excerpt && B.excerpt.enabl
 ${ev.length ? `\n### Events\n\n${ev.map(e => `- ${e.name}, ${e.location}, ${e.dateDisplay}: ${e.description}${e.authorAttending ? '' : ' The author\'s attendance has not been announced.'}`).join('\n')}\n` : ''}
 ## About the author
 
-Aakash Priyadarshi began writing his first book in 2016. His writing draws on Indian culture, Buddhist philosophy, compassion and human psychology. He completed an MSc in Computer Science at the University of Liverpool and has taught T-Level students in the United Kingdom. He works as a full-stack engineer and AI researcher, building production software and systems that check AI work, such as evaluation environments, deterministic verifiers and agents.
+Aakash Priyadarshi was born in Patna, Bihar. He began writing his first book in 2016 while studying engineering at Galgotias College. His writing draws on Indian culture, Buddhist philosophy, compassion and human psychology. He completed an MSc in Computer Science at the University of Liverpool in 2024 and has taught computer science in the United Kingdom. He works as a full-stack engineer and AI researcher, building production software and systems that check AI work, such as evaluation environments, deterministic verifiers and agents.
 
 - About: ${URL0}/about
+- Thoughts Across the Years (his original short reflections, 2018–2023): ${URL0}/quotes
 - Press and media kit: ${URL0}/press
 - Developer portfolio: ${URL0}/developer
 - Contact: ${URL0}/contact (email: author@aakashpriyadarshi.com)
@@ -694,13 +879,14 @@ ${[['GitHub', L.github], ['LinkedIn', L.linkedin], ['Instagram', L.instagram], [
 ## Optional
 
 - [Sitemap](${URL0}/sitemap.xml)
-- [Journal](${URL0}/journal)
+${posts.some(p => !p.draft) ? `- [Journal](${URL0}/journal)\n` : ''}
 - [Events](${URL0}/events)
 `;
     fs.writeFileSync(path.join(OUT, 'llms.txt'), md);
     fs.writeFileSync(path.join(OUT, 'llms.md'), md);
   }
   fs.writeFileSync(path.join(OUT, 'robots.txt'), `User-agent: *\nAllow: /\nDisallow: /api/\nDisallow: /subscribed\n\nSitemap: ${URL0}/sitemap.xml\n`);
+  if (PREVIEW_DRAFTS) console.log('DRAFT PREVIEW BUILD: never deploy this dist');
   fs.writeFileSync(path.join(OUT, 'site.webmanifest'), JSON.stringify({ name: 'Aakash Priyadarshi', short_name: 'Aakash P.', start_url: '/', display: 'browser', background_color: '#12141C', theme_color: '#12141C', icons: [{ src: '/assets/img/icon-180.png', sizes: '180x180', type: 'image/png' }, { src: '/assets/img/icon-512.png', sizes: '512x512', type: 'image/png' }] }));
   console.log(`built ${routes.length} pages + 404 → ${path.relative(process.cwd(), OUT) || OUT}`);
 }

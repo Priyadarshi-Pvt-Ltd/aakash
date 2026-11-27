@@ -1,4 +1,5 @@
-dist/
-node_modules/
-.env
-*.log
+dist
+.build
+node_modules
+test-results
+qa

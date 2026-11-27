@@ -1,0 +1,38 @@
+{
+  "_readme": "Developer-side career data. Nothing appears on the website unless 'verified' is true. Mark an item verified only after checking it against a primary source (LinkedIn export, certificate, publisher page, patent office record, the original article). Never add restricted or confidential material. 'source' is for your own reference and is not shown.",
+  "experience": [
+    { "org": "Mercor Intelligence", "role": "Full Stack Engineer", "start": "2025-02", "end": "", "summary": "AI model training and evaluation: simulated software environments where models use MCP tools, evaluation datasets, and reviewing model behaviour and outcomes.", "verified": false, "source": "LinkedIn (via ChatGPT summary) — confirm with LinkedIn PDF" },
+    { "org": "Wirral Met College", "role": "Lecturer in Computer Science", "start": "2024-09", "end": "2025-02", "summary": "Teaching computer science, including T-Level students.", "verified": false, "source": "LinkedIn (via ChatGPT summary)" },
+    { "org": "University of Liverpool", "role": "Teaching Assistant", "start": "2023-09", "end": "2025-01", "summary": "", "verified": false, "source": "LinkedIn (via ChatGPT summary)" },
+    { "org": "Bihar Construction & Infra Pvt. Ltd.", "role": "Senior Software Developer", "start": "2020-09", "end": "2023-08", "summary": "Enterprise applications, including an AI-powered parking management system.", "verified": false, "source": "LinkedIn (via ChatGPT summary)" },
+    { "org": "Coursera", "role": "Student Mentor", "start": "2017-09", "end": "2021-01", "summary": "", "verified": false, "source": "LinkedIn (via ChatGPT summary)" },
+    { "org": "Steel Authority of India (SAIL)", "role": "Automation Engineer Intern", "start": "2019-07", "end": "2019-07", "summary": "", "verified": false, "source": "LinkedIn (via ChatGPT summary)" },
+    { "org": "ONGC", "role": "Full Stack Developer Intern", "start": "2018-06", "end": "2018-07", "summary": "", "verified": false, "source": "LinkedIn (via ChatGPT summary)" },
+    { "org": "Campus Gully", "role": "Frontend Developer Intern", "start": "2017-11", "end": "2018-01", "summary": "", "verified": false, "source": "LinkedIn (via ChatGPT summary)" }
+  ],
+  "education": [
+    { "org": "University of Liverpool", "award": "MSc Computer Science", "years": "2023–2024", "note": "Completed December 2024", "distinction": "Distinction", "verified": true, "distinctionVerified": false, "source": "Completion date stated by Aakash; Distinction from LinkedIn via ChatGPT — confirm" },
+    { "org": "Galgotias College of Engineering and Technology (AKTU)", "award": "Bachelor's degree, Electronics and Instrumentation Engineering", "years": "2016–2020", "note": "", "verified": false, "source": "LinkedIn (via ChatGPT summary)" }
+  ],
+  "publications": [
+    { "title": "Multimodal Cross-Modal Transfer Learning for Low-Resource Language Processing: A Framework for Leveraging Speech Data", "venue": "", "year": "", "authors": "", "doi": "", "url": "", "areas": ["Multimodal AI", "Transfer learning", "NLP"], "verified": false, "source": "LinkedIn (via ChatGPT summary)" },
+    { "title": "Deep Learning Innovations in Automated Breast Cancer Detection with Integrated Ultrasound Datasets", "venue": "", "year": "", "authors": "", "doi": "", "url": "", "areas": ["Computer vision", "Medical imaging", "Deep learning"], "verified": false, "source": "LinkedIn (via ChatGPT summary)" }
+  ],
+  "patents": [
+    { "title": "Stirring Cylinder Type Dissolution Apparatus for Gastroretentive Drug Delivery Systems", "area": "Pharmaceutical technology", "number": "", "status": "", "office": "", "verified": false, "source": "LinkedIn (via ChatGPT summary)" },
+    { "title": "Industrial Load Lifting Robotic Arm Exosuit", "area": "Robotics", "number": "", "status": "", "office": "", "verified": false, "source": "LinkedIn (via ChatGPT summary)" },
+    { "title": "User Interactive Assistive Learning Educational Content Generation AI Platform", "area": "Educational technology", "number": "", "status": "", "office": "", "verified": false, "source": "LinkedIn (via ChatGPT summary)" }
+  ],
+  "awards": [
+    { "year": "2013", "title": "First prize, Documentary and Film Making", "by": "Kendriya Vidyalaya Sangathan Golden Jubilee Competition", "verified": false },
+    { "year": "2013", "title": "First prize", "by": "41st Jawaharlal Nehru National Science Exhibition", "verified": false },
+    { "year": "2011", "title": "Silver medal, Taekwondo", "by": "Inter Kendriya Vidyalaya Sangathan Sports Meet", "verified": false },
+    { "year": "2011", "title": "Silver medal", "by": "1st Patna Open Taekwondo Championship", "verified": false },
+    { "year": "", "title": "Bronze medal", "by": "16th Patna District Taekwondo Championship", "verified": false }
+  ],
+  "media": [
+    { "project": "Hindi video conferencing application", "outlet": "NMF News", "kind": "Video interview", "date": "", "url": "https://youtu.be/49XG3fZEjrA", "summary": "Interview about a Hindi-language video conferencing app built during the COVID-19 lockdown.", "verified": false, "source": "Media coverage PDF (via ChatGPT) — confirm" },
+    { "project": "Robotic exosuit", "outlet": "Madhepura Khabar", "kind": "Article", "date": "2021-08", "url": "http://www.madhepurakhabar.com/2021/08/blog-post_99.html", "summary": "Regional coverage of the robotic exosuit project.", "verified": false, "source": "Media coverage PDF (via ChatGPT) — confirm" },
+    { "project": "AI-powered parking management", "outlet": "", "kind": "Newspaper", "date": "", "url": "", "summary": "Coverage of the parking management system.", "verified": false, "source": "Media coverage PDF (via ChatGPT) — details needed" }
+  ]
+}
