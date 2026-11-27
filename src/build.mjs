@@ -27,6 +27,16 @@ const icon = {
   li: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="3"/><path d="M8 10v7M8 7v.01M12 17v-4a2 2 0 0 1 4 0v4M12 10v7"/></svg>',
   menu: '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg>'
 };
+const book3d = (alt) => `<div class="book3d in d2" data-book3d>
+<div class="b3-float"><button type="button" class="b3" aria-label="Turn the book over to see the back cover" aria-pressed="false">
+<span class="b3-face b3-front">${pic('book-cover', alt, { w: 640, h: 906, eager: true })}<span class="b3-glare" aria-hidden="true"></span></span>
+<span class="b3-spine" aria-hidden="true"><span>${esc(B.title)}</span></span>
+<span class="b3-pages" aria-hidden="true"></span>
+<span class="b3-face b3-back">${pic('book-back', `Back cover of ${B.title}: the blurb and a short note about the author`, { w: 640, h: 906 })}</span>
+</button></div>
+<div class="b3-shadow" aria-hidden="true"></div>
+<p class="b3-hint" aria-hidden="true"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-3-6.7L21 8"/><path d="M21 3v5h-5"/></svg><span>Drag or tap to turn the book</span></p>
+</div>`;
 const retailersLive = B.retailers.filter(r => r.url);
 const eventsUp = site.events;
 
@@ -186,7 +196,7 @@ const home = page({
 <div class="row in" style="animation-delay:.84s;gap:14px">${pic('author-smile', 'Aakash smiling', { w: 52, h: 52, cls: '', eager: false }).replace('<img ', '<img style="width:52px;height:52px;border-radius:50%;object-fit:cover;border:2px solid var(--accent)" ')}<p class="muted" style="margin:0;font-size:14px">Written by <strong style="color:var(--fg)">Aakash Priyadarshi</strong></p></div>
 </div>
 <div class="par" style="position:relative;display:flex;justify-content:center;padding:24px 0"><div class="glow"></div>
-<div class="in d2" style="position:relative;display:flex;justify-content:center;width:100%"><a href="/book" style="width:min(360px,82%)" aria-label="About the book">${pic('book-cover', `Cover of ${B.title} by Aakash Priyadarshi`, { w: 640, h: 906, cls: 'cover float', eager: true })}</a></div>
+${book3d(`Cover of ${B.title} by Aakash Priyadarshi`)}
 </div></div></section>
 ${marqueeFacts()}
 <section class="section"><div class="container split">
@@ -223,7 +233,7 @@ const bookPage = page({
   jsonld: [bookLD, personLD],
   body: `
 <section class="container" style="padding-top:88px;padding-bottom:96px"><div class="split">
-<div class="par" style="position:relative;display:flex;justify-content:center"><div class="glow"></div><div class="in" style="position:relative;width:min(380px,82%)">${pic('book-cover', `Cover of ${B.title}`, { w: 640, h: 906, cls: 'cover float', eager: true })}</div></div>
+<div class="par" style="position:relative;display:flex;justify-content:center"><div class="glow"></div>${book3d(`Cover of ${B.title}`)}</div>
 <div class="stack">
 <p class="eyebrow in">${esc(B.genre)}</p>
 <h1 class="h1">${words(B.title, { load: true })}</h1>

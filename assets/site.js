@@ -149,6 +149,81 @@
   });
 
 
+  /* ---------- 3D book (tilt with cursor, drag or tap to turn) ---------- */
+  doc.querySelectorAll('[data-book3d]').forEach(function (el) {
+    var b = el.querySelector('.b3'), REST = -18, base = 0;
+    var cur = { ry: REST, rx: 0 }, tgt = { ry: REST, rx: 0 }, vel = { ry: 0, rx: 0 };
+    var raf = 0, drag = null, suppress = false, touched = false, area = el.closest('section') || el;
+    function paint() {
+      b.style.setProperty('--ry', cur.ry.toFixed(2) + 'deg');
+      b.style.setProperty('--rx', cur.rx.toFixed(2) + 'deg');
+      el.style.setProperty('--sx', (0.72 + 0.28 * Math.abs(Math.cos(cur.ry * Math.PI / 180))).toFixed(3));
+    }
+    function loop() {
+      var moving = false;
+      ['ry', 'rx'].forEach(function (k) {
+        if (drag && k === 'ry') { vel.ry = 0; return; }
+        vel[k] = (vel[k] + (tgt[k] - cur[k]) * 0.07) * 0.8; cur[k] += vel[k];
+        if (Math.abs(tgt[k] - cur[k]) > 0.02 || Math.abs(vel[k]) > 0.02) moving = true; else cur[k] = tgt[k];
+      });
+      paint(); raf = moving || drag ? requestAnimationFrame(loop) : 0;
+    }
+    function go() { if (reduce) { cur.ry = tgt.ry; cur.rx = tgt.rx; paint(); return; } if (!raf) raf = requestAnimationFrame(loop); }
+    function side() { return ((Math.round(base / 180) % 2) + 2) % 2; }
+    function settle() {
+      tgt.ry = base + REST + (tgt.tilt || 0);
+      b.setAttribute('aria-pressed', side() ? 'true' : 'false');
+      b.setAttribute('aria-label', side() ? 'Turn the book back to the front cover' : 'Turn the book over to see the back cover');
+      go();
+    }
+    function touch(how) { if (!touched) { touched = true; el.classList.add('touched'); track('book_turn', { how: how }); } }
+    b.addEventListener('click', function () {
+      if (suppress) { suppress = false; return; }
+      base += 180; touch('tap'); settle();
+    });
+    b.addEventListener('pointerdown', function (e) {
+      if (e.button !== 0) return;
+      drag = { x: e.clientX, ry: cur.ry, moved: false, lx: e.clientX, lt: e.timeStamp, v: 0 };
+      b.setPointerCapture(e.pointerId); go();
+    });
+    b.addEventListener('pointermove', function (e) {
+      if (!drag) return;
+      var dx = e.clientX - drag.x;
+      if (!drag.moved && Math.abs(dx) < 6) return;
+      drag.moved = true;
+      var dt = Math.max(1, e.timeStamp - drag.lt); drag.v = 0.8 * drag.v + 0.2 * ((e.clientX - drag.lx) / dt); drag.lx = e.clientX; drag.lt = e.timeStamp;
+      cur.ry = tgt.ry = drag.ry + dx * 0.55; paint();
+    });
+    function release() {
+      if (!drag) return;
+      var d = drag; drag = null;
+      if (d.moved) {
+        suppress = true; setTimeout(function () { suppress = false; }, 50);
+        var throwBy = Math.max(-80, Math.min(80, d.v * 0.55 * 160)), projected = cur.ry + throwBy;
+        base = Math.round((projected - REST) / 180) * 180; tgt.tilt = 0; touch('drag'); settle();
+      }
+    }
+    b.addEventListener('pointerup', release); b.addEventListener('pointercancel', release);
+    if (!reduce) {
+      area.addEventListener('pointermove', function (e) {
+        if (drag || e.pointerType !== 'mouse') return;
+        var r = el.getBoundingClientRect(), nx = (e.clientX - (r.left + r.width / 2)) / Math.max(r.width, 300), ny = (e.clientY - (r.top + r.height / 2)) / Math.max(r.height, 400);
+        nx = Math.max(-1, Math.min(1, nx)); ny = Math.max(-1, Math.min(1, ny));
+        tgt.tilt = nx * 16; tgt.ry = base + REST + tgt.tilt; tgt.rx = -ny * 9;
+        b.style.setProperty('--gx', (50 + nx * 45) + '%'); b.style.setProperty('--gy', (40 + ny * 40) + '%');
+        go();
+      });
+      area.addEventListener('pointerleave', function () { tgt.tilt = 0; tgt.rx = 0; settle(); });
+      // a small "peek" once the book is on screen, so visitors know it turns
+      var io = new IntersectionObserver(function (en) {
+        if (!en[0].isIntersecting) return; io.disconnect();
+        setTimeout(function () { if (touched || drag) return; tgt.ry = base + REST - 62; go(); setTimeout(function () { if (!touched && !drag) settle(); }, 900); }, 1700);
+      }, { threshold: 0.6 });
+      io.observe(el);
+    }
+    paint();
+  });
+
   /* ---------- contact form ---------- */
   doc.querySelectorAll('form[data-contact]').forEach(function (form) {
     var card = form, stage = form.parentElement, t0 = Date.now(), started = false, ts = tsMount(form);

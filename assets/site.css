@@ -292,3 +292,27 @@ details.faq p{margin:14px 0 0;color:var(--muted)}
 /* Turnstile: interaction-only, so this stays empty unless a challenge is needed */
 .ts-slot{min-height:0}.ts-slot:not(:empty){margin:4px 0}.ts-slot iframe{max-width:100%}
 .cta-band .ts-slot:not(:empty){display:flex;justify-content:center}
+/* ---------- 3D book ---------- */
+.book3d{--t:24px;position:relative;width:min(360px,80%);perspective:1700px;display:flex;flex-direction:column;align-items:center;touch-action:pan-y;user-select:none;-webkit-user-select:none}
+.b3-float{width:100%;animation:b3float 7s ease-in-out infinite}
+@keyframes b3float{0%,100%{transform:translateY(0)}50%{transform:translateY(-14px)}}
+.b3{all:unset;position:relative;display:block;width:100%;aspect-ratio:640/906;transform-style:preserve-3d;transform:rotateX(var(--rx,0deg)) rotateY(var(--ry,-18deg));cursor:grab;will-change:transform;-webkit-tap-highlight-color:transparent}
+.b3:active{cursor:grabbing}
+.b3:focus-visible{outline:none}.b3:focus-visible .b3-front,.b3:focus-visible .b3-back{box-shadow:0 0 0 3px var(--accent)}
+.b3-face{position:absolute;inset:0;backface-visibility:hidden;-webkit-backface-visibility:hidden;border-radius:3px 8px 8px 3px;overflow:hidden;background:#11151d}
+.b3-face picture,.b3-face img{display:block;width:100%;height:100%;object-fit:cover;pointer-events:none;-webkit-user-drag:none}
+.b3-front{transform:translateZ(calc(var(--t) / 2))}
+.b3-front::after{content:"";position:absolute;inset:0 auto 0 0;width:14px;background:linear-gradient(90deg,rgba(0,0,0,.35),rgba(255,255,255,.08) 40%,transparent);pointer-events:none}
+.b3-back{transform:rotateY(180deg) translateZ(calc(var(--t) / 2));border-radius:8px 3px 3px 8px}
+.b3-back::after{content:"";position:absolute;inset:0 0 0 auto;width:14px;background:linear-gradient(270deg,rgba(0,0,0,.35),rgba(255,255,255,.06) 40%,transparent);pointer-events:none}
+.b3-spine{position:absolute;top:0;left:0;width:var(--t);height:100%;transform:translateX(-50%) rotateY(-90deg);background:linear-gradient(90deg,#0b0e14,#1b2230 45%,#0d1118);display:flex;align-items:center;justify-content:center;overflow:hidden;border-radius:2px}
+.b3-spine span{writing-mode:vertical-rl;font-family:var(--font-display);font-size:11px;letter-spacing:.08em;color:var(--accent);white-space:nowrap;opacity:.9}
+.b3-pages{position:absolute;top:4px;bottom:4px;left:100%;width:calc(var(--t) - 2px);transform:translateX(-50%) rotateY(90deg);background:repeating-linear-gradient(90deg,#efe6d4 0 1px,#d9cdb6 1px 2px);box-shadow:inset 0 0 6px rgba(0,0,0,.35)}
+.b3-glare{position:absolute;inset:0;pointer-events:none;background:radial-gradient(circle at var(--gx,30%) var(--gy,20%),rgba(255,255,255,.22),transparent 45%);mix-blend-mode:soft-light;opacity:var(--go,.6);transition:opacity .4s}
+.b3-shadow{width:78%;height:26px;margin-top:22px;border-radius:50%;background:radial-gradient(closest-side,rgba(0,0,0,.6),transparent);transform:scaleX(var(--sx,1));animation:b3shadow 7s ease-in-out infinite}
+@keyframes b3shadow{0%,100%{opacity:.9}50%{opacity:.55}}
+.b3-hint{display:flex;align-items:center;gap:8px;margin:14px 0 0;font-size:13px;color:var(--muted);transition:opacity .5s,transform .5s}
+.b3-hint svg{color:var(--accent);animation:b3spin 3.2s cubic-bezier(.6,0,.3,1) infinite}
+@keyframes b3spin{0%,60%{transform:rotate(0)}100%{transform:rotate(360deg)}}
+.book3d.touched .b3-hint{opacity:0;transform:translateY(6px)}
+@media (prefers-reduced-motion:reduce){.b3-float,.b3-shadow,.b3-hint svg{animation:none}}
