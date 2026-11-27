@@ -1,0 +1,222 @@
+{
+  "_readme": "Developer portfolio. 'repo' empty = no public link (private or not approved). 'detail' adds a case-study page at /developer/projects/<slug>. Only verified facts from READMEs or from Aakash. Excluded on purpose: forks without original work (AutoRCCar, detectParking, Self-Driving-Car, FabricjsDesigningBoard), Aadarsh Priyadarshi's projects (SafeCircle, education news system, news deduplication system) and CJP-related work.",
+  "categories": [
+    { "id": "ai", "label": "AI" },
+    { "id": "research", "label": "Research" },
+    { "id": "agents", "label": "Agents" },
+    { "id": "fullstack", "label": "Full-stack" },
+    { "id": "cv", "label": "Computer vision" },
+    { "id": "mobile", "label": "Mobile" }
+  ],
+  "groups": [
+    { "id": "research", "title": "Research & reinforcement learning" },
+    { "id": "agents", "title": "AI agents & automation" },
+    { "id": "founder", "title": "Founder-led products" },
+    { "id": "product", "title": "Product engineering" },
+    { "id": "early", "title": "Earlier experiments" }
+  ],
+  "projects": [
+    {
+      "slug": "skyguard-ai",
+      "name": "SkyGuard AI",
+      "group": "research",
+      "featured": true,
+      "tags": ["ai", "research"],
+      "kind": "Hackathon build",
+      "stack": ["Python", "PyTorch", "FastAPI", "Next.js", "Offline RL"],
+      "summary": "A safety-aware training and evaluation platform for sequential policies and frontier LLMs, run under a deterministic policy gate and a strict verifier.",
+      "repo": "https://github.com/aakash-priyadarshi/skyguard-ai-build-week-submission",
+      "detail": {
+        "problem": "Models that act over many steps can look capable while quietly taking unsafe actions. Evaluating them needs more than a final score: every action has to be checked against rules that cannot be argued with.",
+        "approach": "SkyGuard puts a deterministic policy gate between the policy and the simulated environment, and scores outcomes with a strict verifier rather than a model judge. Sequential policies (including decision-transformer style offline RL) and frontier LLMs are trained and evaluated against the same gate, so their behaviour can be compared on equal terms.",
+        "role": "Designed and built the platform: simulation, policy gate, verifier, training and evaluation pipeline, FastAPI backend and Next.js interface.",
+        "results": "Built during an AI build week. See the repository for the full write-up and how to run it."
+      }
+    },
+    {
+      "slug": "frontier-long-horizon-env",
+      "name": "Frontier Long-Horizon Environment",
+      "group": "research",
+      "featured": true,
+      "tags": ["ai", "research", "agents"],
+      "kind": "Research",
+      "stack": ["Python", "Deterministic verifiers", "RL environments"],
+      "summary": "A deterministic, paired-incident substrate for studying how coding agents behave on long-horizon tasks, and how their work can be verified.",
+      "repo": "https://github.com/aakash-priyadarshi/frontier-long-horizon-env-trial",
+      "detail": {
+        "problem": "Coding agents are usually judged on short, isolated tasks. Real engineering work is long, stateful and full of chances to drift, and reward signals for it are easy to game.",
+        "approach": "The environment generates paired incidents in a deterministic setting so that the same scenario can be replayed and compared exactly, with verification built in rather than bolted on afterwards.",
+        "role": "Designed the environment and verification approach and implemented it in Python.",
+        "results": "A research substrate; see the repository for details."
+      }
+    },
+    {
+      "slug": "dark-matter-mapping",
+      "name": "Dark Matter Mapping",
+      "group": "research",
+      "featured": false,
+      "tags": ["research", "cv", "ai"],
+      "kind": "Research",
+      "stack": ["Python", "Image processing", "Deep learning"],
+      "summary": "An image-processing pipeline for weak gravitational lensing data: galaxy and star image pairs, PSF extraction, wavelet denoising and feature-preserving preprocessing for dark matter mapping.",
+      "repo": "https://github.com/aakash-priyadarshi/Dark-matter-mapping-model"
+    },
+    {
+      "slug": "chip-defect-detection",
+      "name": "AI Chip Defect Detection",
+      "group": "research",
+      "featured": false,
+      "tags": ["research", "cv", "ai"],
+      "kind": "Private research",
+      "stack": ["CNNs", "YOLO", "Computer vision"],
+      "summary": "Research into automated semiconductor defect detection using CNNs and YOLO, working with datasets such as NEU, DAGM, WM-811K and DeepPCB. The code is private.",
+      "repo": ""
+    },
+    {
+      "slug": "browser-studio",
+      "name": "Browser Studio",
+      "group": "agents",
+      "featured": true,
+      "tags": ["agents", "ai", "fullstack"],
+      "kind": "Agent tooling",
+      "stack": ["Python", "FastAPI", "Playwright", "Next.js", "TypeScript", "SQLite"],
+      "summary": "A chat-first studio for supervised browser automation: natural-language requests become reviewable plans, nothing runs without explicit approval, every step leaves evidence, and failures get a visible repair diff.",
+      "repo": "https://github.com/aakash-priyadarshi/Browser-Studio",
+      "detail": {
+        "problem": "Browser agents that re-reason a website on every run are slow, expensive and hard to trust. When a page changes they either fail silently or 'fix' themselves in ways nobody approved.",
+        "approach": "Compile once, execute many. A planner turns a request into a typed, versioned workflow with one model call. Scheduled runs replay it with Playwright and zero model calls. When a step fails, the run stops, evidence is captured (screenshot, DOM, visible text, candidates, logs) and a repair provider proposes a single schema-validated change. A human reviews the diff, applies it as a new version, and presses Run again.",
+        "role": "Designed and built the whole system: FastAPI service, Playwright executor and evidence capture, planner, scripted and model-based repair providers, encrypted credential vault, scheduler and the Next.js studio.",
+        "results": "Includes a deterministic self-heal demo (fail, repair, re-run, pass) with no model calls, and a scheduled workflow where planning stays at one call across many runs."
+      }
+    },
+    {
+      "slug": "phd-apply-agent",
+      "name": "PhD Apply Agent",
+      "group": "agents",
+      "featured": true,
+      "tags": ["agents", "ai", "fullstack"],
+      "kind": "Agent",
+      "stack": ["Python", "Streamlit", "SQLite", "Playwright", "OpenAI"],
+      "summary": "An evidence-backed application and research assistant: a versioned applicant profile, source-backed discovery, human-reviewed faculty outreach and a local browser companion that never submits on its own.",
+      "repo": "https://github.com/aakash-priyadarshi/phd-apply-agent",
+      "detail": {
+        "problem": "Applying to research programmes means juggling sources, deadlines, documents and outreach, and AI tools make it easy to send something confident but wrong.",
+        "approach": "Every claim about the applicant links to evidence and must be approved before it is used. Programme and faculty facts are snapshotted from official sources with review states. Outreach and portal filling go through explicit quality gates and preflight checks; automatic sending stays disabled and the browser companion stops before submission.",
+        "role": "Designed and built the application ledger, document vault, evidence and review workflow, outreach safety gates and browser companion.",
+        "results": "Runs locally or on Railway; see the repository for the full workflow."
+      }
+    },
+    {
+      "slug": "wevory",
+      "name": "Wevory",
+      "group": "founder",
+      "featured": true,
+      "tags": ["agents", "ai", "fullstack"],
+      "kind": "Founder-led · in development",
+      "stack": ["MCP", "Memory routing", "Vector search", "Security policies"],
+      "summary": "Ongoing work on shared memory infrastructure for AI assistants, so that different assistants can share memories, project knowledge, instructions and skills without being tied to one provider.",
+      "repo": "",
+      "detail": {
+        "problem": "Every AI assistant keeps its own memory. Move between tools and you start from zero, re-explaining your projects, preferences and instructions each time.",
+        "approach": "A central memory layer that assistants reach through MCP, with intelligent routing of what to store and retrieve, isolation between memory spaces, security policies and controlled access, and contextual retrieval.",
+        "role": "Founder. Leading product and engineering.",
+        "results": "In active development. Not yet a public product."
+      }
+    },
+    {
+      "slug": "orivraa",
+      "name": "Orivraa",
+      "group": "founder",
+      "featured": true,
+      "tags": ["fullstack", "ai"],
+      "kind": "Founder-led product",
+      "stack": ["Next.js", "TypeScript", "NestJS", "FastAPI", "PostgreSQL", "Redis", "Qdrant"],
+      "summary": "A platform for jewellery businesses that brings together ERP, POS, inventory, CRM, custom manufacturing with RFQ workflows, a marketplace, real-time metal pricing and AI-powered sales tools.",
+      "repo": "https://github.com/aakash-priyadarshi/gold-shop-app",
+      "repoNote": "The public repository holds the multi-vendor marketplace and RFQ foundation; it is part of the broader product.",
+      "detail": {
+        "problem": "Jewellery shops price by metal, purity and making method, take custom orders that move through manufacturing stages, and often run all of it on paper and spreadsheets.",
+        "approach": "A monorepo with a NestJS API and a Next.js web app sharing typed validation. The public marketplace foundation supports ready-made inventory and custom orders through an RFQ system where shops compete with quotes, shop-specific metal rates, strict purity classification, four manufacturing methods, milestone tracking, payments and an audit trail, in English, Nepali and Hindi.",
+        "role": "Founder. Product design and full-stack engineering.",
+        "results": "The public repository covers the marketplace and RFQ foundation; ERP, POS and AI sales features are part of the broader product."
+      }
+    },
+    {
+      "slug": "viharaos",
+      "name": "ViharaOS",
+      "group": "founder",
+      "featured": false,
+      "tags": ["fullstack"],
+      "kind": "Product",
+      "stack": ["Tauri", "Rust", "Next.js", "GitHub Actions"],
+      "summary": "A product with web and desktop clients. The public repository ships the Tauri desktop distribution: signed installers, auto-updates from GitHub Releases and a Microsoft Store publishing pipeline. The main codebase is private.",
+      "repo": "https://github.com/aakash-priyadarshi/viharaos-desktop"
+    },
+    {
+      "slug": "saathi",
+      "name": "Saathi",
+      "group": "product",
+      "featured": false,
+      "tags": ["mobile", "fullstack"],
+      "kind": "Product",
+      "stack": ["Kotlin", "Jetpack Compose", "Swift", "NestJS", "Next.js", "PostgreSQL"],
+      "summary": "Offline-first coordination for field situations where the internet is absent or unreliable: nearby Android and iPhone devices pair and exchange signed, encrypted messages and media without a connection, with durable store-carry-forward sync and a verified relief-request workflow on the web.",
+      "repo": ""
+    },
+    {
+      "slug": "succeed",
+      "name": "Succeed Competition Platform",
+      "group": "product",
+      "featured": false,
+      "tags": ["fullstack"],
+      "kind": "Prototype",
+      "stack": ["React", "TypeScript", "Vite", "Tailwind", "Framer Motion"],
+      "summary": "A multi-tenant competition platform for schools with row-level tenant isolation, private, public and restricted visibility, and role-based access for platform admins, school admins and students.",
+      "repo": "https://github.com/aakash-priyadarshi/succeed-competition-platform"
+    },
+    {
+      "slug": "gpt-chatbot",
+      "name": "GPT-4 + Pinecone chatbot",
+      "group": "early",
+      "featured": false,
+      "tags": ["ai"],
+      "kind": "Experiment · 2024",
+      "stack": ["Node.js", "OpenAI", "Pinecone", "Docker"],
+      "summary": "An early retrieval-augmented chatbot: GPT-4 with a Pinecone vector index, plus text extraction from PDFs, Word documents and images to add to the conversation context.",
+      "repo": "https://github.com/aakash-priyadarshi/gpt-model"
+    },
+    {
+      "slug": "jarvis",
+      "name": "Jarvis",
+      "group": "early",
+      "featured": false,
+      "tags": ["ai"],
+      "kind": "Experiment · 2023",
+      "stack": ["Node.js", "OpenAI", "Google Cloud Speech"],
+      "summary": "A voice assistant web app: OpenAI text generation with Google Cloud speech-to-text and text-to-speech.",
+      "repo": "https://github.com/aakash-priyadarshi/Jarvis"
+    },
+    {
+      "slug": "campustitan",
+      "name": "CampusTitan",
+      "group": "early",
+      "featured": false,
+      "tags": ["mobile"],
+      "kind": "Early project · 2020",
+      "stack": ["Flutter", "Dart"],
+      "summary": "A school management app built with Flutter.",
+      "repo": "https://github.com/aakash-priyadarshi/CampusTitan_flutter"
+    },
+    {
+      "slug": "sg-messenger",
+      "name": "SocialGiri Messenger",
+      "group": "early",
+      "featured": false,
+      "tags": ["fullstack"],
+      "kind": "Early project · 2020",
+      "stack": ["C#"],
+      "summary": "A demo messaging app written in C#.",
+      "repo": "https://github.com/aakash-priyadarshi/SG-Messanger"
+    }
+  ]
+}

@@ -1,0 +1,67 @@
+{
+  "_readme": "Edit this file to update the website. Empty strings and empty lists hide the matching section. Rebuild happens automatically on deploy.",
+  "siteUrl": "https://aakashpriyadarshi.com",
+  "person": {
+    "name": "Aakash Priyadarshi",
+    "email": "aakashm301@gmail.com",
+    "birthplace": "Patna, Bihar, India",
+    "locationLine": "Based in India, working internationally across India and the UK",
+    "links": {
+      "github": "https://github.com/aakash-priyadarshi",
+      "linkedin": "https://linkedin.com/in/aakashpriyadarshi",
+      "instagram": "https://www.instagram.com/aakash_the_wise/",
+      "scholar": "https://scholar.google.com/citations?user=rJUfOxgAAAAJ&hl=en",
+      "kaggle": "https://kaggle.com/aakash-priyadarshi",
+      "goodreads": ""
+    },
+    "cvFile": ""
+  },
+  "book": {
+    "title": "A Happy Man Who Didn't Cry",
+    "tagline": "Some men spend a lifetime learning it's okay to feel.",
+    "subtitleLine": "A novella about silence, love, and the courage to heal.",
+    "genre": "Literary fiction · Novella",
+    "pages": "about 140",
+    "edition": "International Edition",
+    "publisher": "Clever Fox Publishing",
+    "releaseStatus": "upcoming",
+    "releaseDisplay": "Mid-December 2026",
+    "releaseDateISO": "",
+    "isbn": "",
+    "price": "",
+    "formats": [],
+    "retailers": [
+      { "name": "Amazon", "url": "" },
+      { "name": "Kindle", "url": "" },
+      { "name": "Flipkart", "url": "" }
+    ],
+    "excerpt": { "enabled": false, "title": "Chapter one", "note": "" },
+    "trailerUrl": "",
+    "reviews": [],
+    "bookClubGuide": "",
+    "mediaKit": "",
+    "pressRelease": ""
+  },
+  "events": [
+    {
+      "id": "ndwbf-2027",
+      "name": "New Delhi World Book Fair",
+      "dateDisplay": "January 2027",
+      "startDate": "2027-01-16",
+      "endDate": "",
+      "location": "New Delhi, India",
+      "description": "A Happy Man Who Didn't Cry is planned to be on premium display with Clever Fox Publishing.",
+      "url": "",
+      "authorAttending": false
+    }
+  ],
+  "press": [],
+  "podcasts": [],
+  "analytics": {
+    "cloudflareBeaconToken": "66b77c5464f846ecbedf06d235066c1d",
+    "posthogKey": "",
+    "posthogHost": "https://eu.i.posthog.com",
+    "ga4Id": "",
+    "googleSiteVerification": ""
+  }
+}
