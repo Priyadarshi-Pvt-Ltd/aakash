@@ -90,16 +90,16 @@
       if (!tsKey || !slot) return Promise.resolve('');
       if (token) return Promise.resolve(token);
       return new Promise(function (res) { waiters.push(res); setTimeout(function () { res(token); }, 12000); });
-    }, reset: function () { token = ''; if (id !== null && window.turnstile) try { turnstile.reset(id); } catch (e) {} } };
+    }, reset: function () { token = ''; slot && slot.classList.remove('ts-done'); if (id !== null && window.turnstile) try { turnstile.reset(id); } catch (e) {} } };
     if (!tsKey || !slot) return h;
     var render = function () {
       tsApi().then(function (ts) {
         if (!ts || id !== null) { if (!ts) waiters.splice(0).forEach(function (w) { w(''); }); return; }
         id = ts.render(slot, {
           sitekey: tsKey, action: slot.getAttribute('data-action'), appearance: 'interaction-only', size: 'flexible',
-          theme: root.getAttribute('data-mode') === 'author' && form.closest('.band-light') ? 'light' : 'dark',
-          callback: function (t) { token = t; waiters.splice(0).forEach(function (w) { w(t); }); },
-          'expired-callback': function () { token = ''; }, 'error-callback': function () { token = ''; return false; }
+          theme: form.closest('.cta-band') ? 'light' : 'dark',
+          callback: function (t) { token = t; waiters.splice(0).forEach(function (w) { w(t); }); setTimeout(function () { slot.classList.add('ts-done'); }, 1400); },
+          'expired-callback': function () { token = ''; slot.classList.remove('ts-done'); }, 'error-callback': function () { token = ''; return false; }
         });
       });
     };
@@ -148,6 +148,38 @@
     });
   });
 
+
+  /* ---------- confirmed page: a happy little celebration ---------- */
+  var yay = doc.querySelector('[data-yay]');
+  if (yay) {
+    var COLORS = ['#f2b35b', '#f6d38f', '#fff4dc', '#ef8a6f', '#9cc5a1', '#e9a3c0'];
+    var burst = function (n, power) {
+      if (reduce) return;
+      var r = yay.getBoundingClientRect(), ox = r.left + r.width / 2, oy = r.top + r.height / 2;
+      var layer = doc.createElement('div'); layer.className = 'confetti-layer'; layer.setAttribute('aria-hidden', 'true'); doc.body.appendChild(layer);
+      var left = 0;
+      for (var i = 0; i < n; i++) {
+        var el = doc.createElement('i'), kind = Math.random();
+        el.className = kind < 0.12 ? 'cf heart' : kind < 0.55 ? 'cf strip' : 'cf dot';
+        el.style.background = kind < 0.12 ? '' : COLORS[i % COLORS.length];
+        if (kind < 0.12) el.style.color = COLORS[(i + 3) % COLORS.length];
+        el.style.left = ox + 'px'; el.style.top = oy + 'px';
+        layer.appendChild(el);
+        var ang = (-90 + (Math.random() - 0.5) * 150) * Math.PI / 180, sp = (power * (0.55 + Math.random() * 0.6));
+        var vx = Math.cos(ang) * sp, vy = Math.sin(ang) * sp, g = 0.9, drag = 0.985, x = 0, y = 0, rot = Math.random() * 360, vr = (Math.random() - 0.5) * 28;
+        var frames = [], steps = 26, sway = (Math.random() - 0.5) * 2;
+        for (var k = 0; k <= steps; k++) {
+          frames.push({ transform: 'translate(' + x.toFixed(1) + 'px,' + y.toFixed(1) + 'px) rotate(' + rot.toFixed(0) + 'deg) rotateX(' + (rot * 2).toFixed(0) + 'deg)', opacity: k > steps * 0.75 ? Math.max(0, 1 - (k - steps * 0.75) / (steps * 0.25)) : 1 });
+          for (var j = 0; j < 4; j++) { vx *= drag; vy = vy * drag + g; x += vx + Math.sin((k * 4 + j) / 6) * sway; y += vy; rot += vr; }
+        }
+        left++;
+        el.animate(frames, { duration: 2200 + Math.random() * 900, easing: 'linear', fill: 'forwards' }).onfinish = function () { if (--left === 0) layer.remove(); };
+      }
+    };
+    var pop = function () { yay.classList.remove('go'); void yay.offsetWidth; yay.classList.add('go'); };
+    setTimeout(function () { pop(); setTimeout(function () { burst(110, 22); }, 420); setTimeout(function () { burst(50, 16); }, 900); }, 250);
+    yay.addEventListener('click', function () { pop(); setTimeout(function () { burst(70, 20); }, 200); track('yay_click'); });
+  }
 
   /* ---------- 3D book (tilt with cursor, drag or tap to turn) ---------- */
   doc.querySelectorAll('[data-book3d]').forEach(function (el) {

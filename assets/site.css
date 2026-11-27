@@ -316,3 +316,27 @@ details.faq p{margin:14px 0 0;color:var(--muted)}
 @keyframes b3spin{0%,60%{transform:rotate(0)}100%{transform:rotate(360deg)}}
 .book3d.touched .b3-hint{opacity:0;transform:translateY(6px)}
 @media (prefers-reduced-motion:reduce){.b3-float,.b3-shadow,.b3-hint svg{animation:none}}
+.ts-slot{transition:opacity .45s ease,max-height .5s ease,margin .5s ease;max-height:140px}
+.ts-slot.ts-done{opacity:0;max-height:0;margin:0!important;overflow:hidden;pointer-events:none}
+/* ---------- confirmed page celebration ---------- */
+.yay{all:unset;position:relative;width:104px;height:104px;display:grid;place-items:center;cursor:pointer;margin-bottom:6px;-webkit-tap-highlight-color:transparent}
+.yay:focus-visible{outline:2px solid var(--accent);outline-offset:6px;border-radius:50%}
+.yay-badge{width:96px;height:96px;transform:scale(0);filter:drop-shadow(0 14px 30px rgba(242,179,91,.35))}
+.yay-disc{fill:var(--accent)}
+.yay-check{stroke:#14161d;stroke-dasharray:60;stroke-dashoffset:60}
+.yay-ring{position:absolute;inset:4px;border-radius:50%;border:2px solid var(--accent);opacity:0}
+.yay.go .yay-badge{animation:yayPop .7s cubic-bezier(.2,1.6,.4,1) forwards}
+.yay.go .yay-check{animation:yayDraw .45s .35s cubic-bezier(.65,0,.35,1) forwards}
+.yay.go .yay-ring{animation:yayRing .9s .25s ease-out forwards}.yay.go .yay-ring.r2{animation-delay:.45s}
+.yay:hover .yay-badge{animation:yayWiggle .6s ease both}
+@keyframes yayPop{0%{transform:scale(0) rotate(-25deg)}60%{transform:scale(1.15) rotate(6deg)}100%{transform:scale(1) rotate(0)}}
+@keyframes yayDraw{to{stroke-dashoffset:0}}
+@keyframes yayRing{0%{opacity:.8;transform:scale(.8)}100%{opacity:0;transform:scale(1.9)}}
+@keyframes yayWiggle{0%,100%{transform:scale(1) rotate(0)}30%{transform:scale(1.08) rotate(-8deg)}60%{transform:scale(1.04) rotate(6deg)}}
+.confetti-layer{position:fixed;inset:0;pointer-events:none;z-index:60;overflow:hidden}
+.cf{position:absolute;display:block;will-change:transform,opacity}
+.cf.strip{width:7px;height:14px;margin:-7px 0 0 -3px;border-radius:2px}
+.cf.dot{width:9px;height:9px;margin:-4px 0 0 -4px;border-radius:50%}
+.cf.heart{width:14px;height:14px;margin:-7px 0 0 -7px;background:none!important}
+.cf.heart::before{content:"♥";font-style:normal;font-size:16px;line-height:14px;color:inherit}
+@media (prefers-reduced-motion:reduce){.yay-badge{transform:none}.yay-check{stroke-dashoffset:0}.yay.go .yay-badge,.yay.go .yay-check,.yay.go .yay-ring,.yay:hover .yay-badge{animation:none}}

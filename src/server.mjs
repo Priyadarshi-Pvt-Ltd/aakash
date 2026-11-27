@@ -137,7 +137,8 @@ async function subscribe(req, res) {
   if (b.consent !== true) return json(res, 400, { error: 'Please tick the box to agree to receive emails.', code: 'no_consent' });
   const tsS = await turnstileOk(b.turnstile, 'subscribe', ip);
   if (!tsS.ok) { log('signup_blocked', { reason: tsS.reason }); return json(res, 403, { error: BOT_MSG, code: 'turnstile' }); }
-  const firstName = String(b.first_name || '').replace(/[<>]/g, '').trim().slice(0, 60);
+  const tidyName = n => /[a-z]/.test(n) && /[A-Z]/.test(n) ? n : n.toLowerCase().replace(/(^|[\s'-])(\p{L})/gu, (m, a, c) => a + c.toUpperCase());
+  const firstName = tidyName(String(b.first_name || '').replace(/[<>]/g, '').replace(/\s+/g, ' ').trim().slice(0, 60));
   const interests = [...new Set((Array.isArray(b.interests) ? b.interests : []).map(String))].filter(k => TAGS[k]).slice(0, 6);
   if (!interests.length) interests.push('author_updates');
   if (!KIT_KEY) { log('signup_unavailable', { reason: 'no_api_key' }); return json(res, 503, { error: 'Sign-ups are temporarily unavailable. Please try again later.', code: 'not_configured' }); }

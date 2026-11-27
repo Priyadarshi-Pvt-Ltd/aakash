@@ -434,6 +434,7 @@ const privacyPage = page({
 const subscribedPage = page({
   route: '/subscribed', title: 'You’re subscribed — Aakash Priyadarshi', desc: 'Thank you for confirming your subscription.', noindex: true,
   body: `<section class="narrow section stack" style="text-align:center;align-items:center">
+<button type="button" class="yay" data-yay aria-label="Celebrate again"><span class="yay-ring" aria-hidden="true"></span><span class="yay-ring r2" aria-hidden="true"></span><svg class="yay-badge" viewBox="0 0 96 96" aria-hidden="true"><circle class="yay-disc" cx="48" cy="48" r="44"/><path class="yay-check" d="M29 49.5l12.5 12.5L68 35.5" fill="none" stroke-width="7" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
 <p class="eyebrow in">Confirmed</p><h1 class="h1">${words('Thank you for being here.', { load: true, hi: [4], italic: true })}</h1>
 <p class="lead in d4">Your subscription is confirmed. A short welcome note is on its way to your inbox.</p>
 <div class="row in d5" style="justify-content:center"><a class="btn btn-primary" href="/book">About the book</a><a class="btn btn-ghost" href="/about">About me</a></div>
