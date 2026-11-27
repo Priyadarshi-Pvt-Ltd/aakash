@@ -25,16 +25,41 @@ const MAIL_DOMAIN = process.env.RESEND_DOMAIN || 'aakashpriyadarshi.com';
 const MAIL_FROM = process.env.RESEND_FROM || `Aakash's website <website@${MAIL_DOMAIN}>`;
 const MAIL_TO = (process.env.CONTACT_TO || 'author@aakashpriyadarshi.com').split(',').map(s => s.trim()).filter(Boolean);
 let resendReady = false;
+// Cloudflare Turnstile: server-side siteverify. Fails closed when a secret is configured.
+const TS_SECRET = process.env.TURNSTILE_SECRET || '';
+const TS_HOSTS = new Set((process.env.TURNSTILE_HOSTNAMES || 'aakashpriyadarshi.com,www.aakashpriyadarshi.com').split(',').map(h => h.trim()).filter(Boolean));
+async function turnstileOk(token, action, ip) {
+  if (!TS_SECRET) return { ok: true, skipped: true };
+  if (typeof token !== 'string' || !token || token.length > 2048 || TS_HOSTS.size === 0) return { ok: false, reason: 'missing_token' };
+  try {
+    const r = await fetch('https://challenges.cloudflare.com/turnstile/v0/siteverify', { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, signal: AbortSignal.timeout(10000), body: new URLSearchParams({ secret: TS_SECRET, response: token, ...(ip ? { remoteip: ip } : {}) }) });
+    if (!r.ok) throw new Error('siteverify ' + r.status);
+    const d = await r.json();
+    if (!d.success) return { ok: false, reason: (d['error-codes'] || []).join(',') || 'failed' };
+    if (d.action !== action) return { ok: false, reason: 'action_mismatch' };
+    if (!TS_HOSTS.has(d.hostname)) return { ok: false, reason: 'hostname_mismatch' };
+    return { ok: true };
+  } catch (e) { return { ok: false, reason: 'siteverify_unreachable' }; }
+}
+async function turnstileSelfCheck() {
+  if (!TS_SECRET) return log('turnstile', { state: 'missing_secret' });
+  try {
+    const r = await fetch('https://challenges.cloudflare.com/turnstile/v0/siteverify', { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, signal: AbortSignal.timeout(10000), body: new URLSearchParams({ secret: TS_SECRET, response: 'XXXX.DUMMY.TOKEN.XXXX' }) });
+    const d = await r.json(), codes = d['error-codes'] || [];
+    log('turnstile', { state: codes.includes('invalid-input-secret') ? 'secret_invalid' : codes.includes('invalid-input-response') ? 'secret_valid' : 'unexpected', hosts: [...TS_HOSTS] });
+  } catch (e) { log('turnstile', { state: 'check_failed', msg: e.message }); }
+}
+const BOT_MSG = 'We couldn’t verify you’re human. Please complete the check and try again.';
 
 const TYPES = { '.html': 'text/html; charset=utf-8', '.css': 'text/css; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.json': 'application/json', '.webmanifest': 'application/manifest+json', '.xml': 'application/xml; charset=utf-8', '.txt': 'text/plain; charset=utf-8', '.svg': 'image/svg+xml', '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.webp': 'image/webp', '.avif': 'image/avif', '.ico': 'image/x-icon', '.pdf': 'application/pdf', '.woff2': 'font/woff2' };
 const COMPRESSIBLE = /^(text\/|application\/(json|xml|manifest)|image\/svg)/;
 
 const A = site.analytics || {};
-const scriptSrc = ["'self'", 'https://static.cloudflareinsights.com', ...(A.ga4Id ? ['https://www.googletagmanager.com'] : []), ...(A.posthogKey ? [new URL(A.posthogHost).origin.replace('.i.', '-assets.i.'), new URL(A.posthogHost).origin] : [])];
-const connectSrc = ["'self'", 'https://cloudflareinsights.com', ...(A.ga4Id ? ['https://*.google-analytics.com', 'https://*.googletagmanager.com'] : []), ...(A.posthogKey ? [new URL(A.posthogHost).origin] : [])];
+const scriptSrc = ["'self'", 'https://static.cloudflareinsights.com', 'https://challenges.cloudflare.com', ...(A.ga4Id ? ['https://www.googletagmanager.com'] : []), ...(A.posthogKey ? [new URL(A.posthogHost).origin.replace('.i.', '-assets.i.'), new URL(A.posthogHost).origin] : [])];
+const connectSrc = ["'self'", 'https://cloudflareinsights.com', 'https://challenges.cloudflare.com', ...(A.ga4Id ? ['https://*.google-analytics.com', 'https://*.googletagmanager.com'] : []), ...(A.posthogKey ? [new URL(A.posthogHost).origin] : [])];
 const CSP = [
   "default-src 'self'", `script-src ${scriptSrc.join(' ')}`, "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com", "font-src 'self' https://fonts.gstatic.com",
-  "img-src 'self' data:", `connect-src ${connectSrc.join(' ')}`, "frame-src https://www.youtube-nocookie.com https://www.youtube.com https://player.vimeo.com",
+  "img-src 'self' data:", `connect-src ${connectSrc.join(' ')}`, "frame-src https://challenges.cloudflare.com https://www.youtube-nocookie.com https://www.youtube.com https://player.vimeo.com",
   "base-uri 'self'", "form-action 'self'", "frame-ancestors 'none'", "object-src 'none'", 'upgrade-insecure-requests'
 ].join('; ');
 const SECURITY = {
@@ -110,6 +135,8 @@ async function subscribe(req, res) {
   const email = String(b.email || '').trim().toLowerCase();
   if (!EMAIL.test(email) || email.length > 254) return json(res, 400, { error: 'Please enter a valid email address.', code: 'invalid_email' });
   if (b.consent !== true) return json(res, 400, { error: 'Please tick the box to agree to receive emails.', code: 'no_consent' });
+  const tsS = await turnstileOk(b.turnstile, 'subscribe', ip);
+  if (!tsS.ok) { log('signup_blocked', { reason: tsS.reason }); return json(res, 403, { error: BOT_MSG, code: 'turnstile' }); }
   const firstName = String(b.first_name || '').replace(/[<>]/g, '').trim().slice(0, 60);
   const interests = [...new Set((Array.isArray(b.interests) ? b.interests : []).map(String))].filter(k => TAGS[k]).slice(0, 6);
   if (!interests.length) interests.push('author_updates');
@@ -206,6 +233,8 @@ async function contact(req, res) {
   if (!EMAIL.test(email) || email.length > 254) errors.email = 'Please enter a valid email so I can reply.';
   if (message.length < 10) errors.message = 'Please write a little more (at least 10 characters).';
   if (Object.keys(errors).length) return json(res, 400, { error: 'Please check the highlighted fields.', code: 'invalid', fields: errors });
+  const tsC = await turnstileOk(b.turnstile, 'contact', ip);
+  if (!tsC.ok) { log('contact_blocked', { reason: tsC.reason }); return json(res, 403, { error: BOT_MSG, code: 'turnstile' }); }
   if (!RESEND_KEY || !resendReady) { log('contact_unavailable', { key: !!RESEND_KEY, ready: resendReady }); return json(res, 503, { error: `The contact form is being set up. Please email ${MAIL_TO[0]} directly for now.`, code: 'not_ready' }); }
   const page = String(b.page || '').slice(0, 100), land = String(b.landing || '').slice(0, 300);
   const text = `${TOPICS[topic]}\n\nFrom: ${name} <${email}>\n\n${message}\n\n---\nSent from ${site.siteUrl}${page}${land ? `\nFirst landed on: ${land}` : ''}\nReply to this email to answer ${name.split(' ')[0]} directly.`;
@@ -259,5 +288,5 @@ const server = http.createServer(async (req, res) => {
     if (!res.headersSent) json(res, 500, { error: 'Server error' });
   }
 });
-server.listen(PORT, '0.0.0.0', () => { log('start', { port: PORT, kit: KIT_KEY ? 'configured' : 'missing_key', form: KIT_FORM, resend: RESEND_KEY ? 'configured' : 'missing_key' }); ensureResendDomain(); });
+server.listen(PORT, '0.0.0.0', () => { log('start', { port: PORT, kit: KIT_KEY ? 'configured' : 'missing_key', form: KIT_FORM, resend: RESEND_KEY ? 'configured' : 'missing_key' }); ensureResendDomain(); turnstileSelfCheck(); });
 for (const s of ['SIGTERM', 'SIGINT']) process.on(s, () => server.close(() => process.exit(0)));

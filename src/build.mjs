@@ -81,6 +81,7 @@ ${noindex ? '<meta name="robots" content="noindex">' : ''}
 <meta property="og:image:width" content="1200"><meta property="og:image:height" content="630">
 <meta name="twitter:card" content="summary_large_image">
 <meta name="twitter:title" content="${esc(title)}"><meta name="twitter:description" content="${esc(desc)}"><meta name="twitter:image" content="${URL0}/assets/img/${og}">
+${A.turnstileSiteKey ? `<meta name="turnstile-sitekey" content="${esc(A.turnstileSiteKey)}">` : ''}
 ${A.googleSiteVerification ? `<meta name="google-site-verification" content="${esc(A.googleSiteVerification)}">` : ''}
 <link rel="icon" href="/assets/img/favicon.svg" type="image/svg+xml"><link rel="icon" href="/assets/img/icon-32.png" sizes="32x32"><link rel="apple-touch-icon" href="/assets/img/icon-180.png"><link rel="manifest" href="/site.webmanifest">
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -114,6 +115,7 @@ ${names ? `<label class="sr-only" for="${id}-name">First name (optional)</label>
 </div>
 ${opts ? `<fieldset><legend>What would you like to hear about?</legend>${opts}</fieldset>` : ''}
 ${hidden.map(h => `<input type="hidden" name="interest" value="${h}">`).join('')}
+<div class="ts-slot" data-action="subscribe"></div>
 <label class="consent"><input type="checkbox" name="consent" value="yes" required> <span>I agree to receive emails from Aakash Priyadarshi. You'll get a confirmation email first, and you can unsubscribe at any time. See the <a href="/privacy">privacy policy</a>.</span></label>
 <div class="hp" aria-hidden="true"><label>Leave this empty <input type="text" name="website" tabindex="-1" autocomplete="off"></label></div>
 <p class="form-status" role="status" aria-live="polite"></p>
@@ -410,6 +412,8 @@ const privacyPage = page({
 <p>The legal basis is your consent, which you can withdraw at any time.</p>
 <h2 class="h3" style="color:var(--fg);margin:32px 0 12px">Visit statistics</h2>
 <p>This site does not use advertising or tracking cookies. To understand what's useful, it records simple, anonymous events on its own server, such as which page was opened, whether a sign-up succeeded, which retailer link was clicked, how far an excerpt was read, and any campaign tags in the link you followed (utm parameters). These records don't include your name or email. Your IP address is used briefly to prevent abuse and is not stored with these records.${A.cloudflareBeaconToken ? ' The site also uses Cloudflare Web Analytics, which is cookie-free and does not track you across sites.' : ''}${A.posthogKey || A.ga4Id ? ' Additional analytics providers are listed here when enabled.' : ''}</p>
+<h2 class="h3" style="color:var(--fg);margin:32px 0 12px">Spam protection</h2>
+<p>Forms on this site are protected by Cloudflare Turnstile, which checks that a real person is submitting them. It may process technical signals from your browser for that purpose only. See Cloudflare's <a href="https://www.cloudflare.com/privacypolicy/">privacy policy</a>.</p>
 <h2 class="h3" style="color:var(--fg);margin:32px 0 12px">Hosting</h2>
 <p>The site is hosted on Railway, with DNS by Cloudflare. Like any web server, they may process technical data such as IP addresses to deliver pages and protect against attacks.</p>
 <h2 class="h3" style="color:var(--fg);margin:32px 0 12px">Your rights</h2>
@@ -578,6 +582,7 @@ ${TOPIC_LIST.map(([v, l]) => `<label class="topic"><input type="radio" name="top
 <div class="field field-msg"><textarea id="cf-msg-${mode}" name="message" rows="4" maxlength="3000" required placeholder=" "></textarea><label for="cf-msg-${mode}">${mode === 'developer' ? 'What are you building?' : 'Your message'}</label><span class="line" aria-hidden="true"></span>${tick}
 <svg class="ring" viewBox="0 0 36 36" aria-hidden="true"><circle cx="18" cy="18" r="15"/><circle class="ring-fill" cx="18" cy="18" r="15"/></svg><span class="count" aria-hidden="true">0</span><p class="hint" id="cf-msg-${mode}-hint" aria-live="polite"></p></div>
 <div class="hp" aria-hidden="true"><label>Leave this empty <input type="text" name="website" tabindex="-1" autocomplete="off"></label></div>
+<div class="ts-slot" data-action="contact"></div>
 <div class="cf-foot">
 <p class="faint cf-note">I read every message myself. Your details are only used to reply. <a href="/privacy">Privacy</a></p>
 <button class="send-btn" type="submit"><span class="send-label">Send message</span><span class="send-sending" aria-hidden="true"><span class="spinner"></span>Sending</span><svg class="plane" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 11.5 21 3l-6.5 18-3.2-7.3L3 11.5Z"/><path d="m11.3 13.7 4.2-4.2"/></svg></button>

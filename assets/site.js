@@ -70,11 +70,50 @@
   }
   window.addEventListener('pageshow', function (e) { if (e.persisted) doc.querySelectorAll('.wipe').forEach(function (w) { w.remove(); }); });
 
+
+  /* ---------- Cloudflare Turnstile (explicit render, one widget per form, single-use tokens) ---------- */
+  var tsMeta = doc.querySelector('meta[name="turnstile-sitekey"]'), tsKey = tsMeta && tsMeta.content, tsLoad = null;
+  function tsApi() {
+    if (!tsKey) return Promise.resolve(null);
+    if (tsLoad) return tsLoad;
+    tsLoad = new Promise(function (resolve) {
+      window.apTsReady = function () { resolve(window.turnstile); };
+      var sc = doc.createElement('script'); sc.src = 'https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit&onload=apTsReady'; sc.async = true; sc.defer = true;
+      sc.onerror = function () { resolve(null); }; doc.head.appendChild(sc);
+      setTimeout(function () { resolve(window.turnstile || null); }, 15000);
+    });
+    return tsLoad;
+  }
+  function tsMount(form) {
+    var slot = form.querySelector('.ts-slot'), id = null, token = '', waiters = [];
+    var h = { get: function () {
+      if (!tsKey || !slot) return Promise.resolve('');
+      if (token) return Promise.resolve(token);
+      return new Promise(function (res) { waiters.push(res); setTimeout(function () { res(token); }, 12000); });
+    }, reset: function () { token = ''; if (id !== null && window.turnstile) try { turnstile.reset(id); } catch (e) {} } };
+    if (!tsKey || !slot) return h;
+    var render = function () {
+      tsApi().then(function (ts) {
+        if (!ts || id !== null) { if (!ts) waiters.splice(0).forEach(function (w) { w(''); }); return; }
+        id = ts.render(slot, {
+          sitekey: tsKey, action: slot.getAttribute('data-action'), appearance: 'interaction-only', size: 'flexible',
+          theme: root.getAttribute('data-mode') === 'author' && form.closest('.band-light') ? 'light' : 'dark',
+          callback: function (t) { token = t; waiters.splice(0).forEach(function (w) { w(t); }); },
+          'expired-callback': function () { token = ''; }, 'error-callback': function () { token = ''; return false; }
+        });
+      });
+    };
+    // render when the form first comes near the screen or is touched, so pages without interaction stay light
+    if ('IntersectionObserver' in window) { var io = new IntersectionObserver(function (es) { if (es.some(function (e) { return e.isIntersecting; })) { io.disconnect(); render(); } }, { rootMargin: '400px' }); io.observe(form); }
+    else render();
+    form.addEventListener('focusin', render, { once: true });
+    return h;
+  }
   /* ---------- newsletter / signed copy forms ---------- */
   var EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
   doc.querySelectorAll('form[data-signup]').forEach(function (form) {
     var status = form.querySelector('.form-status'), btn = form.querySelector('button[type=submit]'), email = form.querySelector('input[type=email]');
-    var started = false;
+    var started = false, ts = tsMount(form);
     form.addEventListener('focusin', function () { if (!started) { started = true; track('signup_start', { form: form.getAttribute('data-signup') }); } });
     function say(state, msg) { status.setAttribute('data-state', state); status.textContent = msg; }
     form.addEventListener('submit', function (e) {
@@ -90,10 +129,10 @@
       var fname = form.querySelector('input[name=first_name]'), hp = form.querySelector('input[name=website]');
       var l = landing();
       form.classList.add('is-loading'); btn.setAttribute('aria-disabled', 'true'); say('loading', 'Sending…');
-      fetch('/api/subscribe', {
+      ts.get().then(function (tok) { return fetch('/api/subscribe', {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ email: val, first_name: fname ? fname.value.trim().slice(0, 60) : '', interests: interests.concat(hidden), consent: !!(consent && consent.checked), website: hp ? hp.value : '', form: form.getAttribute('data-signup'), page: location.pathname, landing: l.url || location.href, ref: l.ref || '' })
-      }).then(function (r) { return r.json().catch(function () { return {}; }).then(function (j) { return { ok: r.ok, j: j }; }); })
+        body: JSON.stringify({ turnstile: tok, email: val, first_name: fname ? fname.value.trim().slice(0, 60) : '', interests: interests.concat(hidden), consent: !!(consent && consent.checked), website: hp ? hp.value : '', form: form.getAttribute('data-signup'), page: location.pathname, landing: l.url || location.href, ref: l.ref || '' })
+      }); }).then(function (r) { return r.json().catch(function () { return {}; }).then(function (j) { return { ok: r.ok, j: j }; }); })
         .then(function (res) {
           if (res.ok && res.j.ok) {
             say('success', res.j.message || 'Almost there. Please check your inbox and confirm your subscription.');
@@ -105,14 +144,14 @@
           }
         })
         .catch(function () { say('error', 'Could not reach the server. Check your connection and try again.'); })
-        .then(function () { form.classList.remove('is-loading'); btn.removeAttribute('aria-disabled'); });
+        .then(function () { form.classList.remove('is-loading'); btn.removeAttribute('aria-disabled'); ts.reset(); });
     });
   });
 
 
   /* ---------- contact form ---------- */
   doc.querySelectorAll('form[data-contact]').forEach(function (form) {
-    var card = form, stage = form.parentElement, t0 = Date.now(), started = false;
+    var card = form, stage = form.parentElement, t0 = Date.now(), started = false, ts = tsMount(form);
     var fields = { name: form.querySelector('[name=name]'), email: form.querySelector('[name=email]'), message: form.querySelector('[name=message]') };
     var btn = form.querySelector('.send-btn'), status = form.querySelector('.form-status');
     var MAX = 3000, ring = form.querySelector('.ring-fill'), count = form.querySelector('.count');
@@ -191,7 +230,7 @@
       var topic = (form.querySelector('.topic input:checked') || {}).value || 'other', l = landing();
       var payload = { name: fields.name.value.trim(), email: fields.email.value.trim(), message: fields.message.value.trim(), topic: topic, website: form.querySelector('[name=website]').value, elapsed: Date.now() - t0, page: location.pathname, landing: l.url || '' };
       var minWait = new Promise(function (r) { setTimeout(r, reduce ? 0 : 700); });
-      Promise.all([fetch('/api/contact', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) }).then(function (r) { return r.json().catch(function () { return {}; }).then(function (j) { return { ok: r.ok, j: j }; }); }), minWait])
+      Promise.all([ts.get().then(function (tok) { payload.turnstile = tok; return fetch('/api/contact', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) }); }).then(function (r) { return r.json().catch(function () { return {}; }).then(function (j) { return { ok: r.ok, j: j }; }); }), minWait])
         .then(function (a) {
           var res = a[0]; card.classList.remove('sending');
           if (res.ok && res.j.ok) {
@@ -209,7 +248,8 @@
             track('contact_error', { code: (res.j && res.j.code) || 'unknown' });
           }
         })
-        .catch(function () { card.classList.remove('sending'); btn.removeAttribute('data-state'); sayC('error', 'Could not reach the server. Check your connection and try again.'); });
+        .catch(function () { card.classList.remove('sending'); btn.removeAttribute('data-state'); sayC('error', 'Could not reach the server. Check your connection and try again.'); })
+        .then(function () { ts.reset(); });
     });
     var again = form.querySelector('.done-again');
     if (again) again.addEventListener('click', function () {

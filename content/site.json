@@ -31,11 +31,24 @@
     "price": "",
     "formats": [],
     "retailers": [
-      { "name": "Amazon", "url": "" },
-      { "name": "Kindle", "url": "" },
-      { "name": "Flipkart", "url": "" }
+      {
+        "name": "Amazon",
+        "url": ""
+      },
+      {
+        "name": "Kindle",
+        "url": ""
+      },
+      {
+        "name": "Flipkart",
+        "url": ""
+      }
     ],
-    "excerpt": { "enabled": false, "title": "Chapter one", "note": "" },
+    "excerpt": {
+      "enabled": false,
+      "title": "Chapter one",
+      "note": ""
+    },
     "trailerUrl": "",
     "reviews": [],
     "bookClubGuide": "",
@@ -62,6 +75,7 @@
     "posthogKey": "",
     "posthogHost": "https://eu.i.posthog.com",
     "ga4Id": "",
-    "googleSiteVerification": ""
+    "googleSiteVerification": "",
+    "turnstileSiteKey": "0x4AAAAAAGV069AwbRZeDbGf"
   }
 }

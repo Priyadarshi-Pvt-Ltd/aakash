@@ -226,15 +226,15 @@ details.faq p{margin:14px 0 0;color:var(--muted)}
 [data-mode="developer"] .topic-indicator{border-radius:8px}
 .no-js .topic input:checked+span{background:var(--accent)}
 .cf-row{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(220px,100%),1fr));gap:26px}
-.field{position:relative;padding-top:18px;margin-bottom:14px}
+.field{position:relative;padding-top:26px;margin-bottom:14px}
 .field input,.field textarea{width:100%;border:0;border-bottom:1.5px solid var(--line-2);background:transparent;color:var(--fg);font:inherit;font-size:18px;padding:10px 34px 10px 0;outline:none;border-radius:0;resize:none;transition:border-color .3s}
 [data-mode="author"] .field textarea,[data-mode="author"] .field input{font-family:var(--font-display);font-size:20px}
 .field textarea{display:block;min-height:120px;line-height:1.6;overflow:hidden}
-.field label{position:absolute;left:0;top:30px;color:var(--faint);font-size:17px;pointer-events:none;transform-origin:left top;transition:transform .45s cubic-bezier(.16,1,.3,1),color .3s,letter-spacing .3s}
-.field input:focus+label,.field input:not(:placeholder-shown)+label,.field textarea:focus+label,.field textarea:not(:placeholder-shown)+label{transform:translateY(-28px) scale(.78);color:var(--accent);letter-spacing:.04em}
+.field label{position:absolute;left:0;top:37px;color:var(--faint);font-size:17px;pointer-events:none;transform-origin:left top;transition:transform .45s cubic-bezier(.16,1,.3,1),color .3s,letter-spacing .3s}
+.field input:focus+label,.field input:not(:placeholder-shown)+label,.field input:-webkit-autofill+label,.field textarea:focus+label,.field textarea:not(:placeholder-shown)+label{transform:translateY(-36px) scale(.78);color:var(--accent);letter-spacing:.04em}
 .field .line{position:absolute;left:0;right:0;bottom:0;height:2px;background:var(--accent);transform:scaleX(0);transform-origin:left;transition:transform .6s cubic-bezier(.16,1,.3,1)}
 .field:focus-within .line{transform:scaleX(1)}
-.field .tick{position:absolute;right:2px;top:32px;width:22px;height:22px;fill:none;stroke:var(--accent);stroke-width:2.4;stroke-linecap:round;stroke-linejoin:round;stroke-dasharray:24;stroke-dashoffset:24;transition:stroke-dashoffset .5s cubic-bezier(.16,1,.3,1) .05s}
+.field .tick{position:absolute;right:2px;top:40px;width:22px;height:22px;fill:none;stroke:var(--accent);stroke-width:2.4;stroke-linecap:round;stroke-linejoin:round;stroke-dasharray:24;stroke-dashoffset:24;transition:stroke-dashoffset .5s cubic-bezier(.16,1,.3,1) .05s}
 .field.valid .tick{stroke-dashoffset:0}
 .field.invalid input,.field.invalid textarea{border-bottom-color:#FF8A8A}
 .field.invalid .line{background:#FF8A8A;transform:scaleX(1)}
@@ -285,3 +285,10 @@ details.faq p{margin:14px 0 0;color:var(--muted)}
 @keyframes seal{to{transform:scale(1)}}
 @keyframes flyaway{0%{transform:none;opacity:1}30%{transform:translate(-10px,14px) rotate(4deg) scale(1.02)}100%{transform:translate(260px,-420px) rotate(-24deg) scale(.35);opacity:0}}
 @media (prefers-reduced-motion:reduce){.contact-done .envelope{display:none}.done-title,.done-sub,.done-again{opacity:1}.contact-card.sent .contact-fields{display:none}}
+
+/* browser autofill: keep the dark field instead of Chrome's pale blue */
+.field input:-webkit-autofill,.field input:-webkit-autofill:hover,.field input:-webkit-autofill:focus,.signup input:-webkit-autofill,.signup input:-webkit-autofill:focus{-webkit-text-fill-color:var(--fg);caret-color:var(--fg);-webkit-box-shadow:0 0 0 1000px var(--surface) inset;box-shadow:0 0 0 1000px var(--surface) inset;transition:background-color 99999s ease-out 0s}
+.signup input:-webkit-autofill{-webkit-box-shadow:0 0 0 1000px var(--bg) inset;box-shadow:0 0 0 1000px var(--bg) inset}
+/* Turnstile: interaction-only, so this stays empty unless a challenge is needed */
+.ts-slot{min-height:0}.ts-slot:not(:empty){margin:4px 0}.ts-slot iframe{max-width:100%}
+.cta-band .ts-slot:not(:empty){display:flex;justify-content:center}
