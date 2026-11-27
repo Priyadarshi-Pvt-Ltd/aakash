@@ -90,7 +90,7 @@ function limited(key, max, windowMs) {
   b.n++; buckets.set(key, b); return b.n > max;
 }
 setInterval(() => { const now = Date.now(); for (const [k, b] of buckets) if (now - b.t > 3600e3) buckets.delete(k); }, 600e3).unref();
-const log = (type, data) => process.stdout.write(JSON.stringify({ t: new Date().toISOString(), type, ...data }) + '\n');
+const log = (type, data = {}) => process.stdout.write(JSON.stringify({ message: `${type} ${JSON.stringify(data)}`, level: /error|failed|unavailable/.test(type) ? 'error' : 'info', type, ...data }) + '\n');
 const sameOrigin = req => { const o = req.headers.origin; if (!o) return true; try { const h = new URL(o).host; return h === req.headers.host || h.endsWith('aakashpriyadarshi.com') || h.startsWith('localhost') || h.startsWith('127.0.0.1'); } catch { return false; } };
 
 async function kit(method, p, body) {

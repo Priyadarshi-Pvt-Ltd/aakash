@@ -35,7 +35,7 @@ Tags: Book launches, Author updates, Signed copies, Events, Technical articles. 
 - Cloudflare Web Analytics (cookie-free page views, referrers, countries).
 - `POST /api/event` logs JSON lines to Railway logs: `signup_start/success/error`, `retailer_click`, `notify_click`,
   `outbound_click`, `excerpt_open`, `excerpt_progress` (25/50/75/100), `mode_switch`, `project_filter`, `download`, `cv_request`,
-  each with the visitor's first UTM parameters. Filter Railway logs by `"type":"event"`.
+  each with the visitor's first UTM parameters. Filter Railway logs by `@type:event` (or search "event").
 - UTM-tagged landing URLs are also passed to Kit as the subscriber's referrer, so Kit shows which campaign each subscriber came from.
 
 Campaign links: `https://aakashpriyadarshi.com/book?utm_source=instagram&utm_medium=social&utm_campaign=launch`
