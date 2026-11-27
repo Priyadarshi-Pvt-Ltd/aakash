@@ -99,7 +99,7 @@ function sendFile(req, res, entry, status = 200, extra = {}) {
 
 /* ---------- helpers ---------- */
 const json = (res, status, obj) => { const b = JSON.stringify(obj); res.writeHead(status, { ...SECURITY, 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store', 'Content-Length': Buffer.byteLength(b) }); res.end(b); };
-const clientIp = req => (req.headers['x-forwarded-for'] || '').split(',')[0].trim() || req.socket.remoteAddress || '';
+const clientIp = req => String(req.headers['cf-connecting-ip'] || '').trim() || (req.headers['x-forwarded-for'] || '').split(',')[0].trim() || req.socket.remoteAddress || '';
 function readJson(req, limit = 8 * 1024) {
   return new Promise((ok, fail) => {
     let size = 0, chunks = [];
