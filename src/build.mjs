@@ -39,12 +39,12 @@ if (A.posthogKey) analytics += `<script src="/assets/ph.js" defer></script>`;
 
 /* ---------------- layout ---------------- */
 const NAV = {
-  author: [['/', 'Home'], ['/book', 'The book'], ['/about', 'About'], ['/journal', 'Journal'], ['/events', 'Events']],
+  author: [['/', 'Home'], ['/book', 'The book'], ['/about', 'About'], ['/journal', 'Journal'], ['/events', 'Events'], ['/contact', 'Contact']],
   developer: [['/developer#about', './about'], ['/developer#projects', './projects'], ['/developer#experience', './experience'], ['/developer#articles', './articles']]
 };
 function header(mode, current) {
   const links = NAV[mode].map(([href, label]) => `<a href="${href}"${href === current ? ' aria-current="page"' : ''}>${label}</a>`).join('');
-  const cta = mode === 'author' ? `<a class="cta" href="/#newsletter">Get updates</a>` : `<a class="cta" href="/developer#contact">./contact</a>`;
+  const cta = mode === 'author' ? `<a class="cta" href="/#newsletter">Get updates</a>` : `<a class="cta" href="/developer/contact"${current === '/developer/contact' ? ' aria-current="page"' : ''}>./contact</a>`;
   return `<header class="site-header"><div class="container"><nav class="nav" aria-label="Main">
 <a class="brand" href="${mode === 'author' ? '/' : '/developer'}">Aakash Priyadarshi</a>
 <div class="mode-switch" role="group" aria-label="Choose a side of the site"><a href="/" data-mode-link="author" aria-current="${mode === 'author'}">Author</a><a href="/developer" data-mode-link="developer" aria-current="${mode === 'developer'}">Developer</a></div>
@@ -56,7 +56,7 @@ function footer(mode) {
   const L = P.links;
   return `<footer class="site-footer"><div class="container">
 <p style="margin:0">© ${new Date().getFullYear()} ${esc(P.name)} · ${esc(P.locationLine)}</p>
-<nav aria-label="Footer">${mode === 'author' ? '<a href="/press">Press</a>' : '<a href="/">Author side</a>'}<a href="/privacy">Privacy</a><a href="${L.instagram}">Instagram</a><a href="${L.linkedin}">LinkedIn</a><a href="${L.github}">GitHub</a><a href="mailto:${P.email}">Email</a></nav>
+<nav aria-label="Footer"><a href="${mode === 'author' ? '/contact' : '/developer/contact'}">Contact</a>${mode === 'author' ? '<a href="/press">Press</a>' : '<a href="/">Author side</a>'}<a href="/privacy">Privacy</a><a href="${L.instagram}">Instagram</a><a href="${L.linkedin}">LinkedIn</a><a href="${L.github}">GitHub</a><a href="mailto:${P.email}">Email</a></nav>
 </div></footer>`;
 }
 function page({ mode = 'author', title, desc, route, og = mode === 'author' ? 'og-book.jpg' : 'og-developer.jpg', jsonld = [], body, current, noindex = false, bare = false, head = '' }) {
@@ -372,6 +372,7 @@ const eventsPage = page({
 <section class="section" style="padding-top:32px"><div class="narrow stack">
 ${eventsUp.map(e => `<div class="panel stack rv"><p class="eyebrow">${esc(e.dateDisplay)} · ${esc(e.location)}</p><h2 class="h3" style="font-size:28px">${esc(e.name)}</h2><p class="muted" style="margin:0">${esc(e.description)}</p><p class="faint" style="margin:0;font-size:14px">${e.authorAttending ? 'Aakash will be attending.' : 'Author attendance has not been confirmed.'}</p>${e.url ? `<a class="link-arrow" href="${esc(e.url)}">Event website</a>` : ''}</div>`).join('')}
 ${site.podcasts.length ? `<h2 class="h2" style="margin-top:48px">Podcasts & interviews</h2>${site.podcasts.map(p => `<a class="card" href="${esc(p.url)}"><strong>${esc(p.title)}</strong><span class="muted">${esc(p.show)} · ${esc(p.date)}</span></a>`).join('')}` : ''}
+<div class="panel stack rv"><p class="eyebrow">Organising something?</p><h2 class="h3" style="font-size:24px">Invite me to a reading or book club</h2><div class="row"><a class="btn btn-primary" href="/contact?topic=events">Get in touch</a></div></div>
 <div class="panel stack rv"><h2 class="h3" style="font-size:24px">Get event announcements</h2>${signup({ id: 'events', choose: [], hidden: ['events'], button: 'Notify me' })}</div>
 </div></section>`
 });
@@ -382,7 +383,7 @@ const pressPage = page({
   body: `
 <section class="container" style="padding-top:88px;padding-bottom:40px"><div class="stack" style="max-width:760px">
 <p class="eyebrow in">Press & media</p><h1 class="h1">${words('Media kit.', { load: true })}</h1>
-<p class="lead in d3">For interviews, events, reviews and book clubs, write to <a href="mailto:${P.email}?subject=Press%20enquiry">${P.email}</a>.</p>
+<p class="lead in d3">For interviews, events, reviews and book clubs, <a href="/contact?topic=press">send me a message</a> or write to <a href="mailto:${P.email}?subject=Press%20enquiry">${P.email}</a>.</p>
 </div></section>
 <section class="section" style="padding-top:32px"><div class="narrow stack">
 <div class="panel stack rv"><p class="eyebrow">Short bio</p><p style="margin:0">${esc(P.name)} is a software engineer, AI researcher and entrepreneur born in Patna, Bihar. His debut novella, <em>${esc(B.title)}</em>, ${esc(B.subtitleLine.toLowerCase().replace(/^a novella /, 'is a story '))}</p></div>
@@ -521,7 +522,7 @@ ${signup({ id: 'tech', choose: [], hidden: ['technical_articles'], button: 'Subs
 <section id="contact" class="container" style="padding-bottom:112px"><div class="cta-band grow" style="align-items:flex-start;text-align:left;border-radius:24px">
 <h2 class="h2" style="max-width:760px;line-height:1">Let's build, verify and ship something ambitious.</h2>
 <div class="row">
-<a class="btn" style="background:#0B0F14;color:#E6EDF3" href="mailto:${P.email}">${P.email}</a>
+<a class="btn" style="background:#0B0F14;color:#E6EDF3" href="/developer/contact">Send a message →</a><a class="btn" style="border:2px solid #0B0F14;color:#0B0F14" href="mailto:${P.email}">${P.email}</a>
 ${['linkedin', 'github', 'scholar', 'kaggle'].map(k => `<a class="btn" style="border:2px solid #0B0F14;color:#0B0F14" href="${P.links[k]}">${{ linkedin: 'LinkedIn', github: 'GitHub', scholar: 'Google Scholar', kaggle: 'Kaggle' }[k]}</a>`).join('')}
 ${P.cvFile ? `<a class="btn" style="border:2px solid #0B0F14;color:#0B0F14" href="${esc(P.cvFile)}" download data-track="download" data-label="cv">Download CV</a>` : `<a class="btn" style="border:2px solid #0B0F14;color:#0B0F14" href="mailto:${P.email}?subject=CV%20request" data-track="cv_request">Request my CV</a>`}
 </div>
@@ -557,10 +558,60 @@ const notFound = page({
 </section>`
 });
 
+
+/* ---------------- contact form ---------------- */
+const TOPIC_LIST = [['reader', 'A reader'], ['press', 'Press & media'], ['events', 'Events & book clubs'], ['work', 'Work & collaboration'], ['other', 'Something else']];
+const tick = '<svg class="tick" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.2 4.2L19 7"/></svg>';
+function contactForm(mode) {
+  const def = mode === 'developer' ? 'work' : 'reader';
+  return `<div class="contact-stage" data-mode-variant="${mode}">
+<form class="contact-card" data-contact novalidate>
+<div class="contact-fields">
+<fieldset class="topics"><legend class="eyebrow">What is this about?</legend>
+<div class="topic-track"><span class="topic-indicator" aria-hidden="true"></span>
+${TOPIC_LIST.map(([v, l]) => `<label class="topic"><input type="radio" name="topic" value="${v}"${v === def ? ' checked' : ''}><span>${l}</span></label>`).join('')}
+</div></fieldset>
+<div class="cf-row">
+<div class="field"><input id="cf-name-${mode}" name="name" type="text" autocomplete="name" maxlength="80" required placeholder=" "><label for="cf-name-${mode}">Your name</label><span class="line" aria-hidden="true"></span>${tick}<p class="hint" id="cf-name-${mode}-hint" aria-live="polite"></p></div>
+<div class="field"><input id="cf-email-${mode}" name="email" type="email" autocomplete="email" inputmode="email" maxlength="254" required placeholder=" "><label for="cf-email-${mode}">Your email</label><span class="line" aria-hidden="true"></span>${tick}<p class="hint" id="cf-email-${mode}-hint" aria-live="polite"></p></div>
+</div>
+<div class="field field-msg"><textarea id="cf-msg-${mode}" name="message" rows="4" maxlength="3000" required placeholder=" "></textarea><label for="cf-msg-${mode}">${mode === 'developer' ? 'What are you building?' : 'Your message'}</label><span class="line" aria-hidden="true"></span>${tick}
+<svg class="ring" viewBox="0 0 36 36" aria-hidden="true"><circle cx="18" cy="18" r="15"/><circle class="ring-fill" cx="18" cy="18" r="15"/></svg><span class="count" aria-hidden="true">0</span><p class="hint" id="cf-msg-${mode}-hint" aria-live="polite"></p></div>
+<div class="hp" aria-hidden="true"><label>Leave this empty <input type="text" name="website" tabindex="-1" autocomplete="off"></label></div>
+<div class="cf-foot">
+<p class="faint cf-note">I read every message myself. Your details are only used to reply. <a href="/privacy">Privacy</a></p>
+<button class="send-btn" type="submit"><span class="send-label">Send message</span><span class="send-sending" aria-hidden="true"><span class="spinner"></span>Sending</span><svg class="plane" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 11.5 21 3l-6.5 18-3.2-7.3L3 11.5Z"/><path d="m11.3 13.7 4.2-4.2"/></svg></button>
+</div>
+<p class="form-status" role="status" aria-live="polite"></p>
+</div>
+<div class="contact-done" hidden>
+${mode === 'developer'
+    ? `<div class="terminal done-term"><div class="bar" aria-hidden="true"><span></span><span></span><span></span></div><div class="body"><p class="p"><b>$</b> send --to aakash --topic <span data-topic-out>work</span></p><p class="ok-line">✓ delivered · I'll reply within a few days</p><p class="p"><b>$</b> <span class="caret accent">▋</span></p></div></div>`
+    : `<svg class="envelope" viewBox="0 0 220 150" aria-hidden="true"><rect class="env-body" x="10" y="30" width="200" height="110" rx="10"/><path class="env-v" d="M10 40l100 62 100-62"/><path class="env-flap" d="M10 40l100-34 100 34"/><circle class="env-seal" cx="110" cy="100" r="13"/></svg>`}
+<h2 class="h2 done-title">Thank you.</h2>
+<p class="lead done-sub">Your message is on its way. I'll reply to <strong data-email-out></strong> as soon as I can.</p>
+<button type="button" class="btn btn-ghost done-again">Send another message</button>
+</div>
+</form></div>`;
+}
+const contactPage = mode => page({
+  mode, route: mode === 'developer' ? '/developer/contact' : '/contact', current: mode === 'developer' ? '/developer/contact' : '/contact',
+  title: mode === 'developer' ? 'Contact — Aakash Priyadarshi, AI engineer' : 'Contact — Aakash Priyadarshi',
+  desc: mode === 'developer' ? 'Get in touch about AI engineering, evaluation, agents or collaboration.' : 'Write to Aakash Priyadarshi about the book, press, events or book clubs.',
+  body: `${mode === 'developer' ? '<div class="dev-grid-bg">' : ''}<section class="container" style="padding-top:88px;padding-bottom:112px"><div class="split" style="align-items:start">
+<div class="stack" style="position:sticky;top:120px">
+<p class="eyebrow in">${mode === 'developer' ? '// contact' : 'Contact'}</p>
+<h1 class="h1">${mode === 'developer' ? words("Let's build something correct.", { load: true, hi: [3] }) : words('Write to me.', { load: true, hi: [2], italic: true })}</h1>
+<p class="lead in d4">${mode === 'developer' ? 'Roles, collaborations, research or a hard problem you want a second pair of eyes on.' : 'Readers, press, book clubs and event organisers are all welcome. I read every message myself.'}</p>
+<p class="muted in d5" style="margin:0;font-size:15px">Prefer email? <a href="mailto:${P.email}">${P.email}</a></p>
+</div>
+<div class="in d3">${contactForm(mode)}</div>
+</div></section>${mode === 'developer' ? '</div>' : ''}`
+});
 /* ---------------- write ---------------- */
 function writeAll() {
   fs.rmSync(OUT, { recursive: true, force: true });
-  const routes = [['/', home], ['/book', bookPage], ['/about', aboutPage], ['/journal', journalPage], ['/read', readPage], ['/events', eventsPage], ['/press', pressPage], ['/privacy', privacyPage], ['/subscribed', subscribedPage], ['/developer', devPage], ...postPages, ...projectPages];
+  const routes = [['/', home], ['/book', bookPage], ['/about', aboutPage], ['/journal', journalPage], ['/read', readPage], ['/events', eventsPage], ['/press', pressPage], ['/privacy', privacyPage], ['/subscribed', subscribedPage], ['/contact', contactPage('author')], ['/developer', devPage], ['/developer/contact', contactPage('developer')], ...postPages, ...projectPages];
   for (const [r, html] of routes) {
     const f = r === '/' ? path.join(OUT, 'index.html') : path.join(OUT, r, 'index.html');
     fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, html);

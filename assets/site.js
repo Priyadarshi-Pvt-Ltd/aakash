@@ -109,6 +109,116 @@
     });
   });
 
+
+  /* ---------- contact form ---------- */
+  doc.querySelectorAll('form[data-contact]').forEach(function (form) {
+    var card = form, stage = form.parentElement, t0 = Date.now(), started = false;
+    var fields = { name: form.querySelector('[name=name]'), email: form.querySelector('[name=email]'), message: form.querySelector('[name=message]') };
+    var btn = form.querySelector('.send-btn'), status = form.querySelector('.form-status');
+    var MAX = 3000, ring = form.querySelector('.ring-fill'), count = form.querySelector('.count');
+    var rules = {
+      name: function (v) { return v.trim().length >= 2 ? '' : 'Please tell me your name.'; },
+      email: function (v) { return EMAIL.test(v.trim()) ? '' : 'That email doesn’t look quite right.'; },
+      message: function (v) { return v.trim().length >= 10 ? '' : 'A little more, please (at least 10 characters).'; }
+    };
+    function fieldOf(el) { return el.closest('.field'); }
+    function hintOf(el) { return fieldOf(el).querySelector('.hint'); }
+    function check(k, show) {
+      var el = fields[k], f = fieldOf(el), err = rules[k](el.value);
+      f.classList.toggle('valid', !err && el.value.trim() !== '');
+      if (show) { f.classList.toggle('invalid', !!err); hintOf(el).textContent = err; el.setAttribute('aria-invalid', err ? 'true' : 'false'); if (err) el.setAttribute('aria-describedby', hintOf(el).id); }
+      else if (!err) { f.classList.remove('invalid'); hintOf(el).textContent = ''; el.removeAttribute('aria-invalid'); }
+      return !err;
+    }
+    function shake(el) { var f = fieldOf(el); f.classList.remove('shake'); void f.offsetWidth; f.classList.add('shake'); }
+    Object.keys(fields).forEach(function (k) {
+      var el = fields[k];
+      el.addEventListener('input', function () {
+        if (!started) { started = true; track('contact_start', {}); }
+        check(k, fieldOf(el).classList.contains('invalid'));
+        if (status.getAttribute('data-state') === 'error' && !form.querySelector('.field.invalid')) sayC('', '');
+      });
+      el.addEventListener('blur', function () { if (el.value.trim()) check(k, true); });
+    });
+    // auto-grow + character ring
+    var ta = fields.message;
+    function grow() {
+      ta.style.height = 'auto'; ta.style.height = Math.min(ta.scrollHeight, 420) + 'px';
+      ta.style.overflowY = ta.scrollHeight > 420 ? 'auto' : 'hidden';
+      var n = ta.value.length, pct = Math.min(1, n / MAX);
+      if (ring) { ring.style.strokeDashoffset = String(94.25 * (1 - pct)); ring.style.stroke = pct > 0.9 ? '#FF8A8A' : ''; }
+      if (count) count.textContent = n > MAX * 0.8 ? (MAX - n) + ' left' : n;
+    }
+    ta.addEventListener('input', grow);
+    // sliding topic indicator
+    var track_ = form.querySelector('.topic-track'), ind = form.querySelector('.topic-indicator');
+    function moveInd() {
+      var sel = form.querySelector('.topic input:checked'); if (!sel || !ind) return;
+      var sp = sel.nextElementSibling, tr = track_.getBoundingClientRect(), r = sp.getBoundingClientRect();
+      ind.style.width = r.width + 'px'; ind.style.height = r.height + 'px';
+      ind.style.transform = 'translate(' + (r.left - tr.left) + 'px,' + (r.top - tr.top) + 'px)';
+    }
+    var qt = new URLSearchParams(location.search).get('topic');
+    if (qt) { var pre = form.querySelector('.topic input[value="' + qt.replace(/[^a-z]/g, '') + '"]'); if (pre) pre.checked = true; }
+    form.querySelectorAll('.topic input').forEach(function (r) { r.addEventListener('change', function () { moveInd(); track('contact_topic', { topic: r.value }); }); });
+    requestAnimationFrame(moveInd); window.addEventListener('resize', moveInd);
+    if (doc.fonts && doc.fonts.ready) doc.fonts.ready.then(moveInd);
+    // tilt + spotlight + magnetic button (fine pointers only)
+    if (!reduce && matchMedia('(pointer:fine)').matches) {
+      stage.addEventListener('pointermove', function (e) {
+        if (card.classList.contains('sent')) return;
+        var r = card.getBoundingClientRect(), x = (e.clientX - r.left) / r.width, y = (e.clientY - r.top) / r.height;
+        card.style.setProperty('--mx', (x * 100) + '%'); card.style.setProperty('--my', (y * 100) + '%');
+        if (!card.matches(':focus-within')) card.style.transform = 'rotateX(' + ((0.5 - y) * 4).toFixed(2) + 'deg) rotateY(' + ((x - 0.5) * 5).toFixed(2) + 'deg)';
+        else card.style.transform = '';
+      });
+      stage.addEventListener('pointerleave', function () { card.style.transform = ''; });
+      card.addEventListener('focusin', function () { card.style.transform = ''; });
+      btn.addEventListener('pointermove', function (e) {
+        var r = btn.getBoundingClientRect(), dx = e.clientX - (r.left + r.width / 2), dy = e.clientY - (r.top + r.height / 2);
+        btn.style.transform = 'translate(' + (dx * 0.18).toFixed(1) + 'px,' + (dy * 0.3).toFixed(1) + 'px)';
+      });
+      btn.addEventListener('pointerleave', function () { btn.style.transform = ''; });
+    }
+    function sayC(state, msg) { status.setAttribute('data-state', state); status.textContent = msg; }
+    form.addEventListener('submit', function (e) {
+      e.preventDefault();
+      if (btn.getAttribute('data-state') === 'sending') return;
+      var ok = true, first = null;
+      Object.keys(fields).forEach(function (k) { if (!check(k, true)) { ok = false; shake(fields[k]); first = first || fields[k]; } });
+      if (!ok) { first.focus(); sayC('error', 'Please check the highlighted fields.'); return; }
+      sayC('', ''); btn.setAttribute('data-state', 'sending'); btn.style.transform = ''; card.classList.add('sending');
+      var topic = (form.querySelector('.topic input:checked') || {}).value || 'other', l = landing();
+      var payload = { name: fields.name.value.trim(), email: fields.email.value.trim(), message: fields.message.value.trim(), topic: topic, website: form.querySelector('[name=website]').value, elapsed: Date.now() - t0, page: location.pathname, landing: l.url || '' };
+      var minWait = new Promise(function (r) { setTimeout(r, reduce ? 0 : 700); });
+      Promise.all([fetch('/api/contact', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) }).then(function (r) { return r.json().catch(function () { return {}; }).then(function (j) { return { ok: r.ok, j: j }; }); }), minWait])
+        .then(function (a) {
+          var res = a[0]; card.classList.remove('sending');
+          if (res.ok && res.j.ok) {
+            track('contact_success', { topic: topic });
+            var done = form.querySelector('.contact-done'), fieldsBox = form.querySelector('.contact-fields');
+            form.querySelectorAll('[data-email-out]').forEach(function (x) { x.textContent = payload.email; });
+            form.querySelectorAll('[data-topic-out]').forEach(function (x) { x.textContent = topic; });
+            card.style.transform = ''; card.classList.add('sent');
+            setTimeout(function () { fieldsBox.hidden = true; done.hidden = false; var h = done.querySelector('.done-title'); h.setAttribute('tabindex', '-1'); h.focus({ preventScroll: true }); }, reduce ? 0 : 650);
+          } else {
+            btn.setAttribute('data-state', 'error'); setTimeout(function () { btn.removeAttribute('data-state'); }, 500);
+            var fe = res.j && res.j.fields;
+            if (fe) Object.keys(fe).forEach(function (k) { if (fields[k]) { fieldOf(fields[k]).classList.add('invalid'); hintOf(fields[k]).textContent = fe[k]; shake(fields[k]); } });
+            sayC('error', (res.j && res.j.error) || 'Something went wrong. Please try again.');
+            track('contact_error', { code: (res.j && res.j.code) || 'unknown' });
+          }
+        })
+        .catch(function () { card.classList.remove('sending'); btn.removeAttribute('data-state'); sayC('error', 'Could not reach the server. Check your connection and try again.'); });
+    });
+    var again = form.querySelector('.done-again');
+    if (again) again.addEventListener('click', function () {
+      fields.message.value = ''; grow(); check('message', false);
+      card.classList.remove('sent'); btn.removeAttribute('data-state');
+      form.querySelector('.contact-done').hidden = true; form.querySelector('.contact-fields').hidden = false; t0 = Date.now();
+      fields.message.focus();
+    });
+  });
   /* ---------- project filters ---------- */
   var filters = doc.querySelector('.filters');
   if (filters) {

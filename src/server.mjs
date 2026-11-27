@@ -18,6 +18,14 @@ const KIT_API = process.env.KIT_API_BASE || 'https://api.kit.com/v4';
 const TAGS = Object.assign({ book_launch: 26496484, author_updates: 26496485, signed_copies: 26496486, events: 26496487, technical_articles: 26496488 },
   (() => { try { return JSON.parse(process.env.KIT_TAGS || '{}'); } catch { return {}; } })());
 
+// Resend: contact form + instant alerts. Key stays server-side (Railway variable RESEND_API or RESEND_API_KEY).
+const RESEND_KEY = process.env.RESEND_API_KEY || process.env.RESEND_API || '';
+const RESEND_API = process.env.RESEND_API_BASE || 'https://api.resend.com';
+const MAIL_DOMAIN = process.env.RESEND_DOMAIN || 'aakashpriyadarshi.com';
+const MAIL_FROM = process.env.RESEND_FROM || `Aakash's website <website@${MAIL_DOMAIN}>`;
+const MAIL_TO = (process.env.CONTACT_TO || 'author@aakashpriyadarshi.com').split(',').map(s => s.trim()).filter(Boolean);
+let resendReady = false;
+
 const TYPES = { '.html': 'text/html; charset=utf-8', '.css': 'text/css; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.json': 'application/json', '.webmanifest': 'application/manifest+json', '.xml': 'application/xml; charset=utf-8', '.txt': 'text/plain; charset=utf-8', '.svg': 'image/svg+xml', '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.webp': 'image/webp', '.avif': 'image/avif', '.ico': 'image/x-icon', '.pdf': 'application/pdf', '.woff2': 'font/woff2' };
 const COMPRESSIBLE = /^(text\/|application\/(json|xml|manifest)|image\/svg)/;
 
@@ -124,6 +132,17 @@ async function subscribe(req, res) {
     const tagResults = await Promise.all(interests.map(k => kit('POST', `/tags/${TAGS[k]}/subscribers`, { email_address: email }).then(r => r.ok).catch(() => false)));
     const state = added.data?.subscriber?.state || created.data?.subscriber?.state || 'unknown';
     log('signup_ok', { form: String(b.form || '').slice(0, 20), interests, state, tagged: tagResults.filter(Boolean).length });
+    const alertFor = interests.filter(k => k === 'signed_copies' || k === 'events');
+    if (alertFor.length && resendReady) {
+      const what = alertFor.map(k => ({ signed_copies: 'a signed copy', events: 'event announcements' }[k])).join(' and ');
+      sendMail({ subject: `[Website] New request: ${what}`, text: `${firstName || 'Someone'} <${email}> asked for ${what}.
+
+Interests: ${interests.join(', ')}
+Kit status: ${state === 'active' ? 'already subscribed' : 'awaiting email confirmation'}
+Signed up from: ${referrer}
+
+They are tagged in Kit, so you can email them from there.` }).catch(() => {});
+    }
     return json(res, 200, { ok: true, state, message: state === 'active' ? "You're already subscribed. Your preferences have been updated. Thank you!" : 'Almost there. Please check your inbox and click the link to confirm your subscription.' });
   } catch (e) {
     log('signup_error', { kit: e.kit || null, msg: e.name === 'TimeoutError' ? 'timeout' : e.message });
@@ -132,8 +151,72 @@ async function subscribe(req, res) {
   }
 }
 
+/* ---------- Resend ---------- */
+async function resend(method, p, body) {
+  const r = await fetch(RESEND_API + p, { method, headers: { Authorization: `Bearer ${RESEND_KEY}`, 'Content-Type': 'application/json' }, body: body ? JSON.stringify(body) : undefined, signal: AbortSignal.timeout(10000) });
+  let data = null; try { data = await r.json(); } catch {}
+  return { ok: r.ok, status: r.status, data };
+}
+// Make sure the sending domain exists in Resend; log the DNS records it needs (public values, no secrets) until verified.
+async function ensureResendDomain() {
+  if (!RESEND_KEY) { log('resend', { state: 'missing_key' }); return; }
+  try {
+    const list = await resend('GET', '/domains');
+    if (!list.ok) { log('resend', { state: 'list_failed', status: list.status }); return; }
+    let dom = (list.data?.data || []).find(d => d.name === MAIL_DOMAIN);
+    if (!dom) {
+      const c = await resend('POST', '/domains', { name: MAIL_DOMAIN, region: 'eu-west-1' });
+      if (!c.ok) { log('resend', { state: 'create_failed', status: c.status, msg: c.data?.message }); return; }
+      dom = c.data;
+    }
+    const full = await resend('GET', `/domains/${dom.id}`);
+    const d = full.data || dom;
+    resendReady = d.status === 'verified';
+    if (!resendReady) {
+      log('resend_dns', { domain: d.name, status: d.status, records: (d.records || []).map(r => ({ type: r.type, name: r.name, value: r.value, priority: r.priority, status: r.status })) });
+      await resend('POST', `/domains/${dom.id}/verify`);
+      setTimeout(ensureResendDomain, 5 * 60e3).unref();
+    } else log('resend', { state: 'verified', domain: d.name });
+  } catch (e) { log('resend', { state: 'error', msg: e.message }); setTimeout(ensureResendDomain, 10 * 60e3).unref(); }
+}
+const escHtml = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+async function sendMail({ subject, text, replyTo }) {
+  if (!RESEND_KEY) return { ok: false, reason: 'no_key' };
+  const html = `<div style="font-family:system-ui,sans-serif;font-size:15px;line-height:1.6;color:#1a1c24">${escHtml(text).replace(/\n/g, '<br>')}</div>`;
+  const r = await resend('POST', '/emails', { from: MAIL_FROM, to: MAIL_TO, subject, text, html, ...(replyTo ? { reply_to: replyTo } : {}) });
+  if (!r.ok) log('mail_error', { status: r.status, msg: r.data?.message || null });
+  return { ok: r.ok, status: r.status };
+}
+
+/* ---------- POST /api/contact ---------- */
+const TOPICS = { press: 'Press & media', events: 'Events & book clubs', reader: 'A message from a reader', work: 'Work & collaboration', other: 'Something else' };
+async function contact(req, res) {
+  if (!sameOrigin(req)) return json(res, 403, { error: 'Request blocked.', code: 'origin' });
+  const ip = clientIp(req);
+  if (limited('contact:' + ip, 3, 10 * 60e3)) return json(res, 429, { error: 'Too many messages. Please wait a few minutes and try again.', code: 'rate_limited' });
+  let b; try { b = await readJson(req, 16 * 1024); } catch (e) { return json(res, e.code || 400, { error: 'Invalid request.', code: 'bad_request' }); }
+  const tooFast = Number(b.elapsed || 0) < 2500;
+  if (b.website || tooFast) { log('contact_spam', { honeypot: !!b.website, tooFast }); return json(res, 200, { ok: true }); }
+  const name = String(b.name || '').replace(/[\r\n<>]/g, ' ').trim().slice(0, 80);
+  const email = String(b.email || '').trim().toLowerCase();
+  const topic = TOPICS[b.topic] ? b.topic : 'other';
+  const message = String(b.message || '').replace(/\r/g, '').trim().slice(0, 3000);
+  const errors = {};
+  if (name.length < 2) errors.name = 'Please tell me your name.';
+  if (!EMAIL.test(email) || email.length > 254) errors.email = 'Please enter a valid email so I can reply.';
+  if (message.length < 10) errors.message = 'Please write a little more (at least 10 characters).';
+  if (Object.keys(errors).length) return json(res, 400, { error: 'Please check the highlighted fields.', code: 'invalid', fields: errors });
+  if (!RESEND_KEY || !resendReady) { log('contact_unavailable', { key: !!RESEND_KEY, ready: resendReady }); return json(res, 503, { error: `The contact form is being set up. Please email ${MAIL_TO[0]} directly for now.`, code: 'not_ready' }); }
+  const page = String(b.page || '').slice(0, 100), land = String(b.landing || '').slice(0, 300);
+  const text = `${TOPICS[topic]}\n\nFrom: ${name} <${email}>\n\n${message}\n\n---\nSent from ${site.siteUrl}${page}${land ? `\nFirst landed on: ${land}` : ''}\nReply to this email to answer ${name.split(' ')[0]} directly.`;
+  const r = await sendMail({ subject: `[Website] ${TOPICS[topic]} from ${name}`, text, replyTo: `${name} <${email}>` });
+  log(r.ok ? 'contact_ok' : 'contact_error', { topic, status: r.status || null });
+  if (!r.ok) return json(res, 502, { error: `Your message couldn't be sent just now. Please try again, or email ${MAIL_TO[0]}.`, code: 'send_failed' });
+  return json(res, 200, { ok: true });
+}
+
 /* ---------- POST /api/event ---------- */
-const EVENTS = new Set(['outbound_click', 'retailer_click', 'notify_click', 'excerpt_cta', 'excerpt_open', 'excerpt_progress', 'excerpt_end_cta', 'signup_start', 'signup_success', 'signup_error', 'mode_switch', 'project_filter', 'download', 'cv_request', 'pageview']);
+const EVENTS = new Set(['outbound_click', 'retailer_click', 'notify_click', 'excerpt_cta', 'excerpt_open', 'excerpt_progress', 'excerpt_end_cta', 'signup_start', 'signup_success', 'signup_error', 'mode_switch', 'project_filter', 'download', 'cv_request', 'pageview', 'contact_start', 'contact_success', 'contact_error', 'contact_topic']);
 async function event(req, res) {
   if (limited('ev:' + clientIp(req), 120, 60e3)) { res.writeHead(204); return res.end(); }
   let b; try { b = await readJson(req, 4096); } catch { res.writeHead(204); return res.end(); }
@@ -146,7 +229,7 @@ async function event(req, res) {
 }
 
 /* ---------- router ---------- */
-const REDIRECTS = { '/index.html': '/', '/home': '/', '/dev': '/developer', '/developer/': '/developer', '/projects': '/developer#projects', '/newsletter': '/#newsletter', '/media': '/press', '/excerpt': '/read' };
+const REDIRECTS = { '/index.html': '/', '/home': '/', '/dev': '/developer', '/developer/': '/developer', '/projects': '/developer#projects', '/newsletter': '/#newsletter', '/media': '/press', '/excerpt': '/read', '/developer/contact/': '/developer/contact', '/contact/': '/contact' };
 const server = http.createServer(async (req, res) => {
   const url = new URL(req.url, 'http://x');
   const p = url.pathname;
@@ -156,6 +239,7 @@ const server = http.createServer(async (req, res) => {
       if (req.method !== 'POST') { res.writeHead(405, { Allow: 'POST', ...SECURITY }); return res.end(); }
       if (p === '/api/subscribe') return await subscribe(req, res);
       if (p === '/api/event') return await event(req, res);
+      if (p === '/api/contact') return await contact(req, res);
       return json(res, 404, { error: 'Not found' });
     }
     if (req.method !== 'GET' && req.method !== 'HEAD') { res.writeHead(405, { Allow: 'GET, HEAD', ...SECURITY }); return res.end(); }
@@ -175,5 +259,5 @@ const server = http.createServer(async (req, res) => {
     if (!res.headersSent) json(res, 500, { error: 'Server error' });
   }
 });
-server.listen(PORT, '0.0.0.0', () => log('start', { port: PORT, kit: KIT_KEY ? 'configured' : 'missing_key', form: KIT_FORM }));
+server.listen(PORT, '0.0.0.0', () => { log('start', { port: PORT, kit: KIT_KEY ? 'configured' : 'missing_key', form: KIT_FORM, resend: RESEND_KEY ? 'configured' : 'missing_key' }); ensureResendDomain(); });
 for (const s of ['SIGTERM', 'SIGINT']) process.on(s, () => server.close(() => process.exit(0)));
