@@ -340,3 +340,13 @@ details.faq p{margin:14px 0 0;color:var(--muted)}
 .cf.heart{width:14px;height:14px;margin:-7px 0 0 -7px;background:none!important}
 .cf.heart::before{content:"♥";font-style:normal;font-size:16px;line-height:14px;color:inherit}
 @media (prefers-reduced-motion:reduce){.yay-badge{transform:none}.yay-check{stroke-dashoffset:0}.yay.go .yay-badge,.yay.go .yay-check,.yay.go .yay-ring,.yay:hover .yay-badge{animation:none}}
+/* excerpt: book-like typesetting */
+.reader-text .story p{margin:0;text-indent:1.6em}
+.reader-text .story p:first-child{text-indent:0}
+.reader-text .story p:first-child::first-letter{float:left;font-size:3.6em;line-height:.85;padding:.06em .1em 0 0;color:#C98A2E}
+.reader-text .read-time{margin-top:-6px;font-size:13px;letter-spacing:.06em;text-transform:uppercase}
+.reader-end .end-mark{font-size:26px;color:#C98A2E;margin:0 0 14px}
+.end-btns{display:flex;gap:12px;justify-content:center;flex-wrap:wrap}
+.end-btn{display:inline-flex;align-items:center;min-height:46px;padding:0 22px;border-radius:999px;background:var(--r-fg);color:var(--r-bg);font-family:var(--font-body);font-size:15px;font-weight:600;text-decoration:none;transition:transform .3s cubic-bezier(.16,1,.3,1)}
+.end-btn:hover{transform:translateY(-2px)}
+.end-btn.ghost{background:transparent;color:var(--r-fg);border:1px solid color-mix(in srgb,var(--r-fg) 30%,transparent)}

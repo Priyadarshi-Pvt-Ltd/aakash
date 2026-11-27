@@ -367,9 +367,10 @@ const readPage = page({
 </div></div><div class="reader-progress" aria-hidden="true"></div></div>
 <article class="reader-text">
 <h1>${esc(B.title)}</h1><p class="sub">${hasExcerpt ? esc(B.excerpt.title) : 'Excerpt'} · Aakash Priyadarshi</p>
-${hasExcerpt ? (B.excerpt.note ? `<p class="sub" style="font-style:italic">${esc(B.excerpt.note)}</p>` : '') + md(fs.readFileSync(excerptFile, 'utf8'))
+${hasExcerpt ? `<p class="sub read-time">${Math.max(1, Math.round(fs.readFileSync(excerptFile, 'utf8').split(/\s+/).filter(Boolean).length / 230))} min read · free sample</p>` : ''}
+${hasExcerpt ? (B.excerpt.note ? `<p class="sub" style="font-style:italic">${esc(B.excerpt.note)}</p>` : '') + `<div class="story">${md(fs.readFileSync(excerptFile, 'utf8'))}</div>`
     : `<div class="reader-end" style="border:0;margin:0"><p style="font-size:20px">The free excerpt isn't published yet.</p><p>It will appear here once it has been approved. Leave your email on the <a href="/book#newsletter" style="color:inherit;text-decoration:underline">book page</a> and you'll be told when it's ready.</p></div>`}
-${hasExcerpt ? `<div class="reader-end"><p style="font-size:20px;font-family:var(--font-display)">Want to keep reading?</p><p>${retailersLive.length ? retailersLive.map(r => `<a href="${esc(r.url)}" data-track="retailer_click" data-label="${esc(r.name)}" style="color:inherit;text-decoration:underline;margin:0 8px">Buy on ${esc(r.name)}</a>`).join('') : `<a href="/book#newsletter" style="color:inherit;text-decoration:underline" data-track="excerpt_end_cta">Get notified when the book launches</a>`}</p></div>` : ''}
+${hasExcerpt ? `<div class="reader-end"><p class="end-mark" aria-hidden="true">❦</p><p style="font-size:24px;font-family:var(--font-display);margin:0 0 6px">Want to know what happened next?</p><p style="margin:0 0 22px">Aayan’s story continues in <em>${esc(B.title)}</em>${B.releaseStatus === 'upcoming' ? `, coming ${esc(B.releaseDisplay.replace(/^Mid-/, 'mid‑'))}` : ''}.</p><div class="end-btns">${retailersLive.length ? retailersLive.map(r => `<a class="end-btn" href="${esc(r.url)}" data-track="retailer_click" data-label="${esc(r.name)}">Buy on ${esc(r.name)}</a>`).join('') : `<a class="end-btn" href="/book#newsletter" data-track="excerpt_end_cta">Notify me at launch</a>`}<a class="end-btn ghost" href="/book">About the book</a></div></div>` : ''}
 </article></div>`
 });
 
