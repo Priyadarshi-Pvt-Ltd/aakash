@@ -45,7 +45,7 @@
       }
     ],
     "excerpt": {
-      "enabled": false,
+      "enabled": true,
       "title": "Chapter 1 · The answer’s yes.",
       "note": ""
     },
