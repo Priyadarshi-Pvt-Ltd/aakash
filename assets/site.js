@@ -82,7 +82,12 @@
     setTimeout(function () { location.href = a.href; }, 560);
   });
   // The author/developer switch has its own full-screen wipe, so the page transition is skipped for it.
-  window.addEventListener('pageswap', function (e) { if (skipVT && e.viewTransition) e.viewTransition.skipTransition(); });
+  window.addEventListener('pageswap', function (e) {
+    if (!e.viewTransition) return;
+    if (skipVT) { e.viewTransition.skipTransition(); return; }
+    // Tell the next page that a book is gliding across, so it skips its own opening turn.
+    if (doc.querySelector('[data-book3d]')) ss.set('ap_bookvt', String(Date.now()));
+  });
   window.addEventListener('pagereveal', function (e) { if (pending && e.viewTransition) e.viewTransition.skipTransition(); });
   var pending = ss.get('ap_wipe');
   if (pending) {
@@ -269,7 +274,10 @@
     var raf = 0, drag = null, suppress = false, touched = false, area = el.closest('section') || el, prx = 0, srx = 0;
     // Opening shot: the book swings round from its spine to the cover, then a band of light crosses it. Skipped for
     // reduced motion, below the fold, and when the book has just glided in from another page (a page transition).
-    var fromSite = false; try { fromSite = !!document.referrer && new URL(document.referrer).origin === location.origin && 'CSSViewTransitionRule' in window; } catch (e) {}
+    // Skip it only when the book has just glided in from the previous page; a reload or a page without a book plays it.
+    var glidedAt = +ss.get('ap_bookvt') || 0, nav = (performance.getEntriesByType && performance.getEntriesByType('navigation')[0]) || {};
+    ss.del('ap_bookvt');
+    var fromSite = !!glidedAt && Date.now() - glidedAt < 5000 && nav.type !== 'reload' && 'CSSViewTransitionRule' in window;
     var opening = !reduce && !fromSite && el.getBoundingClientRect().top < window.innerHeight * 0.8;
     var openT0 = 0, OPEN_MS = 1500, opened = opening;
     if (opening) { cur.ry = REST + 96; paint(); setTimeout(function () { el.classList.add('opened'); }, 1050); }
