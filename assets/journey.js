@@ -52,6 +52,8 @@
     var s = document.createElement('script'); s.src = src; s.onload = function () { res(window.Motion); }; s.onerror = rej; document.head.appendChild(s);
   }).then(function (M) {
     M.scroll(M.animate(line, { scaleY: [0, 1] }, { ease: 'linear' }), { target: tl, offset: ['start 65%', 'end 65%'] });
+    var lineBox = line.parentNode; lineBox.classList.add('has-tip');
+    M.scroll(function (p) { lineBox.style.setProperty('--p', (typeof p === 'number' ? p : 0).toFixed(4)); }, { target: tl, offset: ['start 65%', 'end 65%'] });
     chapters.forEach(function (c) {
       M.inView(c, function () {
         c.classList.add('is-on');

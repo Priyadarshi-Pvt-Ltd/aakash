@@ -65,8 +65,12 @@
     var y = q ? q.date.slice(0, 4) : '', yearChanged = yearEl.textContent !== y;
     var motion = animate && M && !reduce;
     if (yearChanged) {
-      yearEl.textContent = y;
-      if (motion) M.animate(yearEl, { opacity: [0, 1], transform: ['translateY(' + (dir < 0 ? -14 : 14) + '%)', 'translateY(0%)'] }, { duration: 0.9, ease: EASE });
+      var old = yearEl.textContent;
+      yearEl.innerHTML = y.split('').map(function (d) { return '<span class="yd">' + d + '</span>'; }).join('');
+      if (motion) {
+        var changed = Array.prototype.filter.call(yearEl.children, function (s, i) { return old.charAt(i) !== s.textContent; });
+        if (changed.length) M.animate(changed, { opacity: [0, 1], transform: ['translateY(' + (dir < 0 ? -32 : 32) + '%)', 'translateY(0%)'] }, { duration: 0.8, delay: M.stagger(0.07), ease: EASE });
+      }
     }
     if (outAnim) { outAnim.cancel(); outAnim = null; } // never leave a finished slide-out holding the text hidden
     if (!motion) return setText(q);

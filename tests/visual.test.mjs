@@ -21,7 +21,7 @@ test('journey: /journey is a real, indexable page in the sitemap, linked from Ab
   assert.ok(r && !r.noindex);
   assert.match(fs.readFileSync(path.join(DIST, 'sitemap.xml'), 'utf8'), /<loc>https:\/\/aakashpriyadarshi\.com\/journey<\/loc>/);
   assert.match(html['/about'], /href="\/journey"/);
-  assert.match(html['/journey'], /<h1[^>]*>Nearly ten years,/);
+  assert.match(html['/journey'].match(/<h1[^>]*>([\s\S]*?)<\/h1>/)[1].replace(/<[^>]+>/g, ''), /^Nearly ten years, one story\.$/);
 });
 
 test('journey: nine chapters, every image has alt text and dimensions, headings never depend on script', () => {

@@ -39,9 +39,9 @@ const icon = {
   li: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="3"/><path d="M8 10v7M8 7v.01M12 17v-4a2 2 0 0 1 4 0v4M12 10v7"/></svg>',
   menu: '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg>'
 };
-const book3d = (alt) => `<div class="book3d in d2" data-book3d>
+const book3d = (alt) => `<div class="book3d" data-book3d>
 <div class="b3-float"><button type="button" class="b3" aria-label="Turn the book over to see the back cover" aria-pressed="false">
-<span class="b3-face b3-front">${pic('book-cover', alt, { w: 640, h: 906, eager: true })}<span class="b3-glare" aria-hidden="true"></span></span>
+<span class="b3-face b3-front">${pic('book-cover', alt, { w: 640, h: 906, eager: true })}<span class="b3-glare" aria-hidden="true"></span><span class="b3-sweep" aria-hidden="true"></span></span>
 <span class="b3-spine" aria-hidden="true"><span>${esc(B.title)}</span></span>
 <span class="b3-pages" aria-hidden="true"></span>
 <span class="b3-face b3-back">${pic('book-back', `Back cover of ${B.title}: the blurb and a short note about the author`, { w: 640, h: 906 })}</span>
@@ -125,7 +125,7 @@ ${mode === 'author' ? '<link rel="preload" href="/assets/fonts/fraunces.woff2" a
 <link rel="stylesheet" href="/assets/site.css?v=${ASSET_V}">
 ${head}
 ${ld}
-<script src="/assets/site.js?v=${ASSET_V}" defer></script>
+<script src="/assets/site.js?v=${ASSET_V}" defer blocking="render"></script>
 ${analytics}
 </head>
 <body>
@@ -268,7 +268,7 @@ const bookPage = page({
 <div class="stack">
 <p class="eyebrow in">${esc(B.genre)}</p>
 <h1 class="h1">${words(B.title, { load: true })}</h1>
-<p class="in d4 italic" style="margin:0;font-family:var(--font-display);font-size:24px;line-height:1.4;color:var(--accent)">${esc(B.tagline)}</p>
+<p class="italic tagline-moment">${words(B.tagline, { load: true, base: 0.75 })}</p>
 <div class="prose in d5">
 <p>He's the one who makes everyone laugh. He spreads happiness wherever he goes and chooses kindness every time, while carrying a pain he has never let anyone see.</p>
 <p><em>${esc(B.title)}</em> is a novella about silence, love, and the courage to heal. It explores masculinity, friendship, family, grief and emotional suppression, and questions the expectation that men must stay strong no matter what they are going through inside.</p>
@@ -354,17 +354,17 @@ const journeyPage = page({
   body: `
 <header class="tl-hero"><div class="tl-hero-in">
 <p class="eyebrow in">A decade in the making</p>
-<h1 class="h1">Nearly ten years,<br><em>one story.</em></h1>
+<h1 class="h1">${words('Nearly ten years, one story.', { load: true, hi: [3, 4], italic: true })}</h1>
 <p class="lead in d3" style="max-width:56ch">From a childhood in Patna to a debut novella with ${esc(B.publisher)}: the experiences, places and thoughts that slowly became <em>${esc(B.title)}</em>.</p>
 <p class="tl-cue" aria-hidden="true"><span></span>Scroll to begin</p>
 </div></header>
 <div class="tl-wrap">
 <nav class="tl-index" aria-label="Chapters"><ol>${chapters.map((c, i) => `<li><a href="#ch-${i + 1}">${esc(c[0])}</a></li>`).join('')}</ol></nav>
 <ol class="tl" aria-label="Chapters of the journey" data-motion="${MOTION}">
-<li class="tl-line" aria-hidden="true"><span></span></li>
+<li class="tl-line" aria-hidden="true"><span></span><i class="tl-tip"></i></li>
 ${chapters.map(([when, title, paras, media], i) => `<li class="tl-ch" id="ch-${i + 1}">
 <span class="tl-dot" aria-hidden="true"></span>
-<div class="tl-text"><p class="tl-num">Chapter ${ROMAN[i]}</p><p class="tl-when">${esc(when)}</p><h2>${esc(title)}</h2>${paras.map(t => `<p class="tl-body">${t}</p>`).join('')}</div>
+<div class="tl-text"><p class="tl-num">Chapter ${ROMAN[i]}</p><p class="tl-when"><span class="sr-only">${esc(when)}</span><span aria-hidden="true">${[...when].map((c, k) => c === ' ' ? ' ' : `<span class="rc" style="--i:${k}">${esc(c)}</span>`).join('')}</span></p><h2>${esc(title)}</h2>${paras.map(t => `<p class="tl-body">${t}</p>`).join('')}</div>
 ${media}
 </li>`).join('\n')}
 </ol>

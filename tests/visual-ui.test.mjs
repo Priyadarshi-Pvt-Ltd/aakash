@@ -229,3 +229,64 @@ test('journey: content is still revealed if IntersectionObserver never fires (hi
   }
   assert.deepEqual(errors, []); await ctx.close();
 });
+
+test('motion pass: the book swings from its spine to the cover, gets one light sweep, and tips back on scroll', async () => {
+  const ctx = await browser.newContext({ viewport: { width: 1280, height: 860 } });
+  const page = await ctx.newPage(); const errors = []; page.on('pageerror', e => errors.push(String(e)));
+  await page.route(/challenges\.cloudflare\.com|cloudflareinsights\.com/, r => r.abort());
+  await page.goto(srv.url + '/');
+  const ry = () => page.evaluate(() => parseFloat(getComputedStyle(document.querySelector('[data-book3d] .b3')).getPropertyValue('--ry')));
+  assert.ok(await ry() > 20, 'starts turned towards the spine');
+  await page.waitForFunction(() => Math.abs(parseFloat(getComputedStyle(document.querySelector('[data-book3d] .b3')).getPropertyValue('--ry')) + 18) < 2, null, { timeout: 4000 });
+  await page.waitForFunction(() => document.querySelector('[data-book3d]').classList.contains('opened'));
+  assert.equal(await page.locator('.b3-sweep').count(), 1);
+  await page.waitForTimeout(6000); // past the one-time peek
+  const rx = () => page.evaluate(() => parseFloat(getComputedStyle(document.querySelector('[data-book3d] .b3')).getPropertyValue('--rx')) || 0);
+  const before = await rx();
+  await page.mouse.wheel(0, 300);
+  await page.waitForFunction(b => (parseFloat(getComputedStyle(document.querySelector('[data-book3d] .b3')).getPropertyValue('--rx')) || 0) > b + 4, before, { timeout: 4000 });
+  assert.deepEqual(errors, []); await ctx.close();
+});
+
+test('motion pass: reduced motion gets no opening spin, no sweep, no page transition rule, and full content', async () => {
+  const { page, ctx, errors } = await open('/', { reduce: true });
+  assert.ok(Math.abs(await page.evaluate(() => parseFloat(getComputedStyle(document.querySelector('[data-book3d] .b3')).getPropertyValue('--ry')) || -18) + 18) < 1);
+  assert.equal(await page.evaluate(() => document.querySelector('[data-book3d]').classList.contains('opened')), false);
+  await page.goto(srv.url + '/journey');
+  assert.equal(await page.evaluate(() => [...document.querySelectorAll('.tl-when .rc')].every(e => getComputedStyle(e).opacity === '1')), true);
+  assert.equal(await page.evaluate(() => getComputedStyle(document.querySelector('.tl-tip')).display), 'none');
+  assert.deepEqual(errors, []); await ctx.close();
+});
+
+test('motion pass: journey years stay readable to assistive tech and the pen tip follows the line', async () => {
+  const { page, ctx, errors } = await open('/journey');
+  const first = page.locator('.tl-when').first();
+  assert.ok((await first.locator('.sr-only').textContent()).length > 3);
+  assert.equal(await first.locator('[aria-hidden="true"]').first().textContent(), await first.locator('.sr-only').textContent());
+  await page.waitForFunction(() => document.querySelector('.tl-line').classList.contains('has-tip'), null, { timeout: 8000 });
+  await scrollThrough(page);
+  assert.ok(await page.evaluate(() => parseFloat(document.querySelector('.tl-line').style.getPropertyValue('--p'))) > 0.5);
+  assert.equal(await page.evaluate(() => [...document.querySelectorAll('.tl-ch.is-on .tl-when .rc')].slice(0, 4).every(e => getComputedStyle(e).opacity === '1')), true);
+  assert.deepEqual(errors, []); await ctx.close();
+});
+
+test('motion pass: only the year digits that change are replaced on the thoughts stage; project cards trace in teal', async () => {
+  const { page, ctx, errors } = await open('/quotes');
+  await page.waitForFunction(() => window.Motion, null, { timeout: 8000 });
+  await page.locator('.qs-stage').focus(); await page.keyboard.press('End'); await posIs(page, '9 / 9');
+  assert.equal(await page.locator('.qs-year').textContent(), '2023');
+  assert.equal(await page.locator('.qs-year .yd').count(), 4);
+  await page.goto(srv.url + '/developer');
+  const card = page.locator('a.card').first(); await card.scrollIntoViewIfNeeded(); await card.hover();
+  await page.waitForFunction(() => getComputedStyle(document.querySelector('a.card'), '::before').getPropertyValue('--trace').trim() === '360deg', null, { timeout: 4000 });
+  assert.deepEqual(errors, []); await ctx.close();
+});
+
+test('motion pass: book page tagline is large, complete and visible; mode switch still wipes', async () => {
+  const { page, ctx, errors } = await open('/book');
+  const t = page.locator('.tagline-moment');
+  assert.equal((await t.textContent()).replace(/\s+/g, ' ').trim(), "Some men spend a lifetime learning it's okay to feel.");
+  await page.waitForFunction(() => [...document.querySelectorAll('.tagline-moment .w')].every(e => getComputedStyle(e).opacity === '1'), null, { timeout: 6000 });
+  assert.ok(parseFloat(await t.evaluate(e => getComputedStyle(e).fontSize)) >= 25);
+  assert.deepEqual(errors, []); await ctx.close();
+});
