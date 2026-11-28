@@ -117,8 +117,9 @@ test('new subscriber: created inactive, interests stored, added to form (confirm
   assert.equal(r.status, 200); assert.equal(r.j.state, 'pending'); assert.equal(r.j.partial, false);
   assert.deepEqual(kitCalls(), ['GET /subscribers', 'POST /subscribers', 'PUT /subscribers/1000', 'POST /forms/10250837/subscribers', 'POST /tags/26496484/subscribers', 'POST /tags/26496487/subscribers', 'PUT /subscribers/1000']);
   const create = mocks.state.calls.find(c => c.path === '/subscribers' && c.method === 'POST');
-  assert.equal(create.body.state, 'inactive'); assert.equal(create.body.first_name, 'Ria');
+  assert.equal(create.body.state, 'inactive'); assert.equal(create.body.first_name, undefined, 'the upsert carries no name');
   assert.equal(create.body.fields, undefined, 'the upsert carries no preferences');
+  assert.equal(mocks.state.calls.find(c => c.method === 'PUT').body.first_name, 'Ria', 'the name is set only once the record is known to be new');
   const puts = mocks.state.calls.filter(c => c.method === 'PUT').map(c => c.body.fields.interests);
   assert.deepEqual(puts, ['book_launch,events;pending:book_launch,events', 'book_launch,events'], 'durable marker first, cleared once every tag exists');
   const form = mocks.state.calls.find(c => c.path.startsWith('/forms/'));
@@ -490,11 +491,51 @@ test('[review] a failed progress write keeps the work queued and is completed wi
     for (let i = 0; i < 30 && !mocks.state.resend.sent.length; i++) await new Promise(r => setTimeout(r, 100));
     const tk = decodeURIComponent(mocks.state.resend.sent.at(-1).body.text.match(/#t=(\S+)/)[1]);
     mocks.state.kit.putFail = [false, true, true]; // marker write ok; both attempts at the progress write fail
+    let release; mocks.state.kit.byIdGate = new Promise(r => { release = r; }); mocks.state.kit.byIdGateSkip = 1; // the confirmation's own read passes; retries wait
     const r = await call('/api/preferences', { t: tk });
     assert.equal(r.state, 'updated', 'the tag itself was applied');
     assert.equal(mocks.state.kit.subscribers.get('prog@example.com').fields.interests, 'book_launch,events;pending:events');
+    release(); mocks.state.kit.byIdGate = null;
     for (let i = 0; i < 60 && !s6.logs.some(l => l.type === 'kit_write_recovered'); i++) await new Promise(r => setTimeout(r, 100));
     assert.equal(mocks.state.kit.subscribers.get('prog@example.com').fields.interests, 'book_launch,events', 'progress recorded on retry');
     assert.equal(mocks.state.calls.filter(c => c.path === '/tags/26496487/subscribers').length, 1, 'the tag is not posted again');
   } finally { await s6.stop(); mocks.reset(); }
+});
+
+test('[review, security] an anonymous signup cannot overwrite an existing subscriber\'s name', async () => {
+  for (const st of ['cancelled', 'bounced']) {
+    mocks.reset();
+    mocks.state.kit.subscribers.set('named@example.com', { id: 71, email_address: 'named@example.com', first_name: 'Original', state: st, fields: {}, tags: [] });
+    await post('/api/subscribe', sub({ email: 'named@example.com', first_name: 'Intruder' }));
+    assert.equal(mocks.state.kit.subscribers.get('named@example.com').first_name, 'Original', st);
+  }
+});
+test('[review] an existing subscriber\'s preference link that fails to send is retried and never answered from cache', async () => {
+  mocks.state.kit.subscribers.set('nomail@example.com', { id: 72, email_address: 'nomail@example.com', state: 'active', fields: { interests: 'book_launch' }, tags: [{ id: 26496484 }] });
+  mocks.state.resend.failTimes = 3; // every attempt of this send fails (sendMail retries internally)
+  const ip = nextIp();
+  const a = await post('/api/subscribe', sub({ email: 'nomail@example.com', interests: ['events'] }), { ip });
+  const fresh = await post('/api/subscribe', sub({ email: 'brand-new-2@example.com', interests: ['events'] }));
+  assert.deepEqual(a.j, fresh.j, 'same answer as for a new address');
+  assert.ok(srv.logs.some(l => l.type === 'prefs_mail_failed'));
+  mocks.state.resend.failTimes = 0;
+  const lookupsBefore = kitCalls().filter(c => c === 'GET /subscribers').length;
+  await post('/api/subscribe', sub({ email: 'nomail@example.com', interests: ['events'] }), { ip });
+  assert.ok(kitCalls().filter(c => c === 'GET /subscribers').length > lookupsBefore, 'resubmission is processed, not served from cache');
+  assert.ok(mocks.state.resend.sent.some(m => (m.body.to || []).includes('nomail@example.com')), 'the link is sent on resubmission');
+});
+test('[review] without Resend configured, an existing subscriber gets the same answer and nothing is cached', async () => {
+  mocks.reset();
+  mocks.state.kit.subscribers.set('noresend@example.com', { id: 73, email_address: 'noresend@example.com', state: 'active', fields: { interests: 'book_launch' }, tags: [{ id: 26496484 }] });
+  const s7 = await startServer({ KIT_API_KEY: 'k', KIT_API_BASE: mocks.base + '/kit', KIT_RECONCILE: 'off' });
+  const go = email => fetch(s7.url + '/api/subscribe', { method: 'POST', headers: { 'Content-Type': 'application/json', Origin: 'http://localhost:8080' }, body: JSON.stringify({ email, interests: ['events'], consent: true, form: 'home' }) }).then(r => r.json());
+  try {
+    const a = await go('noresend@example.com'), b = await go('someone-new@example.com');
+    assert.deepEqual(a, b, 'same answer as for a new address');
+    const lookups = () => mocks.state.calls.filter(c => c.method === 'GET' && c.path === '/subscribers').length;
+    const n = lookups();
+    await go('noresend@example.com');
+    assert.equal(lookups(), n + 1, 'processed again, not cached');
+    assert.ok(s7.logs.some(l => l.type === 'prefs_unavailable'));
+  } finally { await s7.stop(); mocks.reset(); }
 });

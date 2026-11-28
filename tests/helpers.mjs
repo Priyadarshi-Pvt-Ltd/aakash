@@ -21,7 +21,7 @@ const readBody = req => new Promise(r => { let b = ''; req.on('data', c => b += 
 export async function startMocks() {
   const state = {
     calls: [],                 // { svc, method, path, body, headers }
-    kit: { subscribers: new Map(), staleList: new Map(), byIdGate: null, failNext: [], authFail: false, tagFail: false, lookupFail: false, fieldFail: false, listPages: null, delayMs: 0, inflightList: 0, maxInflightList: 0 },
+    kit: { subscribers: new Map(), staleList: new Map(), byIdGate: null, byIdGateSkip: 0, failNext: [], authFail: false, tagFail: false, lookupFail: false, fieldFail: false, listPages: null, delayMs: 0, inflightList: 0, maxInflightList: 0 },
     resend: { verified: true, failTimes: 0, sent: [] },
     turnstile: { success: true, action: null, hostname: '127.0.0.1', status: 200 }
   };
@@ -78,19 +78,19 @@ export async function startMocks() {
         let s = K.subscribers.get(body.email_address);
         // Kit v4 upsert: a new record returns 201; an existing one keeps its state and returns 200
         if (!s) { s = { id: nextId++, email_address: body.email_address, state: body.state, fields: { ...(body.fields || {}) }, tags: [] }; K.subscribers.set(body.email_address, s); return send(201, { subscriber: s }); }
-        Object.assign(s.fields, body.fields || {});
+        Object.assign(s.fields, body.fields || {}); if (body.first_name) s.first_name = body.first_name; // Kit's upsert overwrites the name
         return send(200, { subscriber: s });
       }
       const byId = id => [...K.subscribers.values(), ...(K.listPages || []).flat()].find(s => s.id === Number(id));
       const one = kp.match(/^\/subscribers\/(\d+)(\/tags)?$/);
       if (one && req.method === 'GET') {
-        if (K.byIdGate) await K.byIdGate; // lets a test hold authoritative reads (used by retries) until it is ready
+        if (K.byIdGate && !one[2]) { if (K.byIdGateSkip > 0) K.byIdGateSkip--; else await K.byIdGate; } // hold authoritative reads until a test is ready
         const s = byId(one[1]); if (!s) return send(404, { errors: ['Not Found'] });
         if (one[2] && s.tagPages) { const idx = Number(url.searchParams.get('after') || 0); return send(200, { tags: s.tagPages[idx] || [], pagination: { has_next_page: idx + 1 < s.tagPages.length, end_cursor: String(idx + 1) } }); }
         return one[2] ? send(200, { tags: s.tags || [] }) : send(200, { subscriber: { id: s.id, email_address: s.email_address, state: s.state, fields: s.fields } });
       }
       const put = kp.match(/^\/subscribers\/(\d+)$/);
-      if (put && req.method === 'PUT') { if (K.fieldFail || (K.putFail || []).shift()) return send(500, {}); for (const s of [...K.subscribers.values(), ...(K.listPages || []).flat()]) if (s.id === Number(put[1])) Object.assign(s.fields, body.fields || {}); return send(200, {}); }
+      if (put && req.method === 'PUT') { if (K.fieldFail || (K.putFail || []).shift()) return send(500, {}); for (const s of [...K.subscribers.values(), ...(K.listPages || []).flat()]) if (s.id === Number(put[1])) { Object.assign(s.fields, body.fields || {}); if (body.first_name) s.first_name = body.first_name; } return send(200, {}); }
       if (/^\/forms\/\d+\/subscribers$/.test(kp)) { const s = K.subscribers.get(body.email_address); return send(201, { subscriber: s || { state: 'inactive' } }); }
       const tg = kp.match(/^\/tags\/(\d+)\/subscribers$/);
       if (tg && req.method === 'POST') {
@@ -105,7 +105,7 @@ export async function startMocks() {
   });
   await new Promise(r => server.listen(0, '127.0.0.1', r));
   const base = `http://127.0.0.1:${server.address().port}`;
-  return { state, base, close: () => new Promise(r => server.close(r)), reset() { state.calls.length = 0; state.kit.subscribers.clear(); state.kit.staleList.clear(); Object.assign(state.kit, { byIdGate: null, failNext: [], authFail: false, tagFail: false, lookupFail: false, fieldFail: false, listPages: null, delayMs: 0, inflightList: 0, maxInflightList: 0 }); Object.assign(state.resend, { verified: true, failTimes: 0, sent: [] }); Object.assign(state.turnstile, { success: true, action: null, hostname: '127.0.0.1', status: 200 }); } };
+  return { state, base, close: () => new Promise(r => server.close(r)), reset() { state.calls.length = 0; state.kit.subscribers.clear(); state.kit.staleList.clear(); Object.assign(state.kit, { byIdGate: null, byIdGateSkip: 0, failNext: [], authFail: false, tagFail: false, lookupFail: false, fieldFail: false, listPages: null, delayMs: 0, inflightList: 0, maxInflightList: 0 }); Object.assign(state.resend, { verified: true, failTimes: 0, sent: [] }); Object.assign(state.turnstile, { success: true, action: null, hostname: '127.0.0.1', status: 200 }); } };
 }
 
 // Start src/server.mjs on a free port. Returns { url, port, logs, stop }.

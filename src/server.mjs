@@ -415,7 +415,7 @@ async function subscribe(req, res) {
   const prev = recent.get(key);
   if (prev) { log('signup_repeat', { form }); return json(res, 200, prev.body); }
   const out = await serial(sha(email), () => doSubscribe({ email, firstName, interests, referrer: cleanLanding(landing, page), form }));
-  if (out.status === 200) recent.set(key, { t: Date.now(), body: out.body });
+  if (out.status === 200 && !out.noCache) recent.set(key, { t: Date.now(), body: out.body });
   return json(res, out.status, out.body);
 }
 
@@ -430,18 +430,21 @@ async function existingFlow(existing, { email, firstName, interests, referrer, f
     const again = await kit('POST', `/forms/${KIT_FORM}/subscribers`, { email_address: email, referrer });
     if (!again.ok) { log('signup_error', { step: 'form', status: again.status, err: again.error || null }); return unavailable; }
   }
+  let unsent = false;
   if (added.length) {
-    if (!resendReady) { log('prefs_unavailable', { prior }); }
+    if (!resendReady) { log('prefs_unavailable', { prior }); unsent = true; }
     else {
       const link = `${CANONICAL.origin}/preferences#t=${encodeURIComponent(signPrefs(email, added.sort()))}`;
       const names = { book_launch: 'Book launches', author_updates: 'Author updates', signed_copies: 'Signed copies', events: 'Events', technical_articles: 'Technical articles' };
-      const r = await sendMail({ to: [email], subject: 'Confirm your email preferences', idem: sha('prefs|' + email + '|' + added.join(',') + '|' + new Date().toISOString().slice(0, 10)), noReplyTo: true,
-        text: `Hello${firstName ? ' ' + firstName : ''},\n\nSomeone (hopefully you) asked to add these topics to your subscription on ${CANONICAL.host}:\n\n${added.map(k => '• ' + names[k]).join('\n')}\n\nTo confirm, open this link within 3 days and press "Confirm":\n${link}\n\nIf this wasn't you, ignore this email and nothing will change.\n\n— Aakash Priyadarshi` });
-      if (!r.ok) log('prefs_mail_failed', { status: r.status });
+      const mail = { to: [email], subject: 'Confirm your email preferences', idem: sha('prefs|' + email + '|' + added.join(',') + '|' + new Date().toISOString().slice(0, 10)), noReplyTo: true,
+        text: `Hello${firstName ? ' ' + firstName : ''},\n\nSomeone (hopefully you) asked to add these topics to your subscription on ${CANONICAL.host}:\n\n${added.map(k => '• ' + names[k]).join('\n')}\n\nTo confirm, open this link within 3 days and press "Confirm":\n${link}\n\nIf this wasn't you, ignore this email and nothing will change.\n\n— Aakash Priyadarshi` };
+      const r = await sendMail(mail);
+      if (!r.ok) { log('prefs_mail_failed', { status: r.status }); unsent = true; retryMail(mail); }
     }
   }
-  log('signup_existing', { form, prior, newTopics: added.length });
-  return ok();
+  log('signup_existing', { form, prior, newTopics: added.length, unsent });
+  // Same answer as for a new address (no enumeration); an unsent link is never cached, so resubmitting tries again.
+  return { ...ok(), noCache: unsent };
 }
 
 async function doSubscribe({ email, firstName, interests, referrer, form }) {
@@ -461,7 +464,7 @@ async function doSubscribe({ email, firstName, interests, referrer, form }) {
   // New address, or previously unsubscribed. Kit's create is an upsert, and the list lookup above can lag behind, so the
   // create call carries no preferences: its answer tells us whether the record already existed (200) or is new (201).
   const pendingValue = encodeField(interests, interests);
-  const created = await kit('POST', '/subscribers', { email_address: email, ...(firstName ? { first_name: firstName } : {}), state: 'inactive' });
+  const created = await kit('POST', '/subscribers', { email_address: email, state: 'inactive' }); // no name or preferences: it may be an existing record
   if (!created.ok) { log('signup_error', { step: 'create', status: created.status, err: created.error || null }); return unavailable; }
   const sub = created.data?.subscriber;
   if (!sub?.id) { log('signup_error', { step: 'create', status: created.status, err: 'no_id' }); return unavailable; }
@@ -472,7 +475,8 @@ async function doSubscribe({ email, firstName, interests, referrer, form }) {
     if (!fresh.ok || !fresh.sub) { log('signup_error', { step: 'reread', status: 0 }); return unavailable; }
     return await existingFlow(fresh.sub, { email, firstName, interests, referrer, form, ok, unavailable });
   }
-  const w = await kit('PUT', `/subscribers/${sub.id}`, { fields: { [KIT_INTERESTS_FIELD]: pendingValue } }, { retries: 2 });
+  const isNew = created.status === 201;
+  const w = await kit('PUT', `/subscribers/${sub.id}`, { ...(isNew && firstName ? { first_name: firstName } : {}), fields: { [KIT_INTERESTS_FIELD]: pendingValue } }, { retries: 2 });
   if (!w.ok) { log('signup_error', { step: 'field', status: w.status }); return unavailable; } // no form or tags without the durable record
   const added = await kit('POST', `/forms/${KIT_FORM}/subscribers`, { email_address: email, referrer });
   if (!added.ok) { log('signup_error', { step: 'form', status: added.status, err: added.error || null }); return unavailable; }
@@ -554,6 +558,16 @@ async function sendMail({ subject, text, replyTo, idem, to }) {
   const r = await resendApi('POST', '/emails', { from: MAIL_FROM, to: to || MAIL_TO, subject, text, html, ...(replyTo ? { reply_to: replyTo } : {}) }, idem ? { 'Idempotency-Key': idem.slice(0, 64) } : {});
   if (!r.ok) log('mail_error', { status: r.status, err: r.error || null });
   return { ok: r.ok, status: r.status };
+}
+
+// A preference link that could not be sent is retried a few times (1, 2, 4, 8 min); the idempotency key prevents
+// duplicates. If it still fails, the reader can simply submit the form again, which is never answered from cache.
+function retryMail(mail, attempt = 0) {
+  if (attempt >= 4) { log('prefs_mail_gave_up', {}); return; }
+  setTimeout(async () => {
+    const r = await sendMail(mail).catch(() => ({ ok: false }));
+    if (r.ok) log('prefs_mail_recovered', { attempts: attempt + 2 }); else retryMail(mail, attempt + 1);
+  }, Number(env('MAIL_RETRY_BASE_MS', 60000)) * 2 ** attempt).unref();
 }
 
 /* ---------- POST /api/contact ---------- */
