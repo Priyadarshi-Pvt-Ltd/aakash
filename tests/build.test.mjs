@@ -249,5 +249,10 @@ test('social profiles: Facebook and Linktree are in the author footer and in the
   assert.match(home, /<a href="https:\/\/linktr\.ee\/aakashPriyadarshi" rel="me">Linktree<\/a>/);
   const sameAs = home.match(/"sameAs":\[[^\]]*\]/)[0];
   assert.match(sameAs, /facebook\.com\/IamPriyadarshi/); assert.match(sameAs, /linktr\.ee\/aakashPriyadarshi/);
+  for (const f of ['llms.txt', 'llms.md']) {
+    const llms = fs.readFileSync(path.join(DIST, f), 'utf8');
+    assert.match(llms, /- \[Facebook\]\(https:\/\/www\.facebook\.com\/IamPriyadarshi\/\)/, f);
+    assert.match(llms, /- \[Linktree\]\(https:\/\/linktr\.ee\/aakashPriyadarshi\)/, f);
+  }
   assert.doesNotMatch(fs.readFileSync(path.join(DIST, 'developer/index.html'), 'utf8'), />Facebook<\/a>/);
 });
