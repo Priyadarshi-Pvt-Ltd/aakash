@@ -13,7 +13,8 @@ import net from 'node:net';
 import { spawn } from 'node:child_process';
 
 const ROOT = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..');
-const DIST = path.resolve(process.env.DIST_DIR || path.join(ROOT, 'dist'));
+const DIST_BASE = path.resolve(process.env.DIST_DIR || path.join(ROOT, 'dist'));
+let DIST = DIST_BASE; // switched to a freshly built sibling directory when a scheduled essay is published
 const site = JSON.parse(fs.readFileSync(path.join(ROOT, 'content/site.json'), 'utf8'));
 const PORT = Number(process.env.PORT || 8080);
 const IS_PROD = process.env.NODE_ENV === 'production';
@@ -229,20 +230,68 @@ const BOT_MSG = 'We couldn’t verify you’re human. Please complete the check 
    Rules:
    - New or previously unsubscribed addresses: stored as inactive, added to the form (Kit sends the double opt-in email), tagged.
    - Existing addresses (pending or active): nothing about them changes until the owner proves they own the address.
-     New topics are sent to the address as a signed confirmation link; clicking it applies the topics.
+     New topics are emailed as a signed link to a read-only page; topics change only when the owner presses Confirm
+     there (a POST). Opening the link, by a person or an email security scanner, never changes anything.
    - Every visitor gets the same answer whether or not the address is already subscribed (no enumeration).
-   - Operations for the same address run one after another, so concurrent requests never overwrite each other. */
+   - Operations for the same address run one after another, so concurrent requests never overwrite each other.
+   Durability without extra infrastructure: the Kit custom field `interests` is the durable record. Before tags are
+   applied it is written as "a,b;pending:b" — the chosen topics, then only the additions still outstanding. Each tag
+   that succeeds is removed from the outstanding list, and the marker disappears once it is empty. Retries and the
+   periodic sweep (which also runs shortly after every restart) act only on outstanding additions, re-read the
+   subscriber by ID (Kit's strongly consistent read; list results can lag behind writes) before writing, skip
+   unsubscribed or suppressed addresses, and never replay a topic that is not outstanding, so an interest removed in
+   Kit is never restored. The in-memory queue only makes recovery faster; losing it on a restart loses nothing. */
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
 const SUPPRESSED = new Set(['bounced', 'complained']);
 const PENDING_MSG = 'Almost there. Please check your inbox and click the link to confirm.';
 const recent = new Map();   // idempotency: sha(email|interests) → { t, body } for 10 minutes
 const locks = new Map();    // per-address serial queue: emailKey → promise of the last queued operation
-const jobs = new Map();     // failed Kit writes awaiting retry: key → { type: 'tag'|'field', email, interest?, interests?, attempts, next }
+const jobs = new Map();     // fast retries: sha(email) → { email, id, attempts, next } (the durable record is the pending marker in Kit)
 setInterval(() => { const now = Date.now(); for (const [k, v] of recent) if (now - v.t > 10 * 60e3) recent.delete(k); }, 60e3).unref();
 const serial = (key, fn) => { const prev = locks.get(key) || Promise.resolve(); const run = prev.catch(() => {}).then(fn); const tail = run.catch(() => {}); locks.set(key, tail); tail.then(() => { if (locks.get(key) === tail) locks.delete(key); }); return run; };
-const interestsOf = sub => String(sub?.fields?.[KIT_INTERESTS_FIELD] || '').split(',').map(s => s.trim()).filter(k => Object.hasOwn(TAGS, k));
+// Field format: "a,b" when settled, "a,b;pending:b" while additions are outstanding. (A bare ";pending" means all listed.)
+const MARK = ';pending';
+const fieldOf = sub => String(sub?.fields?.[KIT_INTERESTS_FIELD] || '');
+const topicList = s => String(s || '').split(',').map(x => x.trim()).filter(k => Object.hasOwn(TAGS, k));
+const interestsOf = sub => topicList(fieldOf(sub).split(MARK)[0]);
+const outstandingOf = sub => { const f = fieldOf(sub), i = f.indexOf(MARK); if (i < 0) return []; const rest = f.slice(i + MARK.length); return rest.startsWith(':') ? topicList(rest.slice(1)) : interestsOf(sub); };
+const isPending = sub => outstandingOf(sub).length > 0;
+const encodeField = (topics, outstanding) => [...new Set(topics)].sort().join(',') + (outstanding.length ? MARK + ':' + [...new Set(outstanding)].sort().join(',') : '');
+const taggedOf = sub => { const ids = new Set((sub?.tags || []).map(t => Number(t.id))); return Object.keys(TAGS).filter(k => ids.has(Number(TAGS[k]))); };
+const live = sub => sub && !SUPPRESSED.has(sub.state) && sub.state !== 'cancelled';
+const lookup = email => kit('GET', `/subscribers?email_address=${encodeURIComponent(email)}&status=all&include=tags`);
+// Authoritative read before any write: Kit documents that list reads may lag; reads by ID are strongly consistent.
+// Returns { ok, sub } where sub is null when the record does not exist (or the list has not caught up yet).
+async function readSub(email, id) {
+  if (!id) {
+    const found = await lookup(email);
+    if (!found.ok) return { ok: false };
+    id = (found.data?.subscribers || [])[0]?.id;
+    if (!id) return { ok: true, sub: null };
+  }
+  const one = await kit('GET', `/subscribers/${id}`);
+  if (one.status === 404) return { ok: true, sub: null };
+  if (!one.ok) return { ok: false };
+  const tags = await tagsOf(id);
+  if (!tags) return { ok: false };
+  const sub = one.data?.subscriber;
+  return { ok: true, sub: sub ? { ...sub, email_address: sub.email_address || email, tags } : null };
+}
+// Every tag page (cursor pagination, 1000 per page); null if any page fails, so callers never act on a partial list.
+async function tagsOf(id) {
+  const all = []; let after = '';
+  for (let page = 0; page < 20; page++) {
+    const r = await kit('GET', `/subscribers/${id}/tags?per_page=1000${after ? '&after=' + encodeURIComponent(after) : ''}`);
+    if (!r.ok) return null;
+    all.push(...(r.data?.tags || []));
+    if (!r.data?.pagination?.has_next_page) return all;
+    after = r.data.pagination.end_cursor;
+  }
+  return null;
+}
 
 // Signed, expiring tokens for preference confirmations (HMAC with a key derived from server-side secrets).
+// The token carries only the topics being added, never the full list, so a stale link cannot undo later changes.
 const PREFS_KEY = crypto.createHash('sha256').update('prefs-v1|' + (env('PREFS_SECRET') || KIT_KEY || crypto.randomUUID())).digest();
 const b64u = b => Buffer.from(b).toString('base64url');
 function signPrefs(email, interests, ttlMs = 3 * 86400e3) {
@@ -255,24 +304,31 @@ function verifyPrefs(token) {
   const want = crypto.createHmac('sha256', PREFS_KEY).update(body).digest();
   const got = Buffer.from(sig, 'base64url');
   if (got.length !== want.length || !crypto.timingSafeEqual(got, want)) return null;
-  try { const d = JSON.parse(Buffer.from(body, 'base64url').toString()); return d.x > Date.now() && EMAIL.test(d.e) && Array.isArray(d.i) && d.i.every(k => Object.hasOwn(TAGS, k)) ? d : null; } catch { return null; }
+  try { const d = JSON.parse(Buffer.from(body, 'base64url').toString()); return d.x > Date.now() && EMAIL.test(d.e) && Array.isArray(d.i) && d.i.length && d.i.every(k => Object.hasOwn(TAGS, k)) ? d : null; } catch { return null; }
 }
 
-// Kit writes with a durable fallback: if a write fails after its own retries, it is queued and retried for about an hour;
-// if it still fails, the author gets a private email listing what to fix by hand. Nothing is silently lost.
-async function writeField(email, id, merged) {
-  const r = await kit('PUT', `/subscribers/${id}`, { fields: { [KIT_INTERESTS_FIELD]: merged } }, { retries: 1 });
-  if (!r.ok) { jobs.set(sha('field|' + email), { type: 'field', email, id, merged, attempts: 1, next: Date.now() + 60e3 }); log('kit_write_queued', { write: 'field', status: r.status }); }
-  return r.ok;
-}
-async function applyTags(email, interests) {
-  const failed = [];
-  for (const k of interests) {
-    const r = await kit('POST', `/tags/${TAGS[k]}/subscribers`, { email_address: email });
-    if (!r.ok) { failed.push(k); jobs.set(sha('tag|' + email + '|' + k), { type: 'tag', email, interest: k, attempts: 1, next: Date.now() + 60e3 }); }
+// Applies only the outstanding additions of a freshly read subscriber, recording progress in the field. Always called
+// inside serial(email). Returns { left: additions still outstanding, saved: whether progress was recorded in Kit }.
+// When the progress write fails, the caller keeps the work queued: the next pass re-reads, skips tags already held and
+// writes the progress again.
+async function settle(sub) {
+  const topics = interestsOf(sub), have = new Set(taggedOf(sub));
+  const before = outstandingOf(sub), left = [];
+  for (const k of before) {
+    if (have.has(k)) continue; // already a member: nothing to replay
+    const r = await kit('POST', `/tags/${TAGS[k]}/subscribers`, { email_address: sub.email_address }, { retries: 1 });
+    if (!r.ok) left.push(k);
   }
-  return failed;
+  let saved = true;
+  if (left.length !== before.length) {
+    const r = await kit('PUT', `/subscribers/${sub.id}`, { fields: { [KIT_INTERESTS_FIELD]: encodeField(topics, left) } }, { retries: 1 });
+    if (!r.ok) { saved = false; log('kit_write_queued', { write: 'progress', status: r.status }); }
+  }
+  return { left, saved };
 }
+const RETRY_BASE = Number(env('KIT_RETRY_BASE_MS', 60000));
+const queue = (email, id) => { const k = sha(email); if (!jobs.has(k)) jobs.set(k, { email, id, attempts: 0, next: Date.now() + RETRY_BASE }); };
+
 let jobsRunning = false;
 async function runJobs() {
   if (jobsRunning || reconcileRunning) return; // never overlap with itself or with the reconciliation sweep
@@ -281,20 +337,26 @@ async function runJobs() {
     const now = Date.now();
     for (const [key, job] of jobs) {
       if (job.next > now) continue;
-      const r = job.type === 'tag'
-        ? await kit('POST', `/tags/${TAGS[job.interest]}/subscribers`, { email_address: job.email }, { retries: 0 })
-        : await kit('PUT', `/subscribers/${job.id}`, { fields: { [KIT_INTERESTS_FIELD]: job.merged } }, { retries: 0 });
-      if (r.ok) { jobs.delete(key); log('kit_write_recovered', { write: job.type, attempts: job.attempts + 1 }); }
+      const result = await serial(sha(job.email), async () => {
+        const { ok, sub } = await readSub(job.email, job.id);
+        if (!ok || !sub) return 'retry';           // Kit unavailable, or the record not visible yet: try again later
+        if (!live(sub)) return 'unsubscribed';   // unsubscribed, bounced or complained since: do nothing
+        if (!isPending(sub)) return 'not_pending'; // settled meanwhile, or edited in Kit: never write stale topics
+        const { left, saved } = await settle(sub);
+        return left.length || !saved ? 'retry' : 'done';
+      });
+      if (result === 'done') { jobs.delete(key); log('kit_write_recovered', { attempts: job.attempts + 1 }); }
+      else if (result !== 'retry') { jobs.delete(key); log('kit_retry_dropped', { reason: result, attempts: job.attempts + 1 }); }
       else if (++job.attempts >= 7) {
-        jobs.delete(key); log('kit_write_failed', { write: job.type, status: r.status });
-        if (resendReady) sendMail({ subject: '[Website] Kit update needs a manual fix', idem: sha('manual|' + key), text: `A Kit update kept failing after retries.\n\nSubscriber: ${job.email}\n${job.type === 'tag' ? `Missing tag: ${job.interest}` : `Interests field should be: ${job.merged}`}\n\nPlease add it in Kit by hand.` }).catch(() => {});
-      } else job.next = now + 60e3 * 2 ** (job.attempts - 1);
+        jobs.delete(key); log('kit_write_failed', { attempts: job.attempts });
+        if (resendReady) sendMail({ subject: '[Website] Kit update is still pending', idem: sha('manual|' + key + '|' + new Date().toISOString().slice(0, 10)), text: `Some topic tags for ${job.email} could not be applied after repeated retries.\n\nThe subscriber is still marked pending in Kit (Interests field ends with ";pending"), so the 6-hourly sweep will keep trying. If it persists, check the Kit API status or add the tags by hand.` }).catch(() => {});
+      } else job.next = now + RETRY_BASE * 2 ** (job.attempts - 1);
     }
   } finally { jobsRunning = false; }
 }
-setInterval(runJobs, 30e3).unref();
+setInterval(runJobs, Number(env('KIT_RETRY_TICK_MS', 30000))).unref();
 
-// Durable reconciliation over the whole list (cursor pagination, tags included in the same request).
+// Sweep over the whole list (cursor pagination, tags included). Settles only subscribers still marked pending.
 let reconcileRunning = false;
 async function reconcileTags() {
   if (!KIT_KEY || reconcileRunning || jobsRunning) return;
@@ -306,14 +368,17 @@ async function reconcileTags() {
       if (!r.ok) { log('reconcile_failed', { step: 'subscribers', status: r.status, pages }); return; }
       pages++;
       for (const s of r.data?.subscribers || []) {
-        if (SUPPRESSED.has(s.state) || s.state === 'cancelled') continue;
-        const want = interestsOf(s); if (!want.length) continue;
+        if (!live(s) || !isPending(s)) continue;
         checked++;
-        const have = new Set((s.tags || []).map(t => Number(t.id)));
-        for (const k of want) if (!have.has(Number(TAGS[k]))) {
-          const w = await kit('POST', `/tags/${TAGS[k]}/subscribers`, { email_address: s.email_address });
-          w.ok ? fixed++ : failedCount++;
-        }
+        const out = await serial(sha(s.email_address), async () => {
+          const { ok, sub: cur } = await readSub(s.email_address, s.id); // authoritative re-read: the list page may be stale
+          if (!ok || !cur) return 1;
+          if (!live(cur) || !isPending(cur)) return 0;
+          const { left, saved } = await settle(cur);
+          if (left.length || !saved) queue(s.email_address, s.id);
+          return left.length;
+        });
+        out ? failedCount++ : fixed++;
       }
       after = r.data?.pagination?.has_next_page ? r.data.pagination.end_cursor : '';
     } while (after && pages < 100);
@@ -350,13 +415,41 @@ async function subscribe(req, res) {
   const prev = recent.get(key);
   if (prev) { log('signup_repeat', { form }); return json(res, 200, prev.body); }
   const out = await serial(sha(email), () => doSubscribe({ email, firstName, interests, referrer: cleanLanding(landing, page), form }));
-  if (out.status === 200) recent.set(key, { t: Date.now(), body: out.body });
+  if (out.status === 200 && !out.noCache) recent.set(key, { t: Date.now(), body: out.body });
   return json(res, out.status, out.body);
+}
+
+// An address already on the list (active or pending): prove ownership before changing anything.
+async function existingFlow(existing, { email, firstName, interests, referrer, form, ok, unavailable }) {
+  const prior = existing.state;
+  // Existing address: prove ownership before changing anything. Compare with the tags actually held in Kit.
+  const have = new Set([...taggedOf(existing), ...outstandingOf(existing)]); // settled field values don't count: tags are the truth
+  const added = interests.filter(k => !have.has(k));
+  if (prior === 'inactive') {
+    // Still unconfirmed: re-send Kit's own confirmation email (no other changes).
+    const again = await kit('POST', `/forms/${KIT_FORM}/subscribers`, { email_address: email, referrer });
+    if (!again.ok) { log('signup_error', { step: 'form', status: again.status, err: again.error || null }); return unavailable; }
+  }
+  let unsent = false;
+  if (added.length) {
+    if (!resendReady) { log('prefs_unavailable', { prior }); unsent = true; }
+    else {
+      const link = `${CANONICAL.origin}/preferences#t=${encodeURIComponent(signPrefs(email, added.sort()))}`;
+      const names = { book_launch: 'Book launches', author_updates: 'Author updates', signed_copies: 'Signed copies', events: 'Events', technical_articles: 'Technical articles' };
+      const mail = { to: [email], subject: 'Confirm your email preferences', idem: sha('prefs|' + email + '|' + added.join(',') + '|' + new Date().toISOString().slice(0, 10)), noReplyTo: true,
+        text: `Hello${firstName ? ' ' + firstName : ''},\n\nSomeone (hopefully you) asked to add these topics to your subscription on ${CANONICAL.host}:\n\n${added.map(k => '• ' + names[k]).join('\n')}\n\nTo confirm, open this link within 3 days and press "Confirm":\n${link}\n\nIf this wasn't you, ignore this email and nothing will change.\n\n— Aakash Priyadarshi` };
+      const r = await sendMail(mail);
+      if (!r.ok) { log('prefs_mail_failed', { status: r.status }); unsent = true; retryMail(mail); }
+    }
+  }
+  log('signup_existing', { form, prior, newTopics: added.length, unsent });
+  // Same answer as for a new address (no enumeration); an unsent link is never cached, so resubmitting tries again.
+  return { ...ok(), noCache: unsent };
 }
 
 async function doSubscribe({ email, firstName, interests, referrer, form }) {
   const unavailable = { status: 502, body: { error: 'We could not complete your sign-up just now. Please try again in a moment.', code: 'kit_error' } };
-  const found = await kit('GET', `/subscribers?email_address=${encodeURIComponent(email)}&status=all`);
+  const found = await lookup(email);
   if (!found.ok) { log('signup_error', { step: 'lookup', status: found.status, err: found.error || null }); return found.status === 401 || found.status === 403 ? { status: 503, body: { error: 'Sign-ups are temporarily unavailable. Please try again later.', code: 'kit_auth' } } : unavailable; }
   const existing = (found.data?.subscribers || [])[0] || null;
   const prior = existing?.state || 'new';
@@ -366,38 +459,30 @@ async function doSubscribe({ email, firstName, interests, referrer, form }) {
   }
   const ok = (extra = {}) => ({ status: 200, body: { ok: true, state: 'pending', partial: false, message: PENDING_MSG, ...extra } });
 
-  if (prior === 'active' || prior === 'inactive') {
-    // Existing address: prove ownership before changing anything.
-    const have = new Set(interestsOf(existing));
-    const added = interests.filter(k => !have.has(k));
-    if (prior === 'inactive') {
-      // Still unconfirmed: re-send Kit's own confirmation email (no other changes).
-      const again = await kit('POST', `/forms/${KIT_FORM}/subscribers`, { email_address: email, referrer });
-      if (!again.ok) { log('signup_error', { step: 'form', status: again.status, err: again.error || null }); return unavailable; }
-    }
-    if (added.length) {
-      if (!resendReady) { log('prefs_unavailable', { prior }); }
-      else {
-        const link = `${CANONICAL.origin}/api/preferences?t=${encodeURIComponent(signPrefs(email, [...have, ...added].sort()))}`;
-        const names = { book_launch: 'Book launches', author_updates: 'Author updates', signed_copies: 'Signed copies', events: 'Events', technical_articles: 'Technical articles' };
-        const r = await sendMail({ to: [email], subject: 'Confirm your email preferences', idem: sha('prefs|' + email + '|' + added.join(',') + '|' + new Date().toISOString().slice(0, 10)), noReplyTo: true,
-          text: `Hello${firstName ? ' ' + firstName : ''},\n\nSomeone (hopefully you) asked to add these topics to your subscription on ${CANONICAL.host}:\n\n${added.map(k => '• ' + names[k]).join('\n')}\n\nTo confirm, open this link within 3 days:\n${link}\n\nIf this wasn't you, ignore this email and nothing will change.\n\n— Aakash Priyadarshi` });
-        if (!r.ok) log('prefs_mail_failed', { status: r.status });
-      }
-    }
-    log('signup_existing', { form, prior, newTopics: added.length });
-    return ok();
-  }
+  if (prior === 'active' || prior === 'inactive') return await existingFlow(existing, { email, firstName, interests, referrer, form, ok, unavailable });
 
-  // New address, or previously unsubscribed: double opt-in through Kit's form.
-  const created = await kit('POST', '/subscribers', { email_address: email, ...(firstName ? { first_name: firstName } : {}), state: 'inactive' });
-  if (!created.ok && created.status !== 422) { log('signup_error', { step: 'create', status: created.status, err: created.error || null }); return unavailable; }
-  const sid = created.data?.subscriber?.id || existing?.id;
-  const fieldOk = sid ? await writeField(email, sid, interests.join(',')) : false;
+  // New address, or previously unsubscribed. Kit's create is an upsert, and the list lookup above can lag behind, so the
+  // create call carries no preferences: its answer tells us whether the record already existed (200) or is new (201).
+  const pendingValue = encodeField(interests, interests);
+  const created = await kit('POST', '/subscribers', { email_address: email, state: 'inactive' }); // no name or preferences: it may be an existing record
+  if (!created.ok) { log('signup_error', { step: 'create', status: created.status, err: created.error || null }); return unavailable; }
+  const sub = created.data?.subscriber;
+  if (!sub?.id) { log('signup_error', { step: 'create', status: created.status, err: 'no_id' }); return unavailable; }
+  if (SUPPRESSED.has(sub.state)) { log('signup_suppressed', { form, prior: sub.state }); return { status: 409, body: { error: `This address can't be added automatically. If you'd like to subscribe, please email ${MAIL_TO[0]}.`, code: 'suppressed' } }; }
+  if (created.status !== 201 && live(sub)) {
+    // Already on the list after all (the lookup was stale): treat it as an existing address, which needs email confirmation.
+    const fresh = await readSub(email, sub.id);
+    if (!fresh.ok || !fresh.sub) { log('signup_error', { step: 'reread', status: 0 }); return unavailable; }
+    return await existingFlow(fresh.sub, { email, firstName, interests, referrer, form, ok, unavailable });
+  }
+  const isNew = created.status === 201;
+  const w = await kit('PUT', `/subscribers/${sub.id}`, { ...(isNew && firstName ? { first_name: firstName } : {}), fields: { [KIT_INTERESTS_FIELD]: pendingValue } }, { retries: 2 });
+  if (!w.ok) { log('signup_error', { step: 'field', status: w.status }); return unavailable; } // no form or tags without the durable record
   const added = await kit('POST', `/forms/${KIT_FORM}/subscribers`, { email_address: email, referrer });
   if (!added.ok) { log('signup_error', { step: 'form', status: added.status, err: added.error || null }); return unavailable; }
-  const failed = await applyTags(email, interests);
-  log(failed.length ? 'signup_partial' : 'signup_ok', { form, interests, prior, tagsFailed: failed, fieldSaved: fieldOk });
+  const { left: failed, saved } = await settle({ ...sub, email_address: email, tags: existing?.tags || [], fields: { [KIT_INTERESTS_FIELD]: pendingValue } });
+  if (failed.length || !saved) queue(email, sub.id);
+  log(failed.length ? 'signup_partial' : 'signup_ok', { form, interests, prior, tagsFailed: failed });
   if (resendReady) {
     const alertFor = interests.filter(k => k === 'signed_copies' || k === 'events');
     if (alertFor.length) {
@@ -408,24 +493,44 @@ async function doSubscribe({ email, firstName, interests, referrer, form }) {
   return ok(failed.length ? { partial: true, message: 'Almost there. Please check your inbox and confirm your subscription. (Some of your topic choices will be saved shortly.)' } : {});
 }
 
-// GET /api/preferences?t=… : the owner clicked the link in their inbox, so apply the topics they confirmed.
-async function preferences(req, res, url) {
-  const ip = clientIp(req);
-  const go = to => { res.writeHead(303, { Location: to, ...SECURITY, 'Cache-Control': 'no-store' }); res.end(); };
-  if (limited('prefs:' + ip, 20, 10 * 60e3)) return go('/subscribed?prefs=error');
+/* Preference confirmation.
+   GET  /api/preferences?t=…        : legacy links from earlier emails; redirects to the read-only page. Changes nothing.
+   GET  /api/preferences/status?t=… : read-only check used by /preferences to show what will be added. Changes nothing.
+   POST /api/preferences {t}        : the owner pressed Confirm. Only this applies the topics. */
+const NAMES = { book_launch: 'Book launches', author_updates: 'Author updates', signed_copies: 'Signed copies', events: 'Events', technical_articles: 'Technical articles' };
+const mask = e => { const [u, d] = e.split('@'); return (u.length <= 2 ? u[0] + '*' : u[0] + '*'.repeat(Math.min(6, u.length - 2)) + u.slice(-1)) + '@' + d; };
+function preferencesLegacy(req, res, url) {
+  res.writeHead(303, { Location: '/preferences#t=' + encodeURIComponent(url.searchParams.get('t') || ''), ...SECURITY, 'Cache-Control': 'no-store' }); res.end();
+}
+function preferencesStatus(req, res, url) {
+  if (limited('prefs:' + clientIp(req), 30, 10 * 60e3)) return json(res, 429, { ok: false, state: 'rate_limited' });
   const d = verifyPrefs(url.searchParams.get('t'));
-  if (!d) { log('prefs_invalid', {}); return go('/subscribed?prefs=expired'); }
+  if (!d) return json(res, 200, { ok: false, state: 'expired' });
+  return json(res, 200, { ok: true, state: 'ready', email: mask(d.e), topics: d.i.map(k => NAMES[k]) });
+}
+async function preferencesConfirm(req, res) {
+  if (!originOk(req)) return json(res, 403, { ok: false, state: 'error', code: 'origin' });
+  if (limited('prefs:' + clientIp(req), 30, 10 * 60e3)) return json(res, 429, { ok: false, state: 'rate_limited' });
+  let t; try { t = str(await readJson(req), 't', 4096); } catch (e) { return json(res, e.status || 400, { ok: false, state: 'error' }); }
+  const d = verifyPrefs(t);
+  if (!d) { log('prefs_invalid', {}); return json(res, 200, { ok: false, state: 'expired' }); }
   const out = await serial(sha(d.e), async () => {
-    const found = await kit('GET', `/subscribers?email_address=${encodeURIComponent(d.e)}&status=all`);
-    const sub = found.ok ? (found.data?.subscribers || [])[0] : null;
-    if (!sub || SUPPRESSED.has(sub.state) || sub.state === 'cancelled') return 'gone';
-    const merged = [...new Set([...interestsOf(sub), ...d.i])].sort();
-    await writeField(d.e, sub.id, merged.join(','));
-    const failed = await applyTags(d.e, d.i);
+    const { ok, sub } = await readSub(d.e);
+    if (!ok || !sub) return 'error';            // nothing changed; the link still works
+    if (!live(sub)) return 'gone';
+    // Base the list on what Kit holds now (tags) plus additions still outstanding, then add the confirmed topics.
+    // Interests removed in Kit stay removed; only topics not yet held become outstanding.
+    const held = taggedOf(sub);
+    const outstanding = [...new Set([...outstandingOf(sub), ...d.i])].filter(k => !held.includes(k));
+    const pendingValue = encodeField([...held, ...outstanding, ...d.i], outstanding);
+    const w = await kit('PUT', `/subscribers/${sub.id}`, { fields: { [KIT_INTERESTS_FIELD]: pendingValue } }, { retries: 2 });
+    if (!w.ok) { log('prefs_error', { step: 'field', status: w.status }); return 'error'; }  // nothing changed; the link still works
+    const { left: failed, saved } = await settle({ ...sub, fields: { [KIT_INTERESTS_FIELD]: pendingValue } });
+    if (failed.length || !saved) queue(d.e, sub.id);
     log('prefs_confirmed', { topics: d.i, tagsFailed: failed });
-    return 'ok';
+    return failed.length ? 'pending' : 'updated'; // pending: saved in Kit, some topics will be applied shortly
   });
-  return go(out === 'ok' ? '/subscribed?prefs=updated' : '/subscribed?prefs=error');
+  return json(res, out === 'error' ? 502 : 200, { ok: out === 'updated' || out === 'pending', state: out });
 }
 
 /* ---------- Resend ---------- */
@@ -453,6 +558,16 @@ async function sendMail({ subject, text, replyTo, idem, to }) {
   const r = await resendApi('POST', '/emails', { from: MAIL_FROM, to: to || MAIL_TO, subject, text, html, ...(replyTo ? { reply_to: replyTo } : {}) }, idem ? { 'Idempotency-Key': idem.slice(0, 64) } : {});
   if (!r.ok) log('mail_error', { status: r.status, err: r.error || null });
   return { ok: r.ok, status: r.status };
+}
+
+// A preference link that could not be sent is retried a few times (1, 2, 4, 8 min); the idempotency key prevents
+// duplicates. If it still fails, the reader can simply submit the form again, which is never answered from cache.
+function retryMail(mail, attempt = 0) {
+  if (attempt >= 4) { log('prefs_mail_gave_up', {}); return; }
+  setTimeout(async () => {
+    const r = await sendMail(mail).catch(() => ({ ok: false }));
+    if (r.ok) log('prefs_mail_recovered', { attempts: attempt + 2 }); else retryMail(mail, attempt + 1);
+  }, Number(env('MAIL_RETRY_BASE_MS', 60000)) * 2 ** attempt).unref();
 }
 
 /* ---------- POST /api/contact ---------- */
@@ -524,7 +639,9 @@ const server = http.createServer(async (req, res) => {
     const fwdHost = String(req.headers['x-forwarded-host'] || '').toLowerCase();
     if (IS_PROD && !HOSTS.has(host) && !HOSTS.has(fwdHost)) { res.writeHead(301, { Location: CANONICAL.origin + req.url, ...SECURITY }); return res.end(); }
     if (p.startsWith('/api/')) {
-      if (p === '/api/preferences' && (req.method === 'GET' || req.method === 'HEAD')) return await preferences(req, res, url);
+      if (p === '/api/preferences' && (req.method === 'GET' || req.method === 'HEAD')) return preferencesLegacy(req, res, url);
+      if (p === '/api/preferences/status' && (req.method === 'GET' || req.method === 'HEAD')) return preferencesStatus(req, res, url);
+      if (p === '/api/preferences' && req.method === 'POST') return await preferencesConfirm(req, res);
       if (req.method !== 'POST') { res.writeHead(405, { Allow: 'POST', ...SECURITY }); return res.end(); }
       if (p === '/api/subscribe') return await subscribe(req, res);
       if (p === '/api/event') return await event(req, res);
@@ -555,23 +672,35 @@ server.listen(PORT, '0.0.0.0', () => {
 });
 /* ---------- scheduled journal publication: rebuild the site on the day a scheduled essay is due ---------- */
 let rebuilding = false;
+// Builds the site into a new sibling directory, then points the server at it. Nothing is renamed: directories
+// that come from an image layer cannot be renamed on overlay filesystems (EXDEV), and only the parent of
+// DIST_DIR needs to be writable by the runtime user. On restart the server starts from the image's build and
+// this check republishes within seconds, so a restart never un-publishes an essay.
 function checkSchedule() {
   let sch; try { sch = JSON.parse(fs.readFileSync(path.join(DIST, '.schedule.json'), 'utf8')); } catch { return; }
   const today = new Date().toISOString().slice(0, 10);
   if (!sch.next || today < sch.next || rebuilding) return;
   rebuilding = true;
-  const next = DIST + '-next', old = DIST + '-old';
-  fs.rmSync(next, { recursive: true, force: true });
-  const child = spawn(process.execPath, [path.join(ROOT, 'src/build.mjs')], { cwd: ROOT, env: { ...process.env, DIST_DIR: next }, stdio: 'ignore' });
+  const parent = path.dirname(DIST_BASE), prefix = path.basename(DIST_BASE) + '-build-';
+  const next = path.join(parent, prefix + Date.now());
+  try { for (const d of fs.readdirSync(parent)) if (d.startsWith(prefix) && path.join(parent, d) !== DIST) fs.rmSync(path.join(parent, d), { recursive: true, force: true }); } catch {}
+  const child = spawn(process.execPath, [path.join(ROOT, 'src/build.mjs')], { cwd: ROOT, env: { ...process.env, DIST_DIR: next }, stdio: ['ignore', 'ignore', 'pipe'] });
+  let errTail = ''; child.stderr.on('data', d => { errTail = (errTail + d).slice(-300); });
   child.on('exit', code => {
     try {
-      if (code !== 0) throw new Error('build exit ' + code);
-      fs.rmSync(old, { recursive: true, force: true });
-      fs.renameSync(DIST, old); fs.renameSync(next, DIST); fs.rmSync(old, { recursive: true, force: true });
-      cache.clear(); log('scheduled_publish', { date: sch.next });
-    } catch (e) { log('scheduled_publish_failed', { msg: String(e.message).slice(0, 80) }); }
-    finally { rebuilding = false; }
+      if (code !== 0) throw new Error('build exit ' + code + ': ' + errTail.replace(/\s+/g, ' ').trim());
+      if (!fs.existsSync(path.join(next, 'index.html'))) throw new Error('build produced no index.html');
+    } catch (e) {
+      log('scheduled_publish_failed', { msg: String(e.message).slice(0, 300) });
+      try { fs.rmSync(next, { recursive: true, force: true }); } catch {} // best effort; the active build is untouched
+      rebuilding = false; return;
+    }
+    // The new build is complete: switch to it. Removing the previous runtime build is best-effort and can never undo the switch.
+    const prev = DIST; DIST = next; cache.clear(); rebuilding = false;
+    log('scheduled_publish', { date: sch.next });
+    if (prev !== DIST_BASE) { try { fs.rmSync(prev, { recursive: true, force: true }); } catch (e) { log('scheduled_cleanup_failed', { msg: String(e.message).slice(0, 120) }); } }
   });
+  child.on('error', e => { log('scheduled_publish_failed', { msg: String(e.message).slice(0, 300) }); rebuilding = false; });
 }
 setInterval(checkSchedule, 15 * 60e3).unref(); setTimeout(checkSchedule, 5000).unref();
 

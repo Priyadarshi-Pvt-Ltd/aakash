@@ -16,6 +16,11 @@ before(async () => {
 });
 after(async () => { await browser?.close(); await srv?.stop(); await mocks?.close(); });
 
+// Analytics are sent with navigator.sendBeacon, which is asynchronous: wait for the request rather than assuming it has landed.
+async function sawEvents(events, ...names) {
+  for (let i = 0; i < 50 && !names.every(n => events.includes(n)); i++) await new Promise(r => setTimeout(r, 100));
+  return names.every(n => events.includes(n));
+}
 async function open(pathname, opts = {}) {
   const ctx = await browser.newContext({ viewport: { width: 1280, height: 860 }, ...opts });
   const page = await ctx.newPage();
@@ -41,7 +46,7 @@ test('3D book: click, keyboard and drag turn the book; analytics event sent', as
   await page.mouse.move(b.x + b.width / 2 - 220, b.y + b.height / 2, { steps: 12 }); await page.mouse.up(); await page.waitForTimeout(1200);
   assert.equal(await book.getAttribute('aria-pressed'), 'false');
   assert.match(await book.getAttribute('aria-label'), /back cover|front cover/);
-  assert.ok(events.includes('book_turn'));
+  assert.ok(await sawEvents(events, 'book_turn'));
   assert.deepEqual(errors, []); await ctx.close();
 });
 
@@ -75,7 +80,7 @@ test('developer projects: filters show only matching projects and update the cou
   }
   await page.click('.filters button[data-filter="all"]');
   assert.equal(await page.locator('.proj:not([hidden])').count(), total);
-  assert.ok(events.includes('project_filter'));
+  assert.ok(await sawEvents(events, 'project_filter'));
   await ctx.close();
 });
 
@@ -85,7 +90,7 @@ test('mode switch plays the wipe and lands on the developer side', async () => {
   await page.waitForSelector('.wipe.cover', { timeout: 2000 });
   await page.waitForURL(/\/developer$/);
   assert.equal(await page.getAttribute('html', 'data-mode'), 'developer');
-  assert.ok(events.includes('mode_switch'));
+  assert.ok(await sawEvents(events, 'mode_switch'));
   await ctx.close();
 });
 
@@ -106,7 +111,7 @@ test('reduced motion: no wipe, no confetti, book still turns', async () => {
 test('confirmed page celebrates (with motion) and records a page view, not a verified confirmation', async () => {
   const { page, ctx, events } = await open('/subscribed');
   await page.waitForSelector('.confetti-layer', { timeout: 2500 });
-  assert.ok(events.includes('confirm_page_view'));
+  assert.ok(await sawEvents(events, 'confirm_page_view'));
   await ctx.close();
 });
 
@@ -150,7 +155,7 @@ test('newsletter form: client validation, then a successful signup through the s
   await form.locator('button[type=submit]').click();
   await page.waitForFunction(() => /check your inbox/i.test(document.querySelector('#newsletter .form-status').textContent), null, { timeout: 8000 });
   assert.ok(mocks.state.calls.some(c => c.svc === 'kit' && c.path.startsWith('/forms/')));
-  assert.ok(events.includes('signup_start') && events.includes('signup_success'));
+  assert.ok(await sawEvents(events, 'signup_start', 'signup_success'));
   await ctx.close();
 });
 
@@ -163,7 +168,7 @@ test('signed copy request records interest', async () => {
   await form.locator('input[name=consent]').check();
   await form.locator('button[type=submit]').click();
   await page.waitForFunction(() => /inbox/i.test(document.querySelector('form[data-signup="signed"] .form-status').textContent), null, { timeout: 8000 });
-  assert.ok(events.includes('signed_copy_request'));
+  assert.ok(await sawEvents(events, 'signed_copy_request'));
   assert.ok(mocks.state.calls.some(c => c.path === '/tags/26496486/subscribers'));
   await ctx.close();
 });
@@ -179,7 +184,7 @@ test('contact form: field errors, then a message delivered through the server (m
   await page.click('.send-btn');
   await page.waitForSelector('.contact-done:not([hidden])', { timeout: 8000 });
   assert.equal(mocks.state.resend.sent.length, 1);
-  assert.ok(events.includes('contact_start') && events.includes('contact_success'));
+  assert.ok(await sawEvents(events, 'contact_start', 'contact_success'));
   await ctx.close();
 });
 
@@ -187,7 +192,7 @@ test('every analytics event sent during these journeys is accepted by the server
   const { page, ctx, events } = await open('/journal');
   await page.goto(srv.url + '/quotes/2018-02-03-every-race'); await page.goto(srv.url + '/developer/projects/browser-studio');
   await page.waitForTimeout(300);
-  assert.ok(events.includes('quote_view') && events.includes('project_view'));
+  assert.ok(await sawEvents(events, 'quote_view', 'project_view'));
   assert.deepEqual(events.filter(e => !allow.has(e)), []);
   await ctx.close();
 });
@@ -205,6 +210,41 @@ test('preference-link results show the right message on /subscribed', async () =
   const { page, ctx, events } = await open('/subscribed?prefs=expired');
   assert.match(await page.locator('[data-prefs-msg]').innerText(), /expired/);
   assert.equal(await page.locator('[data-yay]').count(), 0);
-  assert.ok(events.includes('prefs_page_view'));
+  assert.ok(await sawEvents(events, 'prefs_page_view'));
+  await ctx.close();
+});
+
+test('[final #2] /preferences: the link only shows the topics; Confirm (POST) applies them', async () => {
+  mocks.state.kit.subscribers.set('uiowner@example.com', { id: 51, email_address: 'uiowner@example.com', state: 'active', fields: { interests: 'book_launch' }, tags: [{ id: 26496484 }] });
+  await fetch(srv.url + '/api/subscribe', { method: 'POST', headers: { 'Content-Type': 'application/json', Origin: 'http://localhost:8080' }, body: JSON.stringify({ email: 'uiowner@example.com', interests: ['events'], consent: true, form: 'home' }) });
+  const link = mocks.state.resend.sent.findLast(m => (m.body.to || []).includes('uiowner@example.com')).body.text.match(/https:\/\/aakashpriyadarshi\.com(\/preferences#t=\S+)/)[1];
+  const { page, ctx, events, errors } = await open(link);
+  await page.waitForSelector('[data-prefs-confirm]:not([hidden])');
+  assert.match(await page.textContent('[data-prefs-status]'), /u\*+r@example\.com/);
+  assert.equal(await page.textContent('[data-prefs-topics]'), 'Events');
+  assert.equal(new URL(page.url()).hash, '', 'token removed from the address bar');
+  assert.equal(mocks.state.kit.subscribers.get('uiowner@example.com').fields.interests, 'book_launch', 'viewing changes nothing');
+  const tracked = page.waitForRequest(r => r.url().endsWith('/api/event') && /"prefs_page_view"/.test(r.postData() || '') && /"updated"/.test(r.postData() || ''));
+  await page.click('[data-prefs-confirm]');
+  await page.waitForFunction(() => /Done/.test(document.querySelector('[data-prefs-status]').textContent));
+  await tracked; // the confirmation itself is tracked with state "updated" (not just the page load)
+  assert.equal(mocks.state.kit.subscribers.get('uiowner@example.com').fields.interests, 'book_launch,events');
+  assert.deepEqual(errors, []);
+  await ctx.close();
+});
+
+test('[final #2] /preferences with an expired or missing token explains what to do', async () => {
+  const { page, ctx, errors } = await open('/preferences#t=bad.token');
+  await page.waitForFunction(() => /expired/.test(document.querySelector('[data-prefs-status]').textContent));
+  assert.equal(await page.isHidden('[data-prefs-confirm]'), true);
+  assert.deepEqual(errors, []);
+  await ctx.close();
+});
+
+test('[review] /preferences with malformed percent-encoding shows the invalid-link message and clears the fragment', async () => {
+  const { page, ctx, errors } = await open('/preferences#t=%');
+  await page.waitForFunction(() => /expired/.test(document.querySelector('[data-prefs-status]').textContent));
+  assert.equal(new URL(page.url()).hash, '');
+  assert.deepEqual(errors, []);
   await ctx.close();
 });

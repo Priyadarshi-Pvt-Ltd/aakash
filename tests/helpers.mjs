@@ -9,8 +9,10 @@ export const ROOT = path.resolve(path.dirname(new URL(import.meta.url).pathname)
 export const DIST = path.join(ROOT, 'dist');
 
 export function build(env = {}) {
-  execFileSync(process.execPath, [path.join(ROOT, 'src/build.mjs')], { cwd: ROOT, env: { ...process.env, ...env }, stdio: 'pipe' });
-  return JSON.parse(fs.readFileSync(path.join(ROOT, '.build/routes.json'), 'utf8'));
+  const merged = { ...process.env, ...env };
+  const out = path.resolve(merged.DIST_DIR || path.join(ROOT, 'dist')); // same rule as src/build.mjs
+  execFileSync(process.execPath, [path.join(ROOT, 'src/build.mjs')], { cwd: ROOT, env: merged, stdio: 'pipe' });
+  return JSON.parse(fs.readFileSync(path.join(out, '.routes.json'), 'utf8'));
 }
 
 const readBody = req => new Promise(r => { let b = ''; req.on('data', c => b += c); req.on('end', () => r(b)); });
@@ -19,7 +21,7 @@ const readBody = req => new Promise(r => { let b = ''; req.on('data', c => b += 
 export async function startMocks() {
   const state = {
     calls: [],                 // { svc, method, path, body, headers }
-    kit: { subscribers: new Map(), failNext: [], authFail: false, tagFail: false, lookupFail: false, fieldFail: false, listPages: null, delayMs: 0, inflightList: 0, maxInflightList: 0 },
+    kit: { subscribers: new Map(), staleList: new Map(), byIdGate: null, byIdGateSkip: 0, failNext: [], authFail: false, tagFail: false, lookupFail: false, fieldFail: false, listPages: null, delayMs: 0, inflightList: 0, maxInflightList: 0 },
     resend: { verified: true, failTimes: 0, sent: [] },
     turnstile: { success: true, action: null, hostname: '127.0.0.1', status: 200 }
   };
@@ -53,6 +55,7 @@ export async function startMocks() {
     // Kit
     if (p.startsWith('/kit')) {
       const kp = p.slice('/kit'.length), K = state.kit;
+      const findSub = e => K.subscribers.get(e) || (K.listPages || []).flat().find(s => s.email_address === e);
       state.calls.push({ svc: 'kit', method: req.method, path: kp, body });
       if (K.authFail) return send(401, { errors: ['unauthorised'] });
       const f = K.failNext.shift(); if (f) return send(f, { errors: ['transient'] }, f === 429 ? { 'Retry-After': '0.05' } : {});
@@ -67,19 +70,34 @@ export async function startMocks() {
       }
       if (kp === '/subscribers' && req.method === 'GET') {
         if (K.lookupFail) return send(500, {});
-        const s = K.subscribers.get(url.searchParams.get('email_address'));
+        const e = url.searchParams.get('email_address');
+        const s = K.staleList.has(e) ? K.staleList.get(e) : findSub(e); // staleList simulates Kit's list lagging (null = not listed yet)
         return send(200, { subscribers: s ? [s] : [] });
       }
       if (kp === '/subscribers' && req.method === 'POST') {
         let s = K.subscribers.get(body.email_address);
-        if (!s) { s = { id: nextId++, email_address: body.email_address, state: body.state, fields: {} }; K.subscribers.set(body.email_address, s); }
-        else s.state = body.state;
-        return send(201, { subscriber: s });
+        // Kit v4 upsert: a new record returns 201; an existing one keeps its state and returns 200
+        if (!s) { s = { id: nextId++, email_address: body.email_address, state: body.state, fields: { ...(body.fields || {}) }, tags: [] }; K.subscribers.set(body.email_address, s); return send(201, { subscriber: s }); }
+        Object.assign(s.fields, body.fields || {}); if (body.first_name) s.first_name = body.first_name; // Kit's upsert overwrites the name
+        return send(200, { subscriber: s });
+      }
+      const byId = id => [...K.subscribers.values(), ...(K.listPages || []).flat()].find(s => s.id === Number(id));
+      const one = kp.match(/^\/subscribers\/(\d+)(\/tags)?$/);
+      if (one && req.method === 'GET') {
+        if (K.byIdGate && !one[2]) { if (K.byIdGateSkip > 0) K.byIdGateSkip--; else await K.byIdGate; } // hold authoritative reads until a test is ready
+        const s = byId(one[1]); if (!s) return send(404, { errors: ['Not Found'] });
+        if (one[2] && s.tagPages) { const idx = Number(url.searchParams.get('after') || 0); return send(200, { tags: s.tagPages[idx] || [], pagination: { has_next_page: idx + 1 < s.tagPages.length, end_cursor: String(idx + 1) } }); }
+        return one[2] ? send(200, { tags: s.tags || [] }) : send(200, { subscriber: { id: s.id, email_address: s.email_address, state: s.state, fields: s.fields } });
       }
       const put = kp.match(/^\/subscribers\/(\d+)$/);
-      if (put && req.method === 'PUT') { if (K.fieldFail) return send(500, {}); for (const s of K.subscribers.values()) if (s.id === Number(put[1])) Object.assign(s.fields, body.fields || {}); return send(200, {}); }
+      if (put && req.method === 'PUT') { if (K.fieldFail || (K.putFail || []).shift()) return send(500, {}); for (const s of [...K.subscribers.values(), ...(K.listPages || []).flat()]) if (s.id === Number(put[1])) { Object.assign(s.fields, body.fields || {}); if (body.first_name) s.first_name = body.first_name; } return send(200, {}); }
       if (/^\/forms\/\d+\/subscribers$/.test(kp)) { const s = K.subscribers.get(body.email_address); return send(201, { subscriber: s || { state: 'inactive' } }); }
-      if (/^\/tags\/\d+\/subscribers$/.test(kp) && req.method === 'POST') return K.tagFail ? send(500, {}) : send(201, {});
+      const tg = kp.match(/^\/tags\/(\d+)\/subscribers$/);
+      if (tg && req.method === 'POST') {
+        if (K.tagFail === true || (Array.isArray(K.tagFail) && K.tagFail.includes(Number(tg[1])))) return send(500, {});
+        const s = findSub(body.email_address); if (s) { s.tags ||= []; if (!s.tags.some(t => t.id === Number(tg[1]))) s.tags.push({ id: Number(tg[1]) }); }
+        return send(201, {});
+      }
       if (/^\/tags\/\d+\/subscribers$/.test(kp) && req.method === 'GET') return send(200, { subscribers: [] });
       return send(404, {});
     }
@@ -87,13 +105,15 @@ export async function startMocks() {
   });
   await new Promise(r => server.listen(0, '127.0.0.1', r));
   const base = `http://127.0.0.1:${server.address().port}`;
-  return { state, base, close: () => new Promise(r => server.close(r)), reset() { state.calls.length = 0; state.kit.subscribers.clear(); Object.assign(state.kit, { failNext: [], authFail: false, tagFail: false, lookupFail: false, fieldFail: false, listPages: null, delayMs: 0, inflightList: 0, maxInflightList: 0 }); Object.assign(state.resend, { verified: true, failTimes: 0, sent: [] }); Object.assign(state.turnstile, { success: true, action: null, hostname: '127.0.0.1', status: 200 }); } };
+  return { state, base, close: () => new Promise(r => server.close(r)), reset() { state.calls.length = 0; state.kit.subscribers.clear(); state.kit.staleList.clear(); Object.assign(state.kit, { byIdGate: null, byIdGateSkip: 0, failNext: [], authFail: false, tagFail: false, lookupFail: false, fieldFail: false, listPages: null, delayMs: 0, inflightList: 0, maxInflightList: 0 }); Object.assign(state.resend, { verified: true, failTimes: 0, sent: [] }); Object.assign(state.turnstile, { success: true, action: null, hostname: '127.0.0.1', status: 200 }); } };
 }
 
 // Start src/server.mjs on a free port. Returns { url, port, logs, stop }.
+// Service settings a developer's shell might export: cleared unless a test passes them, so tests never depend on them.
+const ISOLATE = { TURNSTILE_SECRET: '', RESEND_API_KEY: '', RESEND_API: '', KIT_API_KEY: '', KIT_API_BASE: '', RESEND_API_BASE: '', TURNSTILE_VERIFY_URL: '', PREFS_SECRET: '', NODE_ENV: '', ALLOWED_ORIGINS: '', TRUST_PROXY: '', TURNSTILE_HOSTNAMES: '' };
 export async function startServer(env = {}) {
   const port = 20000 + Math.floor(Math.random() * 20000);
-  const child = spawn(process.execPath, [path.join(ROOT, 'src/server.mjs')], { cwd: ROOT, env: { ...process.env, PORT: String(port), KIT_RECONCILE: 'off', ...Object.fromEntries(Object.entries(env).map(([k, v]) => [k, String(v).replaceAll('{PORT}', port)])) }, stdio: ['ignore', 'pipe', 'pipe'] });
+  const child = spawn(process.execPath, [path.join(ROOT, 'src/server.mjs')], { cwd: ROOT, env: { ...process.env, PORT: String(port), KIT_RECONCILE: 'off', ...ISOLATE, ...Object.fromEntries(Object.entries(env).map(([k, v]) => [k, String(v).replaceAll('{PORT}', port)])) }, stdio: ['ignore', 'pipe', 'pipe'] });
   const logs = [];
   child.stdout.on('data', d => String(d).split('\n').filter(Boolean).forEach(l => { try { logs.push(JSON.parse(l)); } catch { logs.push({ raw: l }); } }));
   child.stderr.on('data', d => logs.push({ stderr: String(d) }));

@@ -72,7 +72,7 @@ test('CSP: enforcement is real: an injected inline script is blocked and reporte
 
 for (const [p, vp] of [
   ['/', { width: 1280, height: 860 }], ['/', { width: 390, height: 844 }], ['/book', null], ['/about', null], ['/journal', null],
-  ['/quotes', null], ['/events', null], ['/contact', null], ['/subscribed', null], ['/privacy', null],
+  ['/quotes', null], ['/events', null], ['/contact', null], ['/subscribed', null], ['/preferences', null], ['/privacy', null],
   ['/developer', null], ['/developer/projects/skyguard-ai', null], ['/developer/projects/browser-studio', null],
   ['/developer/research', null], ['/developer/media', null], ['/press', null],
 ]) {

@@ -412,3 +412,6 @@ details.faq p{margin:14px 0 0;color:var(--muted)}
 .q-reflect p{margin:0 0 .6em;color:var(--muted)}
 
 .code-diagram pre{margin:0;padding:20px;overflow-x:auto;font:13px/1.55 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;color:var(--ink);background:var(--bg-2,rgba(255,255,255,.03));border:1px solid var(--line);border-radius:14px;white-space:pre}
+
+.prefs-topics{list-style:none;margin:0;padding:0;display:flex;flex-wrap:wrap;gap:10px;justify-content:center}.prefs-topics li{padding:8px 14px;border:1px solid var(--line-2);border-radius:999px;color:var(--fg)}
+[data-prefs] [hidden]{display:none!important}

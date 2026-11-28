@@ -40,7 +40,7 @@ test('pages return 200, unknown pages a real 404 with the 404 page', async () =>
   assert.match(await r.text(), /<title>Page not found/);
 });
 test('files outside the public folder and dotfiles cannot be served', async () => {
-  for (const p of ['/../content/site.json', '/..%2fcontent%2fsite.json', '/%2e%2e/src/server.mjs', '/.build/routes.json', '/assets/../../package.json', '/%00', '/assets/..%5c..%5cpackage.json'])
+  for (const p of ['/../content/site.json', '/..%2fcontent%2fsite.json', '/%2e%2e/src/server.mjs', '/.build/routes.json', '/.routes.json', '/.schedule.json', '/assets/../../package.json', '/%00', '/assets/..%5c..%5cpackage.json'])
     assert.equal((await fetch(srv.url + p)).status, 404, p);
 });
 test('security headers and CSP are set, with no third-party font hosts', async () => {
@@ -115,15 +115,19 @@ test('Turnstile fails closed in production when the secret is missing', async ()
 test('new subscriber: created inactive, interests stored, added to form (confirmation email), tagged', async () => {
   const r = await post('/api/subscribe', sub({ interests: ['events', 'book_launch'], first_name: 'RIA' }));
   assert.equal(r.status, 200); assert.equal(r.j.state, 'pending'); assert.equal(r.j.partial, false);
-  assert.deepEqual(kitCalls(), ['GET /subscribers', 'POST /subscribers', 'PUT /subscribers/1000', 'POST /forms/10250837/subscribers', 'POST /tags/26496484/subscribers', 'POST /tags/26496487/subscribers']);
+  assert.deepEqual(kitCalls(), ['GET /subscribers', 'POST /subscribers', 'PUT /subscribers/1000', 'POST /forms/10250837/subscribers', 'POST /tags/26496484/subscribers', 'POST /tags/26496487/subscribers', 'PUT /subscribers/1000']);
   const create = mocks.state.calls.find(c => c.path === '/subscribers' && c.method === 'POST');
-  assert.equal(create.body.state, 'inactive'); assert.equal(create.body.first_name, 'Ria');
+  assert.equal(create.body.state, 'inactive'); assert.equal(create.body.first_name, undefined, 'the upsert carries no name');
+  assert.equal(create.body.fields, undefined, 'the upsert carries no preferences');
+  assert.equal(mocks.state.calls.find(c => c.method === 'PUT').body.first_name, 'Ria', 'the name is set only once the record is known to be new');
+  const puts = mocks.state.calls.filter(c => c.method === 'PUT').map(c => c.body.fields.interests);
+  assert.deepEqual(puts, ['book_launch,events;pending:book_launch,events', 'book_launch,events'], 'durable marker first, cleared once every tag exists');
   const form = mocks.state.calls.find(c => c.path.startsWith('/forms/'));
   assert.equal(form.body.referrer, 'https://aakashpriyadarshi.com/?utm_source=test'); // non-utm query dropped
   assert.equal([...mocks.state.kit.subscribers.values()][0].fields.interests, 'book_launch,events');
 });
 test('[review #1] existing subscriber: nothing changes until the owner confirms by email; same answer as for a new address', async () => {
-  mocks.state.kit.subscribers.set('owner@example.com', { id: 7, email_address: 'owner@example.com', state: 'active', fields: { interests: 'book_launch' } });
+  mocks.state.kit.subscribers.set('owner@example.com', { id: 7, email_address: 'owner@example.com', state: 'active', fields: { interests: 'book_launch' }, tags: [{ id: 26496484 }] });
   const r = await post('/api/subscribe', sub({ email: 'owner@example.com', interests: ['events'] }));
   const fresh = await post('/api/subscribe', sub({ email: 'brand-new@example.com', interests: ['events'] }));
   assert.deepEqual(r.j, fresh.j, 'no way to tell whether an address is subscribed');
@@ -132,28 +136,33 @@ test('[review #1] existing subscriber: nothing changes until the owner confirms 
   assert.equal(mocks.state.kit.subscribers.get('owner@example.com').fields.interests, 'book_launch');
   const mail = mocks.state.resend.sent.find(m => (m.body.to || []).includes('owner@example.com'));
   assert.ok(mail, 'a confirmation email goes to the address itself'); assert.match(mail.body.text, /Events/);
-  // the owner clicks the link
-  const link = mail.body.text.match(/https:\/\/aakashpriyadarshi\.com(\/api\/preferences\?t=\S+)/)[1];
-  const click = await fetch(srv.url + link, { redirect: 'manual' });
-  assert.equal(click.status, 303); assert.equal(click.headers.get('location'), '/subscribed?prefs=updated');
+  // the owner opens the link (a read-only page), then presses Confirm (POST)
+  const t = decodeURIComponent(mail.body.text.match(/https:\/\/aakashpriyadarshi\.com\/preferences#t=(\S+)/)[1]);
+  const page = await fetch(srv.url + '/preferences'); assert.equal(page.status, 200);
+  const st = await (await fetch(srv.url + '/api/preferences/status?t=' + encodeURIComponent(t))).json();
+  assert.deepEqual(st.topics, ['Events']); assert.equal(st.email, 'o***r@example.com');
+  assert.equal(mocks.state.kit.subscribers.get('owner@example.com').fields.interests, 'book_launch', 'opening the link changes nothing');
+  const confirm = await post('/api/preferences', { t });
+  assert.equal(confirm.status, 200); assert.equal(confirm.j.state, 'updated');
   assert.equal(mocks.state.kit.subscribers.get('owner@example.com').fields.interests, 'book_launch,events');
   assert.ok(mocks.state.calls.some(c => c.path === '/tags/26496487/subscribers' && c.body.email_address === 'owner@example.com'));
   assert.equal(mocks.state.kit.subscribers.get('owner@example.com').state, 'active');
 });
 test('[review #1] tampered, foreign or expired preference links are rejected', async () => {
-  mocks.state.kit.subscribers.set('victim@example.com', { id: 8, email_address: 'victim@example.com', state: 'active', fields: { interests: 'book_launch' } });
+  mocks.state.kit.subscribers.set('victim@example.com', { id: 8, email_address: 'victim@example.com', state: 'active', fields: { interests: 'book_launch' }, tags: [{ id: 26496484 }] });
   await post('/api/subscribe', sub({ email: 'victim@example.com', interests: ['technical_articles'] }));
-  const link = mocks.state.resend.sent.at(-1).body.text.match(/(\/api\/preferences\?t=\S+)/)[1];
-  const [body, sig] = decodeURIComponent(link.split('t=')[1]).split('.');
+  const tok = decodeURIComponent(mocks.state.resend.sent.at(-1).body.text.match(/\/preferences#t=(\S+)/)[1]);
+  const [body, sig] = tok.split('.');
   const forged = Buffer.from(JSON.stringify({ ...JSON.parse(Buffer.from(body, 'base64url')), i: ['signed_copies', 'events'] })).toString('base64url') + '.' + sig;
   for (const t of [forged, 'garbage', '', body + '.AAAA']) {
-    const r = await fetch(srv.url + '/api/preferences?t=' + encodeURIComponent(t), { redirect: 'manual' });
-    assert.equal(r.headers.get('location'), '/subscribed?prefs=expired', t.slice(0, 20));
+    const r = await post('/api/preferences', { t });
+    assert.equal(r.j.state, 'expired', t.slice(0, 20));
+    assert.equal((await (await fetch(srv.url + '/api/preferences/status?t=' + encodeURIComponent(t))).json()).state, 'expired');
   }
   assert.equal(mocks.state.kit.subscribers.get('victim@example.com').fields.interests, 'book_launch');
 });
 test('[review #1] a pending (unconfirmed) address only gets Kit\'s confirmation email again', async () => {
-  mocks.state.kit.subscribers.set('pending@example.com', { id: 12, email_address: 'pending@example.com', state: 'inactive', fields: { interests: 'author_updates' } });
+  mocks.state.kit.subscribers.set('pending@example.com', { id: 12, email_address: 'pending@example.com', state: 'inactive', fields: { interests: 'author_updates' }, tags: [{ id: 26496485 }] });
   const r = await post('/api/subscribe', sub({ email: 'pending@example.com', interests: ['author_updates'] }));
   assert.equal(r.j.state, 'pending');
   assert.deepEqual(kitCalls(), ['GET /subscribers', 'POST /forms/10250837/subscribers']);
@@ -209,10 +218,11 @@ test('Kit authentication problems are not retried and are reported as unavailabl
   const r = await post('/api/subscribe', sub());
   assert.equal(r.status, 503); assert.equal(r.j.code, 'kit_auth'); assert.equal(kitCalls().length, 1);
 });
-test('failed tags give an honest partial response and are queued for recovery', async () => {
+test('failed tags give an honest partial response and stay durably marked pending in Kit', async () => {
   mocks.state.kit.tagFail = true;
-  const r = await post('/api/subscribe', sub({ interests: ['book_launch'] }));
+  const r = await post('/api/subscribe', sub({ email: 'tagfail@example.com', interests: ['book_launch'] }));
   assert.equal(r.status, 200); assert.equal(r.j.partial, true); assert.match(r.j.message, /saved shortly/);
+  assert.equal(mocks.state.kit.subscribers.get('tagfail@example.com').fields.interests, 'book_launch;pending:book_launch');
   assert.ok(srv.logs.some(l => l.type === 'signup_partial'));
 });
 test('repeat submissions within 10 minutes are idempotent (no extra Kit calls, no duplicate emails)', async () => {
@@ -227,12 +237,57 @@ test('honeypot submissions look successful but never reach Kit', async () => {
   assert.equal(r.status, 200); assert.equal(mocks.state.calls.length, 0);
 });
 
-test('[review #4] a failed interests-field write is queued for retry, not just logged', async () => {
+test('[review #4] if Kit cannot store the subscriber with its interests, the visitor gets an honest error and nothing is half-done', async () => {
   mocks.state.kit.fieldFail = true;
   const r = await post('/api/subscribe', sub({ interests: ['events'] }));
-  assert.equal(r.status, 200);
-  assert.ok(srv.logs.some(l => l.type === 'kit_write_queued' && l.write === 'field' && l.status === 500));
-  assert.ok(srv.logs.some(l => l.type === 'signup_ok' && l.fieldSaved === false));
+  assert.equal(r.status, 502); assert.equal(r.j.code, 'kit_error');
+  assert.ok(!kitCalls().some(c => c.startsWith('POST /forms/') || c.startsWith('POST /tags/')), 'no confirmation email or tags without the durable record');
+});
+
+/* ---------- final review fixes ---------- */
+test('[final #2] opening a preference link (GET or HEAD, by a person or an email scanner) never changes anything', async () => {
+  mocks.state.kit.subscribers.set('scan@example.com', { id: 21, email_address: 'scan@example.com', state: 'active', fields: { interests: 'book_launch' }, tags: [{ id: 26496484 }] });
+  await post('/api/subscribe', sub({ email: 'scan@example.com', interests: ['events'] }));
+  const mailText = mocks.state.resend.sent.at(-1).body.text;
+  assert.match(mailText, /https:\/\/aakashpriyadarshi\.com\/preferences#t=/, 'the emailed link points at the read-only page, with the token in the fragment');
+  const t = decodeURIComponent(mailText.match(/#t=(\S+)/)[1]);
+  mocks.state.calls.length = 0;
+  for (const method of ['GET', 'HEAD']) {
+    const legacy = await fetch(srv.url + '/api/preferences?t=' + encodeURIComponent(t), { method, redirect: 'manual' });
+    assert.equal(legacy.status, 303); assert.equal(legacy.headers.get('location'), '/preferences#t=' + encodeURIComponent(t));
+    assert.equal((await fetch(srv.url + '/api/preferences/status?t=' + encodeURIComponent(t), { method })).status, 200);
+    assert.equal((await fetch(srv.url + '/preferences', { method })).status, 200);
+  }
+  assert.equal(mocks.state.calls.filter(c => c.svc === 'kit').length, 0, 'no Kit calls at all from opening the link');
+  assert.equal(mocks.state.kit.subscribers.get('scan@example.com').fields.interests, 'book_launch');
+  const noOrigin = await post('/api/preferences', { t }, { origin: null });
+  assert.equal(noOrigin.status, 403, 'confirmation needs a same-site POST');
+  const foreign = await post('/api/preferences', { t }, { origin: 'https://evil.example' });
+  assert.equal(foreign.status, 403);
+  assert.equal(mocks.state.kit.subscribers.get('scan@example.com').fields.interests, 'book_launch');
+  const page = await (await fetch(srv.url + '/preferences')).text();
+  assert.match(page, /noindex/); assert.match(page, /data-prefs-confirm/);
+});
+test('[final #3] confirming new topics never restores an interest that was removed in Kit', async () => {
+  // field still lists events, but the events tag was removed in Kit (e.g. the reader unsubscribed from that topic)
+  mocks.state.kit.subscribers.set('removed@example.com', { id: 22, email_address: 'removed@example.com', state: 'active', fields: { interests: 'book_launch,events' }, tags: [{ id: 26496484 }] });
+  await post('/api/subscribe', sub({ email: 'removed@example.com', interests: ['technical_articles'] }));
+  const t = decodeURIComponent(mocks.state.resend.sent.at(-1).body.text.match(/#t=(\S+)/)[1]);
+  assert.deepEqual(JSON.parse(Buffer.from(t.split('.')[0], 'base64url')).i, ['technical_articles'], 'the link carries only the added topics');
+  const r = await post('/api/preferences', { t });
+  assert.equal(r.j.state, 'updated');
+  const s = mocks.state.kit.subscribers.get('removed@example.com');
+  assert.equal(s.fields.interests, 'book_launch,technical_articles');
+  assert.ok(!mocks.state.calls.some(c => c.path === '/tags/26496487/subscribers'), 'events tag not re-added');
+});
+test('[final #3] a confirmation for an address that has since unsubscribed changes nothing', async () => {
+  mocks.state.kit.subscribers.set('left@example.com', { id: 23, email_address: 'left@example.com', state: 'active', fields: { interests: 'book_launch' }, tags: [{ id: 26496484 }] });
+  await post('/api/subscribe', sub({ email: 'left@example.com', interests: ['events'] }));
+  const t = decodeURIComponent(mocks.state.resend.sent.at(-1).body.text.match(/#t=(\S+)/)[1]);
+  mocks.state.kit.subscribers.get('left@example.com').state = 'cancelled';
+  const r = await post('/api/preferences', { t });
+  assert.equal(r.j.state, 'gone');
+  assert.ok(!mocks.state.calls.some(c => c.method === 'PUT' || (c.path || '').startsWith('/tags/')));
 });
 
 /* ---------- contact form (mock Resend) ---------- */
@@ -304,20 +359,183 @@ test('server logs contain no email addresses, names, messages or API keys', () =
 /* ---------- reconciliation (separate server so the sweep runs quickly) ---------- */
 test('[review #3, #5] reconciliation walks every page, fixes missing tags and never overlaps itself', async () => {
   mocks.reset();
-  const mk = (id, email, interests, tags = []) => ({ id, email_address: email, state: 'active', fields: { interests }, tags: tags.map(t => ({ id: t })) });
+  const mk = (id, email, interests, tags = [], state = 'active') => ({ id, email_address: email, state, fields: { interests }, tags: tags.map(t => ({ id: t })) });
   mocks.state.kit.listPages = [
-    [mk(1, 'p1@example.com', 'book_launch', [26496484])],
-    [mk(2, 'p2@example.com', 'events', [])],                     // page 2: missing tag
-    [mk(3, 'p3@example.com', 'events,book_launch', [26496487])]  // page 3: one tag missing
+    [mk(1, 'p1@example.com', 'book_launch;pending', [26496484]), mk(4, 'p4@example.com', 'events', [])], // p4: events removed in Kit, not pending
+    [mk(2, 'p2@example.com', 'events;pending', [])],                                                   // page 2: missing tag (left by a restart)
+    [mk(3, 'p3@example.com', 'events,book_launch;pending', [26496487]), mk(5, 'p5@example.com', 'events;pending', [], 'cancelled')]
   ];
   mocks.state.kit.delayMs = 150; // slow list calls: a second sweep would overlap if not guarded
   const s2 = await startServer({ KIT_API_KEY: 'k', KIT_API_BASE: mocks.base + '/kit', KIT_RECONCILE: 'on', KIT_RECONCILE_DELAY_MS: '50', KIT_RECONCILE_INTERVAL_MS: '60' });
   try {
     for (let i = 0; i < 60 && !s2.logs.some(l => l.type === 'reconcile'); i++) await new Promise(r => setTimeout(r, 100));
     const done = s2.logs.find(l => l.type === 'reconcile');
-    assert.ok(done, 'sweep finished'); assert.equal(done.pages, 3); assert.equal(done.fixed, 2);
+    assert.ok(done, 'sweep finished'); assert.equal(done.pages, 3); assert.equal(done.fixed, 3); assert.equal(done.failed, 0);
     const tagged = mocks.state.calls.filter(c => c.method === 'POST' && /^\/tags\//.test(c.path)).map(c => c.body.email_address + c.path);
     assert.ok(tagged.includes('p2@example.com/tags/26496487/subscribers')); assert.ok(tagged.includes('p3@example.com/tags/26496484/subscribers'));
+    assert.ok(!tagged.some(x => x.startsWith('p4@')), 'an interest removed in Kit (not pending) is never restored');
+    assert.ok(!tagged.some(x => x.startsWith('p5@')), 'unsubscribed addresses are skipped');
+    const all = mocks.state.kit.listPages.flat();
+    for (const [e, v] of [['p1@example.com', 'book_launch'], ['p2@example.com', 'events'], ['p3@example.com', 'book_launch,events']]) assert.equal(all.find(s => s.email_address === e).fields.interests, v, e + ' settled');
+    assert.equal(all.find(s => s.email_address === 'p5@example.com').fields.interests, 'events;pending');
     assert.equal(mocks.state.kit.maxInflightList, 1, 'sweeps never run concurrently');
   } finally { await s2.stop(); mocks.reset(); }
+});
+
+test('[final #3] queued retries re-check the subscriber first: unsubscribed or edited-in-Kit records are left alone', async () => {
+  mocks.reset();
+  let release; mocks.state.kit.byIdGate = new Promise(r => { release = r; }); // retries read by ID: hold them until the test is ready
+  const s3 = await startServer({ KIT_API_KEY: 'k', KIT_API_BASE: mocks.base + '/kit', KIT_RECONCILE: 'off', KIT_RETRY_BASE_MS: '50', KIT_RETRY_TICK_MS: '50' });
+  const go = async (email, interests) => {
+    const r = await fetch(s3.url + '/api/subscribe', { method: 'POST', headers: { 'Content-Type': 'application/json', Origin: 'http://localhost:8080' }, body: JSON.stringify({ email, interests, consent: true, form: 'home' }) });
+    return r.json();
+  };
+  try {
+    mocks.state.kit.tagFail = true;
+    assert.equal((await go('gone@example.com', ['events'])).partial, true);
+    assert.equal((await go('edited@example.com', ['events'])).partial, true);
+    assert.equal((await go('ok@example.com', ['events'])).partial, true);
+    mocks.state.kit.subscribers.get('gone@example.com').state = 'cancelled';               // unsubscribed meanwhile
+    mocks.state.kit.subscribers.get('edited@example.com').fields.interests = 'book_launch'; // author edited the record in Kit
+    mocks.state.calls.length = 0; mocks.state.kit.tagFail = false;
+    release(); mocks.state.kit.byIdGate = null;
+    for (let i = 0; i < 100 && s3.logs.filter(l => l.type === 'kit_write_recovered' || l.type === 'kit_retry_dropped').length < 3; i++) await new Promise(r => setTimeout(r, 100));
+    const tagged = mocks.state.calls.filter(c => (c.path || '').startsWith('/tags/')).map(c => c.body.email_address);
+    assert.deepEqual(tagged, ['ok@example.com'], 'only the still-pending, still-subscribed record is retried');
+    assert.equal(mocks.state.kit.subscribers.get('ok@example.com').fields.interests, 'events');
+    assert.equal(mocks.state.kit.subscribers.get('edited@example.com').fields.interests, 'book_launch', 'no stale field write');
+    const reasons = s3.logs.filter(l => l.type === 'kit_retry_dropped').map(l => l.reason).sort();
+    assert.deepEqual(reasons, ['not_pending', 'unsubscribed']);
+  } finally { await s3.stop(); mocks.reset(); }
+});
+
+test('[final #3] a restart loses nothing: pending work left in Kit is finished by the sweep after start-up', async () => {
+  mocks.reset();
+  // state as left by a server that crashed between writing the pending marker and applying the tags
+  mocks.state.kit.subscribers.set('crash@example.com', { id: 31, email_address: 'crash@example.com', state: 'inactive', fields: { interests: 'author_updates,events;pending' }, tags: [{ id: 26496485 }] });
+  const s4 = await startServer({ KIT_API_KEY: 'k', KIT_API_BASE: mocks.base + '/kit', KIT_RECONCILE: 'on', KIT_RECONCILE_DELAY_MS: '50' });
+  try {
+    for (let i = 0; i < 50 && !s4.logs.some(l => l.type === 'reconcile'); i++) await new Promise(r => setTimeout(r, 100));
+    const s = mocks.state.kit.subscribers.get('crash@example.com');
+    assert.deepEqual(s.tags.map(t => t.id).sort(), [26496485, 26496487]);
+    assert.equal(s.fields.interests, 'author_updates,events');
+    assert.equal(mocks.state.calls.filter(c => c.path === '/tags/26496485/subscribers').length, 0, 'tags already held are not re-posted');
+  } finally { await s4.stop(); mocks.reset(); }
+});
+
+test('[final #3, review] a lagging list read cannot drop an outstanding addition (authoritative read by ID)', async () => {
+  mocks.state.kit.subscribers.set('lag@example.com', { id: 41, email_address: 'lag@example.com', state: 'active', fields: { interests: 'book_launch' }, tags: [{ id: 26496484 }] });
+  const tokenFor = async interests => { await post('/api/subscribe', sub({ email: 'lag@example.com', interests })); return decodeURIComponent(mocks.state.resend.sent.at(-1).body.text.match(/#t=(\S+)/)[1]); };
+  const tEvents = await tokenFor(['events']);
+  const tTech = await tokenFor(['technical_articles']);
+  mocks.state.kit.tagFail = [26496487]; // the events tag fails: events stays outstanding
+  assert.equal((await post('/api/preferences', { t: tEvents })).j.state, 'pending', 'honest result: saved, not yet applied');
+  assert.equal(mocks.state.kit.subscribers.get('lag@example.com').fields.interests, 'book_launch,events;pending:events');
+  // the list endpoint now lags behind: it still shows the record before the write above
+  mocks.state.kit.staleList.set('lag@example.com', { id: 41, email_address: 'lag@example.com', state: 'active', fields: { interests: 'book_launch' }, tags: [{ id: 26496484 }] });
+  assert.equal((await post('/api/preferences', { t: tTech })).j.state, 'pending');
+  assert.equal(mocks.state.kit.subscribers.get('lag@example.com').fields.interests, 'book_launch,events,technical_articles;pending:events', 'events is still owed');
+});
+test('[final #3, review] partial progress is recorded: only additions that failed stay outstanding', async () => {
+  mocks.state.kit.tagFail = [26496487];
+  const r = await post('/api/subscribe', sub({ email: 'partial@example.com', interests: ['book_launch', 'events'] }));
+  assert.equal(r.j.partial, true);
+  assert.equal(mocks.state.kit.subscribers.get('partial@example.com').fields.interests, 'book_launch,events;pending:events');
+});
+test('[final #3, review] a settled field value does not hide a fresh request for a topic removed in Kit', async () => {
+  // the field still lists events, but the reader removed the events tag in Kit; asking again must send a confirmation link
+  mocks.state.kit.subscribers.set('again@example.com', { id: 42, email_address: 'again@example.com', state: 'active', fields: { interests: 'book_launch,events' }, tags: [{ id: 26496484 }] });
+  await post('/api/subscribe', sub({ email: 'again@example.com', interests: ['events'] }));
+  const mail = mocks.state.resend.sent.find(m => (m.body.to || []).includes('again@example.com'));
+  assert.ok(mail, 'confirmation link sent'); assert.match(mail.body.text, /Events/);
+  assert.equal(mocks.state.kit.subscribers.get('again@example.com').fields.interests, 'book_launch,events', 'nothing changes before confirmation');
+});
+test('[final #3, review] recovery never replays a membership the reader removed while an addition was outstanding', async () => {
+  mocks.reset();
+  // book_launch was held, events was outstanding; then the reader removed book_launch in Kit
+  mocks.state.kit.subscribers.set('replay@example.com', { id: 43, email_address: 'replay@example.com', state: 'active', fields: { interests: 'book_launch,events;pending:events' }, tags: [] });
+  const s5 = await startServer({ KIT_API_KEY: 'k', KIT_API_BASE: mocks.base + '/kit', KIT_RECONCILE: 'on', KIT_RECONCILE_DELAY_MS: '50' });
+  try {
+    for (let i = 0; i < 50 && !s5.logs.some(l => l.type === 'reconcile'); i++) await new Promise(r => setTimeout(r, 100));
+    const posted = mocks.state.calls.filter(c => (c.path || '').startsWith('/tags/') && c.method === 'POST').map(c => c.path);
+    assert.deepEqual(posted, ['/tags/26496487/subscribers'], 'only the outstanding addition is applied');
+    assert.equal(mocks.state.kit.subscribers.get('replay@example.com').fields.interests, 'book_launch,events');
+  } finally { await s5.stop(); mocks.reset(); }
+});
+
+test('[review, security] an active subscriber missed by a lagging list lookup is not changed without email confirmation', async () => {
+  mocks.state.kit.subscribers.set('hidden@example.com', { id: 61, email_address: 'hidden@example.com', state: 'active', fields: { interests: 'book_launch' }, tags: [{ id: 26496484 }] });
+  mocks.state.kit.staleList.set('hidden@example.com', null); // the list has not caught up: lookup finds nobody
+  const r = await post('/api/subscribe', sub({ email: 'hidden@example.com', interests: ['events'] }));
+  assert.equal(r.status, 200); assert.equal(r.j.state, 'pending');
+  assert.ok(!mocks.state.calls.some(c => c.method === 'PUT' || (c.path || '').startsWith('/tags/') || (c.path || '').startsWith('/forms/')), 'no field, tag or form change');
+  assert.equal(mocks.state.kit.subscribers.get('hidden@example.com').fields.interests, 'book_launch');
+  assert.equal(mocks.state.kit.subscribers.get('hidden@example.com').state, 'active');
+  assert.ok(mocks.state.resend.sent.some(m => (m.body.to || []).includes('hidden@example.com')), 'the owner is asked to confirm instead');
+});
+test('[review] reads every page of a subscriber\'s tags before replacing interests', async () => {
+  mocks.state.kit.subscribers.set('many@example.com', { id: 62, email_address: 'many@example.com', state: 'active', fields: { interests: '' }, tags: [{ id: 1 }], tagPages: [[{ id: 1 }, { id: 2 }], [{ id: 26496484 }]] });
+  await post('/api/subscribe', sub({ email: 'many@example.com', interests: ['events'] }));
+  const t2 = decodeURIComponent(mocks.state.resend.sent.at(-1).body.text.match(/#t=(\S+)/)[1]);
+  mocks.state.kit.subscribers.get('many@example.com').tagPages[1].push({ id: 26496487 }); // the events tag lands on page two once applied
+  assert.equal((await post('/api/preferences', { t: t2 })).j.state, 'updated');
+  assert.equal(mocks.state.kit.subscribers.get('many@example.com').fields.interests, 'book_launch,events', 'book_launch from page two is kept');
+});
+test('[review] a failed progress write keeps the work queued and is completed without replaying tags', async () => {
+  mocks.reset();
+  mocks.state.kit.subscribers.set('prog@example.com', { id: 63, email_address: 'prog@example.com', state: 'active', fields: { interests: 'book_launch' }, tags: [{ id: 26496484 }] });
+  const s6 = await startServer({ KIT_API_KEY: 'k', KIT_API_BASE: mocks.base + '/kit', RESEND_API_KEY: 'r', RESEND_API_BASE: mocks.base + '/resend', KIT_RECONCILE: 'off', KIT_RETRY_BASE_MS: '50', KIT_RETRY_TICK_MS: '50' });
+  const call = (p, body) => fetch(s6.url + p, { method: 'POST', headers: { 'Content-Type': 'application/json', Origin: 'http://localhost:8080' }, body: JSON.stringify(body) }).then(r => r.json());
+  try {
+    await call('/api/subscribe', { email: 'prog@example.com', interests: ['events'], consent: true, form: 'home' });
+    for (let i = 0; i < 30 && !mocks.state.resend.sent.length; i++) await new Promise(r => setTimeout(r, 100));
+    const tk = decodeURIComponent(mocks.state.resend.sent.at(-1).body.text.match(/#t=(\S+)/)[1]);
+    mocks.state.kit.putFail = [false, true, true]; // marker write ok; both attempts at the progress write fail
+    let release; mocks.state.kit.byIdGate = new Promise(r => { release = r; }); mocks.state.kit.byIdGateSkip = 1; // the confirmation's own read passes; retries wait
+    const r = await call('/api/preferences', { t: tk });
+    assert.equal(r.state, 'updated', 'the tag itself was applied');
+    assert.equal(mocks.state.kit.subscribers.get('prog@example.com').fields.interests, 'book_launch,events;pending:events');
+    release(); mocks.state.kit.byIdGate = null;
+    for (let i = 0; i < 60 && !s6.logs.some(l => l.type === 'kit_write_recovered'); i++) await new Promise(r => setTimeout(r, 100));
+    assert.equal(mocks.state.kit.subscribers.get('prog@example.com').fields.interests, 'book_launch,events', 'progress recorded on retry');
+    assert.equal(mocks.state.calls.filter(c => c.path === '/tags/26496487/subscribers').length, 1, 'the tag is not posted again');
+  } finally { await s6.stop(); mocks.reset(); }
+});
+
+test('[review, security] an anonymous signup cannot overwrite an existing subscriber\'s name', async () => {
+  for (const st of ['cancelled', 'bounced']) {
+    mocks.reset();
+    mocks.state.kit.subscribers.set('named@example.com', { id: 71, email_address: 'named@example.com', first_name: 'Original', state: st, fields: {}, tags: [] });
+    await post('/api/subscribe', sub({ email: 'named@example.com', first_name: 'Intruder' }));
+    assert.equal(mocks.state.kit.subscribers.get('named@example.com').first_name, 'Original', st);
+  }
+});
+test('[review] an existing subscriber\'s preference link that fails to send is retried and never answered from cache', async () => {
+  mocks.state.kit.subscribers.set('nomail@example.com', { id: 72, email_address: 'nomail@example.com', state: 'active', fields: { interests: 'book_launch' }, tags: [{ id: 26496484 }] });
+  mocks.state.resend.failTimes = 3; // every attempt of this send fails (sendMail retries internally)
+  const ip = nextIp();
+  const a = await post('/api/subscribe', sub({ email: 'nomail@example.com', interests: ['events'] }), { ip });
+  const fresh = await post('/api/subscribe', sub({ email: 'brand-new-2@example.com', interests: ['events'] }));
+  assert.deepEqual(a.j, fresh.j, 'same answer as for a new address');
+  assert.ok(srv.logs.some(l => l.type === 'prefs_mail_failed'));
+  mocks.state.resend.failTimes = 0;
+  const lookupsBefore = kitCalls().filter(c => c === 'GET /subscribers').length;
+  await post('/api/subscribe', sub({ email: 'nomail@example.com', interests: ['events'] }), { ip });
+  assert.ok(kitCalls().filter(c => c === 'GET /subscribers').length > lookupsBefore, 'resubmission is processed, not served from cache');
+  assert.ok(mocks.state.resend.sent.some(m => (m.body.to || []).includes('nomail@example.com')), 'the link is sent on resubmission');
+});
+test('[review] without Resend configured, an existing subscriber gets the same answer and nothing is cached', async () => {
+  mocks.reset();
+  mocks.state.kit.subscribers.set('noresend@example.com', { id: 73, email_address: 'noresend@example.com', state: 'active', fields: { interests: 'book_launch' }, tags: [{ id: 26496484 }] });
+  const s7 = await startServer({ KIT_API_KEY: 'k', KIT_API_BASE: mocks.base + '/kit', KIT_RECONCILE: 'off' });
+  const go = email => fetch(s7.url + '/api/subscribe', { method: 'POST', headers: { 'Content-Type': 'application/json', Origin: 'http://localhost:8080' }, body: JSON.stringify({ email, interests: ['events'], consent: true, form: 'home' }) }).then(r => r.json());
+  try {
+    const a = await go('noresend@example.com'), b = await go('someone-new@example.com');
+    assert.deepEqual(a, b, 'same answer as for a new address');
+    const lookups = () => mocks.state.calls.filter(c => c.method === 'GET' && c.path === '/subscribers').length;
+    const n = lookups();
+    await go('noresend@example.com');
+    assert.equal(lookups(), n + 1, 'processed again, not cached');
+    assert.ok(s7.logs.some(l => l.type === 'prefs_unavailable'));
+  } finally { await s7.stop(); mocks.reset(); }
 });
