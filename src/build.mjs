@@ -510,22 +510,16 @@ const quotesPage = page({
 <label class="qs-theme"><span class="sr-only">Theme</span><select data-filter="theme"><option value="">All themes</option>${[...new Set(quotes.map(q => q.theme))].sort().map(t => `<option>${esc(t)}</option>`).join('')}</select></label>
 <p class="qs-count" aria-live="polite">${quotes.length} thoughts</p>
 </div>
-<div class="qs-wrap" data-qstack data-motion="${MOTION}">
-<div class="qs-deck" tabindex="0" role="group" aria-roledescription="card stack" aria-describedby="qs-help"></div>
-<div class="qs-controls"><button type="button" class="btn btn-ghost" data-prev aria-label="Previous thought">←</button><span class="qs-pos" aria-hidden="true"></span><button type="button" class="btn btn-ghost" data-next aria-label="Next thought">→</button><button type="button" class="btn btn-primary" data-open>Read in full</button></div>
-<p id="qs-help" class="qs-help">Drag the top card aside, or use the arrow keys. Press Enter to read it in full. Every thought is also listed below.</p>
+<div class="qs-stage-wrap">
+<div class="qs-stage" data-qstack data-motion="${MOTION}" tabindex="0" role="group" aria-roledescription="carousel" aria-label="Thoughts, one at a time. Use the left and right arrow keys.">
+<span class="qs-year" aria-hidden="true">${quotes[0].date.slice(0, 4)}</span>
+<p class="qs-meta"><span class="qs-date">${esc(fmtDate(quotes[0].date))}</span><span class="qs-theme-name">${esc(quotes[0].theme)}</span></p>
+<div class="qs-quote" data-len="s" aria-live="polite">${quotes[0].lines.map(l => `<p>${esc(l)}</p>`).join('')}</div>
+<div class="qs-foot"><span class="qs-platform">${esc(quotes[0].platform || '')}</span><a class="link-arrow qs-link" href="/quotes/${esc(quotes[0].slug)}">Open this thought</a><button type="button" class="btn btn-ghost" data-qs-share>Share</button><span class="qs-status" role="status" aria-live="polite"></span>
+<span class="qs-nav"><button type="button" class="btn btn-ghost" data-prev aria-label="Previous thought">←</button><span class="qs-pos" aria-hidden="true">1 / ${quotes.length}</span><button type="button" class="btn btn-ghost" data-next aria-label="Next thought">→</button></span></div>
 </div>
-<dialog class="qs-dialog" aria-labelledby="qs-d-date">
-<form method="dialog" class="qs-d-close"><button type="submit" aria-label="Close">×</button></form>
-<article class="qs-d-body">
-<p class="qs-d-theme"></p><p class="qs-d-date" id="qs-d-date"></p>
-<div class="qs-d-lines"></div>
-<section class="qs-d-reflect" hidden><h3>Today, I would say</h3><p></p></section>
-<dl class="qs-d-facts"><div><dt>Originally shared</dt><dd class="qs-d-platform"></dd></div><div><dt>Permanent page</dt><dd><a class="qs-d-link" href="/quotes">Open this thought</a></dd></div></dl>
-<div class="qs-d-actions"><button type="button" class="btn btn-ghost" data-d-prev aria-label="Previous thought">←</button><button type="button" class="btn btn-ghost" data-qs-share>Share</button><button type="button" class="btn btn-ghost" data-d-next aria-label="Next thought">→</button></div>
-<p class="qs-d-status" role="status" aria-live="polite"></p>
-</article>
-</dialog>
+<div class="qs-rail"><div class="qs-rail-line" aria-hidden="true"><span></span></div><ol aria-label="Jump to a thought"></ol></div>
+</div>
 <script type="application/json" id="quotes-data">${JSON.stringify(quotes.map(q => ({ slug: q.slug, date: q.date, dateText: fmtDate(q.date), theme: q.theme, lines: q.lines, emphasis: q.emphasis || '', platform: q.platform || '', reflection: q.reflection || '' }))).replace(/</g, '\\u003c')}</script>
 </section>
 <section class="section" style="padding-top:24px"><div class="narrow"><h2 class="sr-only">All thoughts</h2><ol class="qline">
