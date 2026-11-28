@@ -76,3 +76,6 @@
 
 .tl-print .tl-frame{aspect-ratio:4/3;border-radius:6px;transform:rotate(-1.2deg);box-shadow:0 30px 60px -20px rgba(0,0,0,.6)}
 .tl-ch.tl-print-ch .tl-media{max-width:480px}
+
+.tl-clipping .tl-frame{aspect-ratio:auto;background:#EFE9DC;padding:10px;border-radius:6px;transform:rotate(.8deg);box-shadow:0 30px 60px -20px rgba(0,0,0,.6)}
+.tl-clipping img{width:100%;height:auto;border-radius:2px}
