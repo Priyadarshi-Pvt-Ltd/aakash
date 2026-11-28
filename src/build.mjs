@@ -90,7 +90,7 @@ function footer(mode) {
   const L = P.links;
   return `<footer class="site-footer"><div class="container">
 <p style="margin:0">© ${new Date().getFullYear()} ${esc(P.name)} · ${esc(P.locationLine)}</p>
-<nav aria-label="Footer"><a href="${mode === 'author' ? '/contact' : '/developer/contact'}">Contact</a>${mode === 'author' ? '<a href="/press">Press</a><a href="/quotes">Thoughts</a>' : '<a href="/">Author side</a>'}<a href="/privacy">Privacy</a><a href="${L.instagram}">Instagram</a><a href="${L.linkedin}">LinkedIn</a><a href="${L.github}">GitHub</a><a href="mailto:${P.email}">Email</a></nav>
+<nav aria-label="Footer"><a href="${mode === 'author' ? '/contact' : '/developer/contact'}">Contact</a>${mode === 'author' ? '<a href="/press">Press</a><a href="/quotes">Thoughts</a>' : '<a href="/">Author side</a>'}<a href="/privacy">Privacy</a><a href="${L.instagram}" rel="me">Instagram</a>${mode === 'author' && L.facebook ? `<a href="${esc(L.facebook)}" rel="me">Facebook</a>` : ''}<a href="${L.linkedin}" rel="me">LinkedIn</a>${mode === 'author' && L.linktree ? `<a href="${esc(L.linktree)}" rel="me">Linktree</a>` : ''}<a href="${L.github}">GitHub</a><a href="mailto:${P.email}">Email</a></nav>
 </div></footer>`;
 }
 function page({ mode = 'author', title, desc, route, og = mode === 'author' ? 'og-book.jpg' : 'og-developer.jpg', ogType, jsonld = [], body, current, noindex = false, bare = false, head = '' }) {
@@ -1009,7 +1009,7 @@ ${groups.map(g => { const items = P.filter(x => x.group === g.id); return items.
 
 ## Links
 
-${[['GitHub', L.github], ['LinkedIn', L.linkedin], ['Instagram', L.instagram], ['Google Scholar', L.scholar], ['Kaggle', L.kaggle], ['Goodreads', L.goodreads]].filter(x => x[1]).map(([n, u]) => `- [${n}](${u})`).join('\n')}
+${[['GitHub', L.github], ['LinkedIn', L.linkedin], ['Instagram', L.instagram], ['Facebook', L.facebook], ['Linktree', L.linktree], ['Google Scholar', L.scholar], ['Kaggle', L.kaggle], ['Goodreads', L.goodreads]].filter(x => x[1]).map(([n, u]) => `- [${n}](${u})`).join('\n')}
 
 ## Optional
 
