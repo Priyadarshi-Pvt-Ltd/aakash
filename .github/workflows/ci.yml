@@ -33,6 +33,8 @@ jobs:
         run: npm run test:ui
       - name: Browser tests (production server, CSP enforced)
         run: npm run test:csp
+      - name: Production container (scheduled publication as the node user)
+        run: npm run test:docker
       - name: Visual QA (overflow, overlapping text, tap targets, axe-core)
         run: npm run qa
       - name: Upload QA screenshots

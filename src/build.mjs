@@ -542,7 +542,7 @@ ${h2p('1. The contact form')}
 ${h2p('2. The mailing list')}
 <p><strong>What is collected:</strong> your email address, your first name if you give it, the topics you choose (for example book launches, author updates, events, signed copies or technical articles), the page you signed up on and any campaign tags in the link you followed.</p>
 <p><strong>Why:</strong> to send you the emails you asked for, about the topics you chose. The legal basis is your consent.</p>
-<p><strong>How it is processed:</strong> your sign-up is sent from the website server to <strong>Kit</strong> (ConvertKit LLC), which stores the list and sends the emails. Your topics are saved in Kit as tags and in a field that records your choices, so they can be restored automatically if saving a tag fails. The list uses <strong>double opt-in</strong>: Kit emails you a confirmation link first, and you are only subscribed once you click it. If you sign up with an address that is already on the list, nothing is changed straight away: any new topics are sent to that address as a confirmation link (delivered by Resend), and they are only added if the link is clicked within three days. You are not sent the welcome email again.</p>
+<p><strong>How it is processed:</strong> your sign-up is sent from the website server to <strong>Kit</strong> (ConvertKit LLC), which stores the list and sends the emails. Your topics are saved in Kit as tags and in a field that records your choices, so they can be restored automatically if saving a tag fails. The list uses <strong>double opt-in</strong>: Kit emails you a confirmation link first, and you are only subscribed once you click it. If you sign up with an address that is already on the list, nothing is changed straight away: any new topics are sent to that address as a confirmation link (delivered by Resend), and they are only added if you open the link within three days and press Confirm. Opening the link alone changes nothing. You are not sent the welcome email again.</p>
 <p>If you ask about <strong>signed copies</strong> or <strong>events</strong>, Resend also sends me a short private notification with your name, email address and chosen topics, so I can reply personally.</p>
 <p><strong>How long it is kept:</strong> until you unsubscribe or ask me to delete it. If you never confirm your subscription, you will not receive any newsletters. After you unsubscribe, Kit keeps a record that the address unsubscribed, so that you are not emailed again by mistake. If you ask me to delete your data completely, I will remove you from Kit.</p>
 
@@ -593,6 +593,18 @@ const subscribedPage = page({
 <p class="eyebrow in">Confirmed</p><h1 class="h1">${words('Thank you for being here.', { load: true, hi: [4], italic: true })}</h1>
 <p class="lead in d4" data-prefs-msg>Your subscription is confirmed. A short welcome note is on its way to your inbox.</p>
 <div class="row in d5" style="justify-content:center"><a class="btn btn-primary" href="/book">About the book</a><a class="btn btn-ghost" href="/about">About me</a></div>
+</section>`
+});
+
+// Read-only landing page for preference links. Opening it changes nothing; topics are added only on "Confirm" (POST).
+const preferencesPage = page({
+  route: '/preferences', title: 'Confirm your email preferences — Aakash Priyadarshi', desc: 'Confirm the topics you asked to receive.', noindex: true,
+  body: `<section class="narrow section stack" data-prefs style="text-align:center;align-items:center">
+<p class="eyebrow in">Preferences</p><h1 class="h1">${words('Confirm your topics.', { load: true, hi: [2], italic: true })}</h1>
+<p class="lead in d4" data-prefs-status aria-live="polite">Checking your link…</p>
+<ul class="prefs-topics in d4" data-prefs-topics hidden></ul>
+<div class="row in d5" style="justify-content:center"><button type="button" class="btn btn-primary" data-prefs-confirm hidden>Confirm</button><a class="btn btn-ghost" href="/" data-prefs-home hidden>Back to the site</a></div>
+<noscript><p class="muted">Please enable JavaScript to confirm your preferences, or simply ignore the email and nothing will change.</p></noscript>
 </section>`
 });
 
@@ -828,7 +840,7 @@ const contactPage = mode => page({
 /* ---------------- write ---------------- */
 function writeAll() {
   fs.rmSync(OUT, { recursive: true, force: true });
-  const routes = [['/', home], ['/book', bookPage], ['/about', aboutPage], ['/quotes', quotesPage], ...quotePages, ['/journal', journalPage], ['/read', readPage], ['/events', eventsPage], ['/press', pressPage], ['/privacy', privacyPage], ['/subscribed', subscribedPage], ['/contact', contactPage('author')], ['/developer', devPage], ['/developer/contact', contactPage('developer')], ...(researchPage ? [['/developer/research', researchPage]] : []), ...(mediaPage ? [['/developer/media', mediaPage]] : []), ...postPages, ...projectPages];
+  const routes = [['/', home], ['/book', bookPage], ['/about', aboutPage], ['/quotes', quotesPage], ...quotePages, ['/journal', journalPage], ['/read', readPage], ['/events', eventsPage], ['/press', pressPage], ['/privacy', privacyPage], ['/subscribed', subscribedPage], ['/preferences', preferencesPage], ['/contact', contactPage('author')], ['/developer', devPage], ['/developer/contact', contactPage('developer')], ...(researchPage ? [['/developer/research', researchPage]] : []), ...(mediaPage ? [['/developer/media', mediaPage]] : []), ...postPages, ...projectPages];
   for (const [r, html] of routes) {
     const f = r === '/' ? path.join(OUT, 'index.html') : path.join(OUT, r, 'index.html');
     fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, html);
@@ -838,7 +850,8 @@ function writeAll() {
   if (A.ga4Id) fs.writeFileSync(path.join(OUT, 'assets/ga.js'), `window.dataLayer=window.dataLayer||[];function gtag(){dataLayer.push(arguments)}gtag('js',new Date());gtag('config',${JSON.stringify(A.ga4Id)},{anonymize_ip:true});`);
   if (A.posthogKey) fs.writeFileSync(path.join(OUT, 'assets/ph.js'), `!function(t,e){var o,n,p,r;e.__SV||(window.posthog=e,e._i=[],e.init=function(i,s,a){function g(t,e){var o=e.split(".");2==o.length&&(t=t[o[0]],e=o[1]),t[e]=function(){t.push([e].concat(Array.prototype.slice.call(arguments,0)))}}(p=t.createElement("script")).type="text/javascript",p.async=!0,p.src=s.api_host+"/static/array.js",(r=t.getElementsByTagName("script")[0]).parentNode.insertBefore(p,r);var u=e;for(void 0!==a?u=e[a]=[]:a="posthog",u.people=u.people||[],n="capture identify reset register".split(" "),o=0;o<n.length;o++)g(u,n[o]);e._i.push([i,s,a])},e.__SV=1)}(document,window.posthog||[]);posthog.init(${JSON.stringify(A.posthogKey)},{api_host:${JSON.stringify(A.posthogHost)},persistence:'memory',autocapture:false});`);
   const indexable = routes.map(([r]) => r).filter(r => !pageMeta.get(r)?.noindex);
-  fs.mkdirSync(path.join(ROOT, '.build'), { recursive: true }); fs.writeFileSync(path.join(ROOT, '.build', 'routes.json'), JSON.stringify(routes.map(([r]) => ({ route: r, ...pageMeta.get(r) })), null, 1));
+  // route list for tests and QA; optional, so a read-only checkout (the production container) never fails the build
+  try { fs.mkdirSync(path.join(ROOT, '.build'), { recursive: true }); fs.writeFileSync(path.join(ROOT, '.build', 'routes.json'), JSON.stringify(routes.map(([r]) => ({ route: r, ...pageMeta.get(r) })), null, 1)); } catch {}
   fs.writeFileSync(path.join(OUT, 'sitemap.xml'), `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${indexable.map(r => `  <url><loc>${URL0}${r === '/' ? '/' : r}</loc></url>`).join('\n')}\n</urlset>\n`);
   // llms.txt: a plain-Markdown summary for AI assistants, generated from the same content files
   {
@@ -901,7 +914,7 @@ ${posts.some(p => !p.draft) ? `- [Journal](${URL0}/journal)\n` : ''}
     fs.writeFileSync(path.join(OUT, 'llms.txt'), md);
     fs.writeFileSync(path.join(OUT, 'llms.md'), md);
   }
-  fs.writeFileSync(path.join(OUT, 'robots.txt'), `User-agent: *\nAllow: /\nDisallow: /api/\nDisallow: /subscribed\n\nSitemap: ${URL0}/sitemap.xml\n`);
+  fs.writeFileSync(path.join(OUT, 'robots.txt'), `User-agent: *\nAllow: /\nDisallow: /api/\nDisallow: /subscribed\nDisallow: /preferences\n\nSitemap: ${URL0}/sitemap.xml\n`);
   if (PREVIEW_DRAFTS) console.log('DRAFT PREVIEW BUILD: never deploy this dist');
   // RSS 2.0 feed of published essays (drafts and scheduled essays are never included)
   const pub = posts.filter(p => !p.draft);

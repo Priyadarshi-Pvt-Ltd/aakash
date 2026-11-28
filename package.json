@@ -15,7 +15,8 @@
     "test:ui": "node --test tests/ui.test.mjs",
     "qa": "node tools/qa.mjs",
     "og:quotes": "node tools/og-quotes.mjs",
-    "test:csp": "node --test tests/csp.test.mjs"
+    "test:csp": "node --test tests/csp.test.mjs",
+    "test:docker": "node --test tests/docker.test.mjs"
   },
   "devDependencies": {
     "axe-core": "^4.14.1",

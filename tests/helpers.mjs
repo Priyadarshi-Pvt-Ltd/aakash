@@ -53,6 +53,7 @@ export async function startMocks() {
     // Kit
     if (p.startsWith('/kit')) {
       const kp = p.slice('/kit'.length), K = state.kit;
+      const findSub = e => K.subscribers.get(e) || (K.listPages || []).flat().find(s => s.email_address === e);
       state.calls.push({ svc: 'kit', method: req.method, path: kp, body });
       if (K.authFail) return send(401, { errors: ['unauthorised'] });
       const f = K.failNext.shift(); if (f) return send(f, { errors: ['transient'] }, f === 429 ? { 'Retry-After': '0.05' } : {});
@@ -67,19 +68,25 @@ export async function startMocks() {
       }
       if (kp === '/subscribers' && req.method === 'GET') {
         if (K.lookupFail) return send(500, {});
-        const s = K.subscribers.get(url.searchParams.get('email_address'));
+        const s = findSub(url.searchParams.get('email_address'));
         return send(200, { subscribers: s ? [s] : [] });
       }
       if (kp === '/subscribers' && req.method === 'POST') {
         let s = K.subscribers.get(body.email_address);
-        if (!s) { s = { id: nextId++, email_address: body.email_address, state: body.state, fields: {} }; K.subscribers.set(body.email_address, s); }
-        else s.state = body.state;
+        if (K.fieldFail && body.fields) return send(500, {});
+        if (!s) { s = { id: nextId++, email_address: body.email_address, state: body.state, fields: { ...(body.fields || {}) }, tags: [] }; K.subscribers.set(body.email_address, s); }
+        else { s.state = body.state; Object.assign(s.fields, body.fields || {}); }
         return send(201, { subscriber: s });
       }
       const put = kp.match(/^\/subscribers\/(\d+)$/);
-      if (put && req.method === 'PUT') { if (K.fieldFail) return send(500, {}); for (const s of K.subscribers.values()) if (s.id === Number(put[1])) Object.assign(s.fields, body.fields || {}); return send(200, {}); }
+      if (put && req.method === 'PUT') { if (K.fieldFail) return send(500, {}); for (const s of [...K.subscribers.values(), ...(K.listPages || []).flat()]) if (s.id === Number(put[1])) Object.assign(s.fields, body.fields || {}); return send(200, {}); }
       if (/^\/forms\/\d+\/subscribers$/.test(kp)) { const s = K.subscribers.get(body.email_address); return send(201, { subscriber: s || { state: 'inactive' } }); }
-      if (/^\/tags\/\d+\/subscribers$/.test(kp) && req.method === 'POST') return K.tagFail ? send(500, {}) : send(201, {});
+      const tg = kp.match(/^\/tags\/(\d+)\/subscribers$/);
+      if (tg && req.method === 'POST') {
+        if (K.tagFail === true || (Array.isArray(K.tagFail) && K.tagFail.includes(Number(tg[1])))) return send(500, {});
+        const s = findSub(body.email_address); if (s) { s.tags ||= []; if (!s.tags.some(t => t.id === Number(tg[1]))) s.tags.push({ id: Number(tg[1]) }); }
+        return send(201, {});
+      }
       if (/^\/tags\/\d+\/subscribers$/.test(kp) && req.method === 'GET') return send(200, { subscribers: [] });
       return send(404, {});
     }

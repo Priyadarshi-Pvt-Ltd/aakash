@@ -35,7 +35,8 @@ related essays, article metadata and the newsletter signup.
 
 `date:` is required for a ready essay. A future date schedules it: the essay is left out of pages, the sitemap and the
 RSS feed until that day, and the running server checks every 15 minutes and rebuilds itself when the date arrives
-(no redeploy needed). The feed is at `/journal/feed.xml`. Social images fall back to `assets/img/journal/og/<slug>.jpg`,
+(no redeploy needed). It builds into a fresh directory next to `DIST_DIR` and switches to it; nothing is renamed, so it
+works on overlay filesystems with a non-root user. After a restart the server republishes within seconds. The feed is at `/journal/feed.xml`. Social images fall back to `assets/img/journal/og/<slug>.jpg`,
 then the book cover.
 
 ## Newsletter (Kit)
@@ -45,15 +46,22 @@ then the book cover.
 1. looks the address up in Kit;
 2. **bounced/complained** → refused politely, nothing created or emailed;
 3. **already on the list (active or pending)** → nothing in Kit changes from the form. If new topics were chosen, the
-   address is emailed a signed link (valid 3 days); topics are added only when that link is clicked, so nobody can
-   change someone else's preferences by typing their email. Pending addresses are re-sent the Kit confirmation;
+   address is emailed a signed link (valid 3 days) to `/preferences`, a read-only page. Topics are added only when the
+   owner presses **Confirm** there (a POST); opening the link, including by an email security scanner, changes nothing.
+   Pending addresses are re-sent the Kit confirmation;
 4. **new / unsubscribed** → stored as inactive, `interests` field written, added to form `10250837` (double opt-in email);
 5. applies one Kit tag per topic.
 
 The response is identical in every case, so the form does not reveal who is subscribed. Requests for the same email are
-processed one at a time. Failed tag or field writes are queued and retried (1→32 min); after 7 failures the author is
-emailed with the details. Every 6 hours a sweep pages through **all** subscribers (cursor pagination) and adds any tag
-missing from the `interests` field; the retry queue and the sweep never run at the same time.
+processed one at a time.
+
+**Durability without extra infrastructure:** the Kit `interests` field is the durable record. It is written as
+`a,b;pending` (in the same call that creates a new subscriber) before tags are applied, and the `;pending` marker is
+cleared once every tag is in place. Failed tags are retried in memory (1→32 min) for speed, but the marker is what
+guarantees recovery: the sweep runs two minutes after every start and then every 6 hours, pages through all
+subscribers, and finishes only records still marked pending. Retries and the sweep re-read the subscriber first, skip
+unsubscribed, bounced or complained addresses, and never write a stale value or re-add a topic that isn't pending, so
+an interest removed in Kit is never restored. A preference link carries only the topics being added.
 `/subscribed` records only a page view (`confirm_page_view`); confirmation itself is tracked in Kit.
 
 All Kit calls have an 8 s timeout and up to 2 retries with exponential backoff (honouring `Retry-After` on 429).
@@ -99,6 +107,7 @@ node src/build.mjs && node src/server.mjs   # http://localhost:8080
 npm install                                 # dev tools only (Playwright, axe-core, Lighthouse)
 npm test                                    # 87 tests: build/SEO, API (mocked Kit/Resend/Turnstile), browser, CSP
 npm run test:csp                            # production server (NODE_ENV=production), CSP enforced, not bypassed
+npm run test:docker                         # builds the production image and publishes a scheduled essay as USER node
 npm run qa                                  # screenshots at 360/390/768/1024/1440 + overflow, overlapping text,
                                             # tap targets and axe-core → qa/ (exits non-zero on any finding)
 ```

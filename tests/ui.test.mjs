@@ -208,3 +208,29 @@ test('preference-link results show the right message on /subscribed', async () =
   assert.ok(events.includes('prefs_page_view'));
   await ctx.close();
 });
+
+test('[final #2] /preferences: the link only shows the topics; Confirm (POST) applies them', async () => {
+  mocks.state.kit.subscribers.set('uiowner@example.com', { id: 51, email_address: 'uiowner@example.com', state: 'active', fields: { interests: 'book_launch' }, tags: [{ id: 26496484 }] });
+  await fetch(srv.url + '/api/subscribe', { method: 'POST', headers: { 'Content-Type': 'application/json', Origin: 'http://localhost:8080' }, body: JSON.stringify({ email: 'uiowner@example.com', interests: ['events'], consent: true, form: 'home' }) });
+  const link = mocks.state.resend.sent.findLast(m => (m.body.to || []).includes('uiowner@example.com')).body.text.match(/https:\/\/aakashpriyadarshi\.com(\/preferences#t=\S+)/)[1];
+  const { page, ctx, events, errors } = await open(link);
+  await page.waitForSelector('[data-prefs-confirm]:not([hidden])');
+  assert.match(await page.textContent('[data-prefs-status]'), /u\*+r@example\.com/);
+  assert.equal(await page.textContent('[data-prefs-topics]'), 'Events');
+  assert.equal(new URL(page.url()).hash, '', 'token removed from the address bar');
+  assert.equal(mocks.state.kit.subscribers.get('uiowner@example.com').fields.interests, 'book_launch', 'viewing changes nothing');
+  await page.click('[data-prefs-confirm]');
+  await page.waitForFunction(() => /Done/.test(document.querySelector('[data-prefs-status]').textContent));
+  assert.equal(mocks.state.kit.subscribers.get('uiowner@example.com').fields.interests, 'book_launch,events');
+  assert.ok(events.includes('prefs_page_view'));
+  assert.deepEqual(errors, []);
+  await ctx.close();
+});
+
+test('[final #2] /preferences with an expired or missing token explains what to do', async () => {
+  const { page, ctx, errors } = await open('/preferences#t=bad.token');
+  await page.waitForFunction(() => /expired/.test(document.querySelector('[data-prefs-status]').textContent));
+  assert.equal(await page.isHidden('[data-prefs-confirm]'), true);
+  assert.deepEqual(errors, []);
+  await ctx.close();
+});

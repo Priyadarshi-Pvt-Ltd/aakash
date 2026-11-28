@@ -176,6 +176,38 @@
     if (q !== 'updated') { var y = doc.querySelector('[data-yay]'); if (y) y.remove(); var e = doc.querySelector('.eyebrow'); if (e) e.textContent = 'Preferences'; }
   })();
 
+  /* ---------- /preferences: read-only check, then an explicit Confirm (POST) ---------- */
+  (function () {
+    var root = doc.querySelector('[data-prefs]'); if (!root) return;
+    var status = root.querySelector('[data-prefs-status]'), list = root.querySelector('[data-prefs-topics]'), btn = root.querySelector('[data-prefs-confirm]'), home = root.querySelector('[data-prefs-home]');
+    var m = /(?:^#|&)t=([^&]+)/.exec(location.hash), t = m ? decodeURIComponent(m[1]) : '';
+    try { history.replaceState(null, '', location.pathname); } catch (e) {} // keep the token out of the address bar and history
+    var say = function (text, state) { status.textContent = text; home.hidden = false; track('prefs_page_view', { state: state }); };
+    var expired = 'That link has expired or is not valid. Sign up again on the site and a new link will be sent.';
+    if (!t) return say(expired, 'expired');
+    fetch('/api/preferences/status?t=' + encodeURIComponent(t), { headers: { Accept: 'application/json' } })
+      .then(function (r) { return r.json(); })
+      .then(function (j) {
+        if (!j.ok) return say(j.state === 'rate_limited' ? 'Too many attempts. Please wait a few minutes and try again.' : expired, j.state || 'expired');
+        status.textContent = 'Add these topics to the subscription for ' + j.email + '?';
+        list.innerHTML = ''; j.topics.forEach(function (n) { var li = doc.createElement('li'); li.textContent = n; list.appendChild(li); });
+        list.hidden = false; btn.hidden = false; track('prefs_page_view', { state: 'ready' });
+      })
+      .catch(function () { say('Something went wrong while checking your link. Please try again later.', 'error'); });
+    btn.addEventListener('click', function () {
+      btn.setAttribute('aria-disabled', 'true'); btn.disabled = true; status.textContent = 'Saving…';
+      fetch('/api/preferences', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ t: t }) })
+        .then(function (r) { return r.json().catch(function () { return {}; }); })
+        .then(function (j) {
+          btn.hidden = true; list.hidden = j.state !== 'updated';
+          var text = { updated: 'Done. Your email preferences are updated. Thank you!', expired: expired, gone: 'This address is no longer subscribed, so nothing was changed. You can sign up again on the site.' }[j.state] || 'Something went wrong while saving. Nothing was changed; please try the link again later.';
+          say(text, j.state || 'error');
+          if (j.state !== 'updated') { btn.hidden = false; btn.disabled = false; btn.removeAttribute('aria-disabled'); if (j.state === 'expired' || j.state === 'gone') btn.hidden = true; }
+        })
+        .catch(function () { status.textContent = 'Something went wrong while saving. Nothing was changed; please try again.'; btn.disabled = false; btn.removeAttribute('aria-disabled'); });
+    });
+  })();
+
   /* ---------- confirmed page: a happy little celebration ---------- */
   var yay = doc.querySelector('[data-yay]');
   if (yay) {
