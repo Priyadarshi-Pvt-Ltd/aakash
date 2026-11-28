@@ -322,7 +322,7 @@ const tlFig = {
   photo: (img, alt, cap, w, h) => `<figure class="tl-media tl-photo"><div class="tl-frame">${pic(img, alt, { w, h })}</div><figcaption>${cap}</figcaption></figure>`,
   type: (big, cap) => `<figure class="tl-media tl-type" aria-hidden="true"><div class="tl-frame"><span class="tl-big">${big}</span>${cap ? `<span class="tl-cap">${cap}</span>` : ''}</div></figure>`
 };
-const chapterQuote = QJ.quotes.find(q => q.slug === '2019-04-24-live-forever');
+const chapterQuote = QJ.quotes.find(q => q.published && q.slug === '2019-04-24-live-forever'); // never show an unpublished thought
 const chapters = [
   ['Childhood', 'Patna, Bihar', ['Growing up in Patna, I experienced both the beautiful and difficult sides of life. Bullying, limited resources and struggles with self-confidence gradually shaped how I understood people and the world around me.', 'As a child I watched <em>Satyamev Jayate</em>. Its conversations about gender inequality, social injustice and the expectations placed on men and women made me question things many people around me accepted as normal.'],
     tlFig.print('journey-childhood', 'Aakash as a smiling toddler, sitting cross-legged on a bed in front of a wooden cupboard with a wall calendar', 'Childhood')],
@@ -522,7 +522,7 @@ const quotesPage = page({
 <div class="qs-d-lines"></div>
 <section class="qs-d-reflect" hidden><h3>Today, I would say</h3><p></p></section>
 <dl class="qs-d-facts"><div><dt>Originally shared</dt><dd class="qs-d-platform"></dd></div><div><dt>Permanent page</dt><dd><a class="qs-d-link" href="/quotes">Open this thought</a></dd></div></dl>
-<div class="qs-d-actions"><button type="button" class="btn btn-ghost" data-d-prev aria-label="Previous thought">←</button><button type="button" class="btn btn-ghost" data-share>Share</button><button type="button" class="btn btn-ghost" data-d-next aria-label="Next thought">→</button></div>
+<div class="qs-d-actions"><button type="button" class="btn btn-ghost" data-d-prev aria-label="Previous thought">←</button><button type="button" class="btn btn-ghost" data-qs-share>Share</button><button type="button" class="btn btn-ghost" data-d-next aria-label="Next thought">→</button></div>
 <p class="qs-d-status" role="status" aria-live="polite"></p>
 </article>
 </dialog>

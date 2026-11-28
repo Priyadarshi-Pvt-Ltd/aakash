@@ -11,7 +11,7 @@
   var deck = $('.qs-deck', root), pos = $('.qs-pos', root), count = $('.qs-count'), filtersEl = $('.qs-filters');
   var yearBox = $('[data-filter="year"]'), themeSel = $('[data-filter="theme"]'), dialog = $('.qs-dialog');
   var archive = Array.prototype.slice.call(document.querySelectorAll('.qline > li[data-year]'));
-  var view = [], idx = 0, cards = [], M = null, filters = { year: '', theme: '' }, lastFocus = null;
+  var view = [], idx = 0, cards = [], M = null, filters = { year: '', theme: '' }, lastFocus = null, shown = null;
   var TILT = [0, -2.2, 1.6, -1.2];
   var esc = function (s) { return String(s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); };
   var linesHtml = function (q) { return q.lines.map(function (l) { return '<p>' + esc(l) + '</p>'; }).join('') + (q.emphasis ? '<p class="qs-em">' + esc(q.emphasis) + '</p>' : ''); };
@@ -80,7 +80,8 @@
   deck.addEventListener('pointerdown', function (e) {
     var c = e.target.closest('.qs-card[data-top]'); if (!c || e.button > 0) return;
     drag = { c: c, x0: e.clientX, x: e.clientX, t: performance.now(), v: 0, moved: false };
-    c.setPointerCapture(e.pointerId); c.classList.add('dragging');
+    try { c.setPointerCapture(e.pointerId); } catch (err) { /* capture is an optimisation; dragging still works without it */ }
+    c.classList.add('dragging');
   });
   deck.addEventListener('pointermove', function (e) {
     if (!drag) return;
@@ -98,7 +99,12 @@
     else springBack(dr.c, dx, dr.v);
   }
   deck.addEventListener('pointerup', release);
-  deck.addEventListener('pointercancel', release);
+  // A cancelled gesture (for example a touch that became a scroll) resets the card; it never opens or advances.
+  deck.addEventListener('pointercancel', function () {
+    if (!drag) return;
+    var c = drag.c; drag = null;
+    c.classList.remove('dragging'); c.style.transform = '';
+  });
   deck.addEventListener('keydown', function (e) {
     if (e.key === 'ArrowRight') { e.preventDefault(); next(); }
     else if (e.key === 'ArrowLeft') { e.preventDefault(); go(-1); }
@@ -110,7 +116,7 @@
   $('[data-open]', root).addEventListener('click', openDialog);
 
   function fill() {
-    var q = view[idx];
+    var q = shown = view[idx];
     $('.qs-d-theme').textContent = q.theme;
     $('.qs-d-date').textContent = q.dateText;
     $('.qs-d-lines').innerHTML = linesHtml(q);
@@ -123,7 +129,7 @@
     if (!view.length) return;
     lastFocus = document.activeElement;
     fill(); dialog.showModal();
-    track('quote_view', { slug: view[idx].slug, how: 'open' });
+    track('quote_view', { slug: shown.slug, how: 'open' });
     if (!reduce && M) M.animate(dialog, { opacity: [0, 1], transform: ['translateY(18px) scale(.97)', 'translateY(0px) scale(1)'] }, { type: M.spring, stiffness: 380, damping: 32 });
   }
   function step(dir) {
@@ -140,8 +146,8 @@
   dialog.addEventListener('keydown', function (e) { if (e.key === 'ArrowRight') step(1); else if (e.key === 'ArrowLeft') step(-1); });
   dialog.addEventListener('click', function (e) { if (e.target === dialog) dialog.close(); });
   dialog.addEventListener('close', function () { (lastFocus && lastFocus.focus ? lastFocus : deck).focus({ preventScroll: true }); });
-  $('[data-share]').addEventListener('click', function () {
-    var q = view[idx], u = location.origin + '/quotes/' + q.slug, status = $('.qs-d-status');
+  $('[data-qs-share]').addEventListener('click', function () {
+    var q = shown || view[idx], u = location.origin + '/quotes/' + q.slug, status = $('.qs-d-status');
     track('share', { network: navigator.share ? 'native' : 'copy', slug: q.slug });
     if (navigator.share) navigator.share({ title: 'A thought from ' + q.dateText, url: u }).catch(function () {});
     else if (navigator.clipboard) navigator.clipboard.writeText(u).then(function () { status.textContent = 'Link copied'; }, function () { status.textContent = u; });

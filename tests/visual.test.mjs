@@ -5,6 +5,8 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
+import os from 'node:os';
+import { spawnSync } from 'node:child_process';
 import { build, ROOT, DIST } from './helpers.mjs';
 
 let routes, html = {};
@@ -97,4 +99,22 @@ test('images: new journey photos and clippings carry no EXIF or location metadat
     const b = fs.readFileSync(path.join(ROOT, 'assets/img', f));
     assert.equal(b.indexOf(Buffer.from('Exif')), -1, f);
   }
+});
+
+test('journey: an unpublished thought is never shown on /journey', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'journey-'));
+  try {
+    fs.cpSync(path.join(ROOT, 'src'), path.join(dir, 'src'), { recursive: true });
+    fs.cpSync(path.join(ROOT, 'content'), path.join(dir, 'content'), { recursive: true });
+    fs.symlinkSync(path.join(ROOT, 'assets'), path.join(dir, 'assets'));
+    const qp = path.join(dir, 'content/quotes.json'), qj = JSON.parse(fs.readFileSync(qp, 'utf8'));
+    const q = qj.quotes.find(x => x.slug === '2019-04-24-live-forever'); q.published = false;
+    fs.writeFileSync(qp, JSON.stringify(qj));
+    const out = path.join(dir, 'out');
+    const r = spawnSync(process.execPath, [path.join(dir, 'src/build.mjs')], { cwd: dir, env: { ...process.env, DIST_DIR: out, BUILD_DRAFTS: '' }, encoding: 'utf8' });
+    assert.equal(r.status, 0, r.stderr);
+    const h = fs.readFileSync(path.join(out, 'journey/index.html'), 'utf8');
+    assert.doesNotMatch(h, /Learn to live for others/);
+    assert.match(h, /class="tl-ch"/); // the page still builds
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });

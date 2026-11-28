@@ -15,7 +15,7 @@
     var svg = root.querySelector('.ar-svg'), extra = root.querySelector('.ar-extra'), playBtn = root.querySelector('[data-play]');
     var d = { k: root.querySelector('.ar-d-kicker'), t: root.querySelector('.ar-d-title'), st: root.querySelector('.ar-d-status'), b: root.querySelector('.ar-d-body'), s: root.querySelector('.ar-d-src') };
     var byId = {}; spec.nodes.forEach(function (n) { byId[n.id] = n; });
-    var boxes = {}, nodeEls = {}, edgeEls = [], particles = [], seqIdx = -1, playing = null, failMode = false, role = null, layout = '', visible = true, gPts = null;
+    var boxes = {}, nodeEls = {}, edgeEls = [], particles = [], seqIdx = -1, selectedId = null, playing = null, failMode = false, role = null, layout = '', visible = true, gPts = null;
     root.classList.add('ar-on');
 
     function el(name, attrs, parent) { var e = document.createElementNS(NS, name); for (var k in attrs) e.setAttribute(k, attrs[k]); if (parent) parent.appendChild(e); return e; }
@@ -74,10 +74,15 @@
       });
       if (!reduce) edgeEls.forEach(function (e, i) { var c = el('circle', { class: 'pt soft', r: 2.2 }, gPts); particles.push({ c: c, e: e, t: (i * 0.137) % 1 }); });
       applyModes();
-      if (seqIdx >= 0) highlight(seq()[seqIdx]);
+      if (selectedId) highlight(selectedId);
     }
     function fit(node, max) { try { var txt = node.textContent; while (node.getComputedTextLength() > max && txt.length > 4) { txt = txt.slice(0, -2); node.textContent = txt + '…'; } } catch (e) {} }
-    function seq() { return failMode && spec.failSequence ? spec.failSequence : spec.sequence; }
+    // Playback order. With a role selected, the flow ends at that assistant and passes through a space it can read.
+    function seq() {
+      var s = failMode && spec.failSequence ? spec.failSequence : spec.sequence, r = role && spec.roles && spec.roles[role];
+      if (!r) return s;
+      return s.map(function (id) { return id.indexOf('r_') === 0 ? 'r_' + role : id.indexOf('sp_') === 0 ? 'sp_' + r.spaces[0] : id; });
+    }
 
     function applyModes() {
       edgeEls.forEach(function (e) { if (e.kind === 'branch') e.el.classList.toggle('dim', !failMode); });
@@ -107,6 +112,7 @@
       d.s.textContent = spec.srcNote || (n ? spec.srcPrefix + n.src : 'From the repository: ' + spec.intro.src);
     }
     function highlight(id) {
+      selectedId = id;
       Object.keys(nodeEls).forEach(function (k) { nodeEls[k].classList.toggle('active', k === id); });
       if (!role) edgeEls.forEach(function (e) { e.el.classList.toggle('lit', e.to === id); });
     }
