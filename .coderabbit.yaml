@@ -1,0 +1,201 @@
+# CodeRabbit review configuration for aakashpriyadarshi.com (Priyadarshi-Pvt-Ltd/aakash).
+# Static site generator (src/build.mjs) + a dependency-free Node server (src/server.mjs) on Railway behind Cloudflare,
+# with Kit (newsletter), Resend (email) and Cloudflare Turnstile. Reviews must protect privacy and unpublished writing.
+language: en-GB
+tone_instructions: "Be direct and specific. Lead with the risk and a concrete failure scenario; skip praise and nitpicks."
+early_access: false
+
+reviews:
+  profile: assertive
+  high_level_summary: true
+  poem: false
+  in_progress_fortune: false
+  review_status: true
+  collapse_walkthrough: true
+  sequence_diagrams: true
+  suggested_labels: true
+  auto_apply_labels: false
+  # Request changes for blocking findings and approve once they are resolved. This never merges anything:
+  # merging stays a manual step for the repository owner.
+  auto_approvals:
+    enabled: true
+    allow_author_approval: false
+    min_blocking_severity: major
+  auto_review:
+    enabled: true
+    drafts: false
+    auto_incremental_review: true
+    base_branches: []
+
+  # Generated output, binaries and vendor files are not reviewed. Unpublished writing (the book excerpt and journal
+  # drafts) is excluded from review context as an extra layer; it is NOT the only protection (see path_instructions
+  # and the "Unpublished content" pre-merge check, which flag any change that would publish or expose it).
+  path_filters:
+    - "!dist/**"
+    - "!dist-build-*/**"
+    - "!qa/**"
+    - "!.build/**"
+    - "!node_modules/**"
+    - "!package-lock.json"
+    - "!assets/fonts/**"
+    - "!assets/img/**/*.jpg"
+    - "!assets/img/**/*.jpeg"
+    - "!assets/img/**/*.png"
+    - "!assets/img/**/*.webp"
+    - "!assets/img/**/*.avif"
+    - "!content/excerpt/**"
+    - "!content/journal/drafts/**"
+
+  path_instructions:
+    - path: "**/*"
+      instructions: |
+        Repository-wide rules:
+        - Security and privacy: no API keys, tokens, Turnstile secrets, HMAC keys or personal data in code, logs, HTML, JSON-LD,
+          llms.txt or client JS. Secrets come only from environment variables read in src/server.mjs. Logs must never contain
+          email addresses, names, message bodies or keys (tests/api.test.mjs enforces this; keep it true).
+        - Confidential and unpublished content: flag any change that would build, serve, link, index, summarise or quote
+          content/journal/drafts/**, content/excerpt/** while book.excerpt.enabled is false, restricted defence-related
+          material, private project details (Wevory has no public link; AI-chip-detection is private; SkyGuard follows its
+          submission confidentiality), or projects that belong to other people. Drafts must never reach dist/ or the Docker image.
+        - No fabricated testimonials, reviews, awards, metrics or analytics. Any metric shown on the site needs a verifiable source.
+        - Regression tests: every bug fix or behaviour change needs a test in tests/ that fails without the change. Flag PRs
+          that change src/server.mjs, src/build.mjs or assets/site.js without corresponding tests.
+        - Keep it lightweight: the server has no runtime dependencies. Flag new runtime dependencies or new infrastructure
+          (databases, queues, caches) unless the PR explains why the existing design cannot work.
+        - Preserve the existing visual design; flag unrelated restyling.
+
+    - path: "src/server.mjs"
+      instructions: |
+        This is the production HTTP server. Review with particular care for:
+        - Authentication and email verification: newsletter preference changes must only happen after a POST from the
+          /preferences page carrying a valid, unexpired HMAC token (timing-safe comparison). GET and HEAD requests must never
+          modify data (email security scanners open links). Responses to /api/subscribe must be identical whether or not an
+          address is already subscribed (no enumeration). Turnstile must fail closed in production.
+        - Race conditions and concurrency: all Kit operations for one address go through serial(sha(email)). Retries
+          (runJobs) and the sweep (reconcileTags) must never overlap and must re-read the subscriber before writing. Look for
+          check-then-act bugs, lost updates and stale writes.
+        - Idempotency: repeated submissions must not duplicate Kit records, tags or emails; Resend sends carry an
+          Idempotency-Key; scheduled publication must be safe to run twice and after a restart.
+        - Kit API v4 correctness: subscriber states (active, inactive, cancelled, bounced, complained), form subscription
+          triggers double opt-in, tag IDs from TAGS, the interests custom field with the ";pending" durability marker, cursor
+          pagination (after/end_cursor, per_page<=1000), include=tags. Never resubscribe bounced/complained addresses; never
+          restore an interest removed in Kit; never re-add an unsubscribed person.
+        - Resend API correctness: verified sending domain, from/reply-to handling, Idempotency-Key, no user-controlled headers.
+        - Error handling: bounded retries with backoff and Retry-After, timeouts on every outbound call, honest error responses
+          (no fake success except the honeypot), nothing silently swallowed that loses user data.
+        - Security headers/CSP: no 'unsafe-inline' scripts, origin checks on every POST, request size limits, path traversal
+          and dotfile protection in static serving, canonical-host redirect, trusted-proxy handling of client IPs.
+
+    - path: "src/build.mjs"
+      instructions: |
+        Static site generator. Check SEO and accessibility: unique titles and descriptions, canonical URLs, noindex on utility
+        pages (/subscribed, /preferences), a single Person @id in JSON-LD, valid sitemap and RSS (only published essays,
+        respecting future dates), alt text, heading order, labelled form controls, colour contrast. Escape all content
+        inserted into HTML (esc()). Drafts and the disabled excerpt must never be rendered. The build must succeed in a
+        read-only checkout (production container) and write only under DIST_DIR.
+
+    - path: "assets/site.js"
+      instructions: |
+        Client JavaScript under a strict CSP (no inline scripts, no eval, no third-party code except Turnstile and the
+        Cloudflare beacon). No secrets. Preference tokens stay out of the address bar and history. Check progressive
+        enhancement, keyboard and screen-reader behaviour, prefers-reduced-motion, and that analytics events carry no
+        personal data and are on the server's allowlist.
+
+    - path: "assets/site.css"
+      instructions: |
+        Performance and accessibility: avoid layout shift, keep the hero LCP fast (the h1 must paint on the first frame),
+        respect prefers-reduced-motion, keep 24px minimum tap targets and visible focus styles. Preserve the existing design.
+
+    - path: "Dockerfile"
+      instructions: |
+        Docker and Railway compatibility: the container runs as USER node; code and content are read-only and only
+        /app/site (the parent of DIST_DIR) is writable. Railway builds this Dockerfile automatically and health-checks
+        /healthz on $PORT. Drafts must be removed from the image. Flag anything that runs as root at runtime, writes outside
+        /app/site, relies on renaming image-layer directories, or breaks PORT/health-check behaviour.
+
+    - path: ".github/workflows/**"
+      instructions: |
+        CI must stay least-privilege (permissions: contents: read), pin major action versions, never expose secrets to
+        pull requests from forks, and keep running the build, unit/API, browser, CSP, Docker and visual QA checks.
+
+    - path: "tests/**"
+      instructions: |
+        Tests must never call real Kit, Resend or Turnstile (use tests/helpers.mjs mocks), must be deterministic (no reliance
+        on tight timing), and should assert the specific regression they guard. CSP tests must not use bypassCSP.
+
+    - path: "content/**"
+      instructions: |
+        Content changes: check facts are verifiable, no invented quotes, metrics or endorsements, no private or restricted
+        material, correct dates ("Expected mid-December 2026" for the book until confirmed), and that journal posts only use
+        status: ready with an explicit date once the author has approved them.
+
+  pre_merge_checks:
+    title:
+      mode: warning
+      requirements: "Concise, imperative summary of the change, under 72 characters."
+    description:
+      mode: warning
+    custom_checks:
+      - name: "Regression tests"
+        mode: error
+        instructions: |
+          Pass if the PR either changes no behaviour in src/, assets/site.js or Dockerfile, or adds/updates tests under tests/
+          that cover the changed behaviour. Fail if behaviour changes in those files have no accompanying test changes.
+      - name: "Unpublished content"
+        mode: error
+        instructions: |
+          Fail if the PR publishes, links, indexes, quotes or summarises anything under content/journal/drafts/ or the book
+          excerpt (content/excerpt/) unless the PR description explicitly states the author's approval; or if it sets
+          book.excerpt.enabled to true without stating Clever Fox Publishing's confirmation. Otherwise pass.
+      - name: "Secrets and personal data"
+        mode: error
+        instructions: |
+          Fail if the PR adds API keys, tokens, passwords, private keys, Turnstile secrets, real subscriber email addresses
+          or other personal data to the repository, logs, or client-side code. Public identifiers such as the Turnstile site
+          key and Kit form/tag IDs are allowed. Otherwise pass.
+
+  tools:
+    languagetool:
+      enabled: false
+    markdownlint:
+      enabled: false
+    gitleaks:
+      enabled: true
+    trufflehog:
+      enabled: true
+    hadolint:
+      enabled: true
+    actionlint:
+      enabled: true
+    zizmor:
+      enabled: true
+    eslint:
+      enabled: true
+    biome:
+      enabled: true
+    htmlhint:
+      enabled: true
+    stylelint:
+      enabled: true
+    yamllint:
+      enabled: true
+    osvScanner:
+      enabled: true
+
+chat:
+  auto_reply: true
+  allow_non_org_members: false
+
+knowledge_base:
+  opt_out: false
+  automatic_linking_mode: disabled
+  learnings:
+    scope: local
+  pull_requests:
+    scope: local
+  issues:
+    scope: local
+  code_guidelines:
+    enabled: true
+    filePatterns:
+      - "README.md"
