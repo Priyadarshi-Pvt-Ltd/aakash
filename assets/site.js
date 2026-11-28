@@ -381,6 +381,7 @@
         if (pinned) { var r = pin.getBoundingClientRect(); p = -r.top / Math.max(1, (r.height - vh) * 0.8); }
         else { var rb = el.getBoundingClientRect(); p = (vh * 0.82 - rb.top) / (vh * 0.5); }
         p = Math.max(0, Math.min(1, p));
+        if (p > 0.02 && drag) { drag = null; suppress = true; setTimeout(function () { suppress = false; }, 50); } // opening ends a drag
         if (p > 0.02 && side()) { base += 180; settle(); } // show the front before opening
         var W = b.offsetWidth || 1, avail = Math.min(window.innerWidth - 24, el.parentElement.getBoundingClientRect().width * (pinned ? 1.3 : 1));
         op.p = p; op.e1 = smooth(0, 0.3, p); op.e2 = smooth(0.12, 0.7, p); op.s = Math.min(1, avail / (2 * W));
@@ -391,7 +392,12 @@
         el.style.setProperty('--glow', smooth(0.35, 0.85, p).toFixed(3));
         el.style.setProperty('--pw', smooth(0.45, 0.92, p).toFixed(3));
         pin.style.setProperty('--hd', op.e2.toFixed(3));
-        el.classList.toggle('is-open', p > 0.02);
+        var isOpen = p > 0.02;
+        if (isOpen !== el.classList.contains('is-open')) {
+          el.classList.toggle('is-open', isOpen);
+          if (isOpen) { b.setAttribute('aria-disabled', 'true'); b.setAttribute('aria-label', 'The book is open at its first page. Scroll back up to close it and turn it again.'); }
+          else { b.removeAttribute('aria-disabled'); b.setAttribute('aria-label', side() ? 'Turn the book back to the front cover' : 'Turn the book over to see the back cover'); }
+        }
         paint();
       };
       var queue = function () { if (!tick) tick = requestAnimationFrame(openTo); };

@@ -98,9 +98,9 @@ function footer(mode) {
   const L = P.links, dev = mode === 'developer';
   const a = (href, label, me = false) => `<a href="${esc(href)}"${me ? ' rel="me"' : ''}>${esc(label)}</a>`;
   const col = (h, links) => `<div><p class="foot-h">${h}</p>${links.join('')}</div>`;
-  const connect = [`<a href="${L.instagram}" rel="me">Instagram</a>`, ...(dev || !L.facebook ? [] : [`<a href="${esc(L.facebook)}" rel="me">Facebook</a>`]),
-    `<a href="${L.linkedin}" rel="me">LinkedIn</a>`, ...(dev || !L.linktree ? [] : [`<a href="${esc(L.linktree)}" rel="me">Linktree</a>`]),
-    `<a href="${L.github}">GitHub</a>`, `<a href="mailto:${P.email}">Email</a>`];
+  const connect = [a(L.instagram, 'Instagram', true), ...(dev || !L.facebook ? [] : [a(L.facebook, 'Facebook', true)]),
+    a(L.linkedin, 'LinkedIn', true), ...(dev || !L.linktree ? [] : [a(L.linktree, 'Linktree', true)]),
+    a(L.github, 'GitHub'), a(`mailto:${P.email}`, 'Email')];
   const cols = dev
     ? [col('Work', NAV.developer.map(([h, l]) => a(h, l.replace(/^\.\//, '').replace(/^./, c => c.toUpperCase())))), col('Get in touch', [a('/developer/contact', 'Contact'), a('/', 'Author side'), a('/privacy', 'Privacy')]), col('Connect', connect)]
     : [col('Read', [a('/book', 'The book'), a('/journal', 'Journal'), a('/quotes', 'Thoughts')]), col('About me', [a('/about', 'About'), a('/journey', 'Journey'), a('/press', 'Press'), a('/events', 'Events'), a('/contact', 'Contact')]), col('Connect', connect)];

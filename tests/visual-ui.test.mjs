@@ -356,7 +356,11 @@ test('hero: scrolling opens the 3D book to the tagline page, scrolling back clos
   s = await state(); assert.equal(s.cls, true); assert.ok(s.pw > 0.98); assert.equal(s.top, 0, 'the hero stays in place while the book opens');
   // the tagline is on the open page, every word shown
   assert.equal((await page.locator('.b3-pg').textContent()).replace(/\s+/g, ' ').trim(), "Some men spend a lifetime learning it's okay to feel.");
+  await page.waitForFunction(() => [...document.querySelectorAll('.b3-pg span')].every(e => getComputedStyle(e).opacity === '1'), null, { timeout: 4000 });
   assert.ok(await page.evaluate(() => [...document.querySelectorAll('.b3-pg span')].every(e => getComputedStyle(e).opacity === '1')));
+  // while open, assistive tech is told turning is unavailable
+  assert.equal(await page.locator('.b3').getAttribute('aria-disabled'), 'true');
+  assert.match(await page.locator('.b3').getAttribute('aria-label'), /open/);
   // an open book is not turned by a tap
   const pressed = await page.locator('.b3').getAttribute('aria-pressed'); await page.locator('.b3').click({ force: true }); await page.waitForTimeout(300);
   assert.equal(await page.locator('.b3').getAttribute('aria-pressed'), pressed);
@@ -367,6 +371,8 @@ test('hero: scrolling opens the 3D book to the tagline page, scrolling back clos
   await page.evaluate(() => scrollTo(0, 0));
   await page.waitForFunction(() => !document.querySelector('[data-book3d]').classList.contains('is-open'), null, { timeout: 4000 });
   assert.equal((await state()).open, 0);
+  assert.equal(await page.locator('.b3').getAttribute('aria-disabled'), null);
+  assert.equal(await page.locator('.b3').getAttribute('aria-label'), 'Turn the book over to see the back cover');
   await page.locator('.b3').click({ force: true }); await page.waitForFunction(() => document.querySelector('.b3').getAttribute('aria-pressed') === 'true');
   assert.deepEqual(errors, []); await ctx.close();
 });
@@ -404,5 +410,22 @@ test('footer: on a phone the name, columns and cover stack without overlapping',
   const boxes = await page.evaluate(() => ['.foot-sign', '.foot-cols', '.foot-book', '.foot-base'].map(s => { const r = document.querySelector(s).getBoundingClientRect(); return { top: r.top, bottom: r.bottom, right: r.right }; }));
   for (let i = 1; i < boxes.length; i++) assert.ok(boxes[i].top >= boxes[i - 1].bottom - 1, `block ${i} starts below block ${i - 1}`);
   assert.ok(boxes.every(b => b.right <= 390), 'nothing runs off the screen');
+  assert.deepEqual(errors, []); await ctx.close();
+});
+
+test('hero: a drag that is still going when the book opens ends, and the open book shows its front', async () => {
+  const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+  const page = await ctx.newPage(); const errors = []; page.on('pageerror', e => errors.push(String(e)));
+  await page.route(/challenges\.cloudflare\.com|cloudflareinsights\.com/, r => r.abort());
+  await page.goto(srv.url + '/'); await page.waitForTimeout(2600);
+  const box = await page.locator('.b3').boundingBox(), y = box.y + box.height / 2;
+  await page.mouse.move(box.x + box.width * 0.8, y); await page.mouse.down();
+  await page.mouse.move(box.x + box.width * 0.8 - 200, y, { steps: 8 }); // turned well past the middle
+  await page.evaluate(() => scrollTo(0, 700));
+  await page.waitForFunction(() => parseFloat(document.querySelector('.b3').style.getPropertyValue('--open')) > 160, null, { timeout: 4000 });
+  await page.mouse.move(box.x + box.width * 0.8 - 260, y, { steps: 3 }); await page.mouse.up(); await page.waitForTimeout(1200);
+  assert.equal(await page.locator('.b3').getAttribute('aria-pressed'), 'false', 'front cover, not the back');
+  const ry = await page.evaluate(() => parseFloat(document.querySelector('.b3').style.getPropertyValue('--ry')));
+  assert.ok(Math.abs(((ry % 360) + 360) % 360) < 3 || Math.abs(((ry % 360) + 360) % 360 - 360) < 3, `faces the reader, got ${ry}`);
   assert.deepEqual(errors, []); await ctx.close();
 });
