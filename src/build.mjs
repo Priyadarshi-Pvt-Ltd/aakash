@@ -40,14 +40,17 @@ const icon = {
   menu: '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg>'
 };
 const book3d = (alt) => `<div class="book3d" data-book3d>
+<div class="b3-lamp" aria-hidden="true"></div><div class="b3-motes" aria-hidden="true"><i style="--x:45%;--d:8.8s;--w:-1.8s;--s:2px"></i><i style="--x:13%;--d:8.3s;--w:-2.7s;--s:4px"></i><i style="--x:11%;--d:8.6s;--w:-2.4s;--s:2px"></i><i style="--x:59%;--d:6.7s;--w:-2.3s;--s:4px"></i><i style="--x:58%;--d:5.2s;--w:-1.3s;--s:2px"></i><i style="--x:84%;--d:7.5s;--w:-0.2s;--s:4px"></i><i style="--x:78%;--d:6.6s;--w:-0.1s;--s:2px"></i><i style="--x:75%;--d:8.4s;--w:-2.1s;--s:2px"></i><i style="--x:73%;--d:5.5s;--w:-2.1s;--s:2px"></i><i style="--x:17%;--d:7.3s;--w:-1.1s;--s:3px"></i><i style="--x:16%;--d:7.2s;--w:-2.8s;--s:2px"></i><i style="--x:83%;--d:5.8s;--w:-1.0s;--s:3px"></i><i style="--x:44%;--d:6.9s;--w:-0.2s;--s:3px"></i><i style="--x:42%;--d:6.0s;--w:-2.5s;--s:2px"></i></div>
 <div class="b3-float"><button type="button" class="b3" aria-label="Turn the book over to see the back cover" aria-pressed="false">
-<span class="b3-face b3-front">${pic('book-cover', alt, { w: 640, h: 906, eager: true })}<span class="b3-glare" aria-hidden="true"></span><span class="b3-sweep" aria-hidden="true"></span></span>
+<span class="b3-face b3-page" aria-hidden="true"><span class="b3-pg">${B.tagline.split(/\s+/).map((w, i) => `<span style="--i:${i}">${esc(w)}</span>`).join(' ')}</span><span class="b3-pgn">1</span></span>
+<span class="b3-cover"><span class="b3-face b3-front">${pic('book-cover', alt, { w: 640, h: 906, eager: true })}<span class="b3-glare" aria-hidden="true"></span><span class="b3-sweep" aria-hidden="true"></span></span>
+<span class="b3-face b3-inside" aria-hidden="true"><span class="b3-tp"><small>A novella</small><strong>${esc(B.title)}</strong><i></i><em>${esc(P.name)}</em></span></span></span>
 <span class="b3-spine" aria-hidden="true"><span>${esc(B.title)}</span></span>
 <span class="b3-pages" aria-hidden="true"></span>
 <span class="b3-face b3-back">${pic('book-back', `Back cover of ${B.title}: the blurb and a short note about the author`, { w: 640, h: 906 })}</span>
 </button></div>
 <div class="b3-shadow" aria-hidden="true"></div>
-<p class="b3-hint" aria-hidden="true"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-3-6.7L21 8"/><path d="M21 3v5h-5"/></svg><span>Drag or tap to turn the book</span></p>
+<p class="b3-hint" aria-hidden="true"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-3-6.7L21 8"/><path d="M21 3v5h-5"/></svg><span>Drag or tap to turn the book</span><span class="b3-hint-open"> · scroll to open it</span></p>
 </div>`;
 const retailersLive = B.retailers.filter(r => r.url);
 /* First chapter: Clever Fox allows it only once the book has officially launched. It goes live only when BOTH
@@ -86,12 +89,29 @@ function header(mode, current) {
 <div class="nav-links" id="nav-links">${links}${cta}</div>
 </nav></div><div class="progress" aria-hidden="true"></div></header>`;
 }
+const footArt = `<svg class="foot-art" viewBox="0 0 300 230" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">
+<path d="M50 228h22M61 228V52M61 52c0-14 9-22 22-22h6"/><path d="M84 30h18l-4 16H88z"/><path d="M93 46v4"/>
+<path d="M88 50 56 150M98 50l40 100" stroke-dasharray="2 6" opacity=".6"/>
+<path d="M150 204h130M150 190h130M158 204v24M272 204v24M154 190v-30M276 190v-30M154 162h122M154 172h122"/>
+<path d="M2 228h296" opacity=".5"/></svg>`;
 function footer(mode) {
-  const L = P.links;
-  return `<footer class="site-footer"><div class="container">
-<p style="margin:0">© ${new Date().getFullYear()} ${esc(P.name)} · ${esc(P.locationLine)}</p>
-<nav aria-label="Footer"><a href="${mode === 'author' ? '/contact' : '/developer/contact'}">Contact</a>${mode === 'author' ? '<a href="/press">Press</a><a href="/quotes">Thoughts</a>' : '<a href="/">Author side</a>'}<a href="/privacy">Privacy</a><a href="${L.instagram}" rel="me">Instagram</a>${mode === 'author' && L.facebook ? `<a href="${esc(L.facebook)}" rel="me">Facebook</a>` : ''}<a href="${L.linkedin}" rel="me">LinkedIn</a>${mode === 'author' && L.linktree ? `<a href="${esc(L.linktree)}" rel="me">Linktree</a>` : ''}<a href="${L.github}">GitHub</a><a href="mailto:${P.email}">Email</a></nav>
-</div></footer>`;
+  const L = P.links, dev = mode === 'developer';
+  const a = (href, label, me = false) => `<a href="${esc(href)}"${me ? ' rel="me"' : ''}>${esc(label)}</a>`;
+  const col = (h, links) => `<div><p class="foot-h">${h}</p>${links.join('')}</div>`;
+  const connect = [`<a href="${L.instagram}" rel="me">Instagram</a>`, ...(dev || !L.facebook ? [] : [`<a href="${esc(L.facebook)}" rel="me">Facebook</a>`]),
+    `<a href="${L.linkedin}" rel="me">LinkedIn</a>`, ...(dev || !L.linktree ? [] : [`<a href="${esc(L.linktree)}" rel="me">Linktree</a>`]),
+    `<a href="${L.github}">GitHub</a>`, `<a href="mailto:${P.email}">Email</a>`];
+  const cols = dev
+    ? [col('Work', NAV.developer.map(([h, l]) => a(h, l.replace(/^\.\//, '').replace(/^./, c => c.toUpperCase())))), col('Get in touch', [a('/developer/contact', 'Contact'), a('/', 'Author side'), a('/privacy', 'Privacy')]), col('Connect', connect)]
+    : [col('Read', [a('/book', 'The book'), a('/journal', 'Journal'), a('/quotes', 'Thoughts')]), col('About me', [a('/about', 'About'), a('/journey', 'Journey'), a('/press', 'Press'), a('/events', 'Events'), a('/contact', 'Contact')]), col('Connect', connect)];
+  const book = dev ? '' : `<a class="foot-book" href="/book">${pic('book-cover', `Cover of ${B.title}`, { w: 640, h: 906 })}<span class="foot-book-cap"><span>${esc(REL)}</span><span class="foot-more">Discover the book</span></span></a>`;
+  return `<footer class="site-footer"><div class="container foot-top">
+<div class="foot-sign"><p class="foot-name">Aakash <em>Priyadarshi</em></p><p class="foot-line">${dev ? 'AI has to be correct, not just confident.' : 'Stories that keep you reading all night.'}</p></div>
+<nav class="foot-cols" aria-label="Footer">${cols.join('')}</nav>
+${book}</div>
+${dev ? '' : footArt}
+<div class="container foot-base"><p>© ${new Date().getFullYear()} ${esc(P.name)} · ${esc(P.locationLine)}</p><p>${dev ? '<a href="/">Author side</a>' : '<a href="/developer">Developer side</a>'}<a href="/privacy">Privacy</a></p></div>
+</footer>`;
 }
 function page({ mode = 'author', title, desc, route, og = mode === 'author' ? 'og-book.jpg' : 'og-developer.jpg', ogType, jsonld = [], body, current, noindex = false, bare = false, head = '' }) {
   const canonical = URL0 + (route === '/' ? '/' : route);
@@ -218,7 +238,7 @@ const home = page({
   desc: `${B.title}, the debut novella by Aakash Priyadarshi. ${B.subtitleLine} ${REL}.`,
   jsonld: [websiteLD, personLD, bookLD, webPage('/', `Aakash Priyadarshi — author of ${B.title}`, { about: { '@id': BOOK_ID } })],
   body: `
-<section id="home" class="container" style="padding-top:88px;padding-bottom:80px"><div class="split">
+<div class="hero-pin" data-hero-pin><section id="home" class="container hero-sec"><div class="split">
 <div class="stack">
 <p class="eyebrow in">Debut novella · <span style="white-space:nowrap">${esc(REL)}</span></p>
 <h1 class="h1">${words('Stories that keep you reading all night.', { load: true, hi: [5, 6], italic: true })}</h1>
@@ -228,7 +248,7 @@ const home = page({
 </div>
 <div class="par" style="position:relative;display:flex;justify-content:center;padding:24px 0"><div class="glow"></div>
 ${book3d(`Cover of ${B.title} by Aakash Priyadarshi`)}
-</div></div></section>
+</div></div></section></div>
 ${marqueeFacts()}
 <section class="section"><div class="container split">
 <div class="opn" style="display:flex;justify-content:center"><a href="/book" style="width:min(320px,78%)" class="cover-hover" aria-label="Read more about the book">${pic('book-cover', '', { w: 640, h: 906, cls: 'cover' })}</a></div>

@@ -275,6 +275,8 @@
   if (!doc.querySelector('[data-book3d]')) ss.del('ap_bookvt');
   doc.querySelectorAll('[data-book3d]').forEach(function (el) {
     var b = el.querySelector('.b3'), REST = -18, base = 0;
+    // Home hero: as the page scrolls, the book turns square to the reader and its cover opens (see openTo below).
+    var pin = el.closest('[data-hero-pin]'), op = { p: 0, e1: 0, e2: 0, s: 1 };
     var cur = { ry: REST, rx: 0 }, tgt = { ry: REST, rx: 0 }, vel = { ry: 0, rx: 0 };
     var raf = 0, drag = null, suppress = false, touched = false, area = el.closest('section') || el, prx = 0, srx = 0;
     // Opening shot: the book swings round from its spine to the cover, then a band of light crosses it. Skipped for
@@ -288,9 +290,11 @@
     if (opening) { cur.ry = REST + 96; paint(); setTimeout(function () { el.classList.add('opened'); }, 1050); }
     el.classList.add('live');
     function paint() {
-      b.style.setProperty('--ry', cur.ry.toFixed(2) + 'deg');
-      b.style.setProperty('--rx', cur.rx.toFixed(2) + 'deg');
-      el.style.setProperty('--sx', (0.72 + 0.28 * Math.abs(Math.cos(cur.ry * Math.PI / 180))).toFixed(3));
+      var ry = cur.ry + (base - cur.ry) * op.e1, rx = cur.rx * (1 - op.e1) + 6 * op.e1;
+      b.style.setProperty('--ry', ry.toFixed(2) + 'deg');
+      b.style.setProperty('--rx', rx.toFixed(2) + 'deg');
+      var sx = 0.72 + 0.28 * Math.abs(Math.cos(ry * Math.PI / 180));
+      el.style.setProperty('--sx', (sx * (1 - op.e2) + 2 * op.s * op.e2).toFixed(3));
     }
     function loop() {
       var moving = false;
@@ -319,10 +323,11 @@
     function touch(how) { if (!touched) { touched = true; el.classList.add('touched'); track('book_turn', { how: how }); } }
     b.addEventListener('click', function () {
       if (suppress) { suppress = false; return; }
+      if (op.p > 0.02) return;
       base += 180; touch('tap'); settle();
     });
     b.addEventListener('pointerdown', function (e) {
-      if (e.button !== 0) return;
+      if (e.button !== 0 || op.p > 0.02) return;
       drag = { x: e.clientX, ry: cur.ry, moved: false, lx: e.clientX, lt: e.timeStamp, v: 0 };
       b.setPointerCapture(e.pointerId); go();
     });
@@ -367,6 +372,33 @@
       }, { threshold: 0.6 });
       io.observe(el);
     }
+    if (pin && !reduce) {
+      var smooth = function (a, z, x) { x = Math.max(0, Math.min(1, (x - a) / (z - a))); return x * x * (3 - 2 * x); };
+      var tick = 0;
+      var openTo = function () {
+        tick = 0;
+        var vh = window.innerHeight, pinned = getComputedStyle(pin).getPropertyValue('--pinned').trim() === '1', p;
+        if (pinned) { var r = pin.getBoundingClientRect(); p = -r.top / Math.max(1, (r.height - vh) * 0.8); }
+        else { var rb = el.getBoundingClientRect(); p = (vh * 0.82 - rb.top) / (vh * 0.5); }
+        p = Math.max(0, Math.min(1, p));
+        if (p > 0.02 && side()) { base += 180; settle(); } // show the front before opening
+        var W = b.offsetWidth || 1, avail = Math.min(window.innerWidth - 24, el.parentElement.getBoundingClientRect().width * (pinned ? 1.3 : 1));
+        op.p = p; op.e1 = smooth(0, 0.3, p); op.e2 = smooth(0.12, 0.7, p); op.s = Math.min(1, avail / (2 * W));
+        el.style.setProperty('--bw', W + 'px');
+        b.style.setProperty('--open', (op.e2 * 168).toFixed(2));
+        b.style.setProperty('--ox', (op.s * W / 2 * op.e2).toFixed(1) + 'px');
+        b.style.setProperty('--os', (1 - (1 - op.s) * op.e2).toFixed(4));
+        el.style.setProperty('--glow', smooth(0.35, 0.85, p).toFixed(3));
+        el.style.setProperty('--pw', smooth(0.45, 0.92, p).toFixed(3));
+        pin.style.setProperty('--hd', op.e2.toFixed(3));
+        el.classList.toggle('is-open', p > 0.02);
+        paint();
+      };
+      var queue = function () { if (!tick) tick = requestAnimationFrame(openTo); };
+      window.addEventListener('scroll', queue, { passive: true });
+      window.addEventListener('resize', queue);
+      openTo();
+    } else el.style.setProperty('--bw', (b.offsetWidth || 300) + 'px');
     paint();
   });
 
