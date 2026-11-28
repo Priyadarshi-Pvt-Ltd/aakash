@@ -68,10 +68,10 @@
       yearEl.textContent = y;
       if (motion) M.animate(yearEl, { opacity: [0, 1], transform: ['translateY(' + (dir < 0 ? -14 : 14) + '%)', 'translateY(0%)'] }, { duration: 0.9, ease: EASE });
     }
+    if (outAnim) { outAnim.cancel(); outAnim = null; } // never leave a finished slide-out holding the text hidden
     if (!motion) return setText(q);
     // The slide-out uses the browser's own animation API and is cancelled after the swap, so it can never leave
     // the new text hidden (a library-held end state could).
-    if (outAnim) outAnim.cancel();
     var out = outAnim = quoteEl.animate([{ opacity: 1, transform: 'translateX(0)' }, { opacity: 0, transform: 'translateX(' + (-dir * 36) + 'px)' }], { duration: 160, easing: 'ease-in', fill: 'forwards' });
     var swap = function () {
       if (my !== token) return; // a newer thought was requested meanwhile

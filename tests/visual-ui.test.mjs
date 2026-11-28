@@ -89,6 +89,17 @@ test('quotes stage: the new thought is always visible after the change animation
   }
 });
 
+test('quotes stage: changing a filter during the slide-out never leaves the text hidden', async () => {
+  const { page, ctx, errors } = await open('/quotes');
+  await page.waitForFunction(() => window.Motion, null, { timeout: 8000 });
+  await page.evaluate(() => { document.querySelector('[data-next]').click(); [...document.querySelectorAll('.qs-chips button')].find(b => b.textContent === '2021').click(); });
+  await page.waitForFunction(() => document.getAnimations().filter(a => a.effect && a.effect.target === document.querySelector('.qs-quote')).every(a => a.playState !== 'running'));
+  await posIs(page, '1 / 2');
+  assert.equal(await page.locator('.qs-quote').evaluate(q => getComputedStyle(q).opacity), '1');
+  await quoteHas(page, 'I know I');
+  assert.deepEqual(errors, []); await ctx.close();
+});
+
 test('quotes stage: with reduced motion, Motion is never loaded and the stage still works', async () => {
   const { page, ctx, errors } = await open('/quotes', { reduce: true });
   await page.waitForLoadState('networkidle');
