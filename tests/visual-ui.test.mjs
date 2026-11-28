@@ -185,3 +185,14 @@ test('architecture: playback follows the selected assistant; selection survives 
   assert.equal(await page.locator('.ar-d-title').textContent(), 'Rule files');
   assert.deepEqual(errors, []); await ctx.close();
 });
+
+test('journey: content is still revealed if IntersectionObserver never fires (hidden or non-rendering view)', async () => {
+  const { page, ctx, errors } = await open('/journey', { init: () => { window.IntersectionObserver = function () { return { observe() {}, unobserve() {}, disconnect() {}, takeRecords() { return []; } }; }; } });
+  await page.waitForFunction(() => window.Motion, null, { timeout: 8000 });
+  const n = await page.locator('.tl-body, .tl-media').count();
+  for (let i = 0; i < n; i++) {
+    await page.evaluate(k => document.querySelectorAll('.tl-body, .tl-media')[k].scrollIntoView({ block: 'center' }), i);
+    await page.waitForFunction(k => parseFloat(getComputedStyle(document.querySelectorAll('.tl-body, .tl-media')[k]).opacity) > 0.95, i, { timeout: 5000 });
+  }
+  assert.deepEqual(errors, []); await ctx.close();
+});
