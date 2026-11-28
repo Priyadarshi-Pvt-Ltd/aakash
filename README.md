@@ -23,6 +23,8 @@ via the Dockerfile, behind Cloudflare. `package.json` devDependencies are only f
 | Events | `content/site.json` → `events` (`authorAttending: true` only once confirmed) |
 | Press coverage, podcasts | `content/site.json` → `press`, `podcasts` |
 | **CV download** | put the PDF at `assets/cv/Aakash-Priyadarshi-CV.pdf`, set `person.cvFile` to `/assets/cv/Aakash-Priyadarshi-CV.pdf` and `person.cvUpdated` (e.g. "November 2026"). Remove home address, date of birth and personal phone number from the PDF first. |
+| **A decade in the making** (`/journey`) | The chapters live in `src/build.mjs` (`chapters`), photos and clippings in `assets/img/journey-*`. Facts only from the author; strip photo metadata before adding images. Linked from the About page. |
+| **Architecture demonstrations** | `content/architecture.json`, keyed by project slug (shown on that project's page). Browser Studio paraphrases its public ARCHITECTURE.md. Wevory is a deliberately simplified public overview: never add implementation details. |
 | Thoughts Across the Years | `content/quotes.json` (original wording, never corrected). Run `npm run og:quotes` after editing to refresh share images. |
 | Career, education, publications, patents, awards, engineering media | `content/career.json`. **Only items with `"verified": true` appear.** `/developer/research` and `/developer/media` appear automatically once they have a verified item. |
 | Projects / case studies | `content/projects.json`; screenshots, diagrams, videos and verified results go in each project's `detail.media` / `detail.metrics` (see `_readme` in that file). Never use mock screenshots or unverified numbers. |
@@ -111,7 +113,7 @@ Campaign link example: `https://aakashpriyadarshi.com/book?utm_source=instagram&
 ```bash
 node src/build.mjs && node src/server.mjs   # http://localhost:8080
 npm install                                 # dev tools only (Playwright, axe-core, Lighthouse)
-npm test                                    # 114 tests: build/SEO, chapter launch gate, API (mocked Kit/Resend/Turnstile), browser, CSP
+npm test                                    # 135 tests: build/SEO, chapter launch gate, visual features, API (mocked Kit/Resend/Turnstile), browser, CSP
 npm run test:csp                            # production server (NODE_ENV=production), CSP enforced, not bypassed
 npm run test:docker                         # builds the production image and publishes a scheduled essay as USER node
 npm run qa                                  # screenshots at 360/390/768/1024/1440 + overflow, overlapping text,

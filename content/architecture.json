@@ -1,0 +1,625 @@
+{
+ "_readme": "Architecture demonstrations on project pages (keyed by project slug). Browser Studio paraphrases its public ARCHITECTURE.md. Wevory is a deliberately simplified public overview: do not add implementation details (ranking method, thresholds, storage format, policy rules, known gaps, roadmap).",
+ "browser-studio": {
+  "title": "Browser Studio",
+  "srcPrefix": "From the repository: ARCHITECTURE.md ",
+  "intro": {
+   "kicker": "Browser Studio · supervised browser automation",
+   "title": "Compile once, execute many.",
+   "status": "built",
+   "body": "<p>A chat-first studio where a natural-language request becomes a reviewable plan. Nothing runs without explicit approval, every step leaves evidence, and a failure produces a repair proposal that a person must accept.</p><p>Press <strong>Play the flow</strong>, or select a component.</p>",
+   "src": "ARCHITECTURE.md §1"
+  },
+  "view": [
+   1060,
+   540
+  ],
+  "lanes": [
+   [
+    20,
+    140,
+    "You · Studio (Next.js), presentation only"
+   ],
+   [
+    180,
+    170,
+    "FastAPI service, system of record (SQLite)"
+   ],
+   [
+    370,
+    150,
+    "Playwright executor → target site"
+   ]
+  ],
+  "laneTags": [
+   "studio",
+   "api",
+   "browser"
+  ],
+  "nodeW": 132,
+  "nodes": [
+   {
+    "id": "intent",
+    "t": "Intent",
+    "s": "in plain words",
+    "lane": 0,
+    "wide": [
+     20,
+     61
+    ],
+    "body": "<p>The request is typed into the chat composer. The API redacts it and stores the user turn before anything else happens.</p><p>A timing-only follow-up such as “run this every minute” is applied to the stored steps locally, without a model call.</p>",
+    "src": "§1.2 A"
+   },
+   {
+    "id": "clarify",
+    "t": "Clarification",
+    "s": "missing slots",
+    "lane": 1,
+    "wide": [
+     168,
+     236
+    ],
+    "body": "<p>If the request is ambiguous, the planner asks only for what is still missing: the website, the action, whether a login is needed, and a local time for daily schedules.</p><p>If a discovered URL cannot be verified as safe and public, it asks for the URL instead of guessing.</p>",
+    "src": "§1.2 A–B"
+   },
+   {
+    "id": "plan",
+    "t": "Planning",
+    "s": "1 call → workflow",
+    "lane": 1,
+    "wide": [
+     316,
+     236
+    ],
+    "body": "<p>One planner call compiles the request into a typed, versioned workflow draft, stored as a new <em>pending revision</em>. No browser runs yet.</p><p>Repeated requests for the same public page can reuse a validated plan from a 24-hour cache; authenticated pages and credentials are never cached.</p>",
+    "src": "§1.2 A–B"
+   },
+   {
+    "id": "approve",
+    "t": "Human approval",
+    "s": "pending revision",
+    "lane": 0,
+    "wide": [
+     464,
+     61
+    ],
+    "body": "<p>Only the current pending revision can be approved. One database transaction turns exactly that revision into a workflow version plus one run, or an explicit schedule.</p><ul><li>Stale or superseded revisions are rejected.</li><li>Retries return the original response.</li></ul>",
+    "src": "§1.2 E"
+   },
+   {
+    "id": "execute",
+    "t": "Execution",
+    "s": "ordered steps",
+    "lane": 2,
+    "wide": [
+     612,
+     416
+    ],
+    "body": "<p>Playwright runs the ordered steps in Chromium, each with its own deadline. Credentials come from an encrypted vault and are decrypted only at runtime; models only ever see references such as <code>credential.password</code>.</p>",
+    "src": "§1.2 C, E; §2"
+   },
+   {
+    "id": "verify",
+    "t": "Verification",
+    "s": "extract + assert",
+    "lane": 2,
+    "wide": [
+     760,
+     416
+    ],
+    "body": "<p>Extract and assertion steps check what the page actually shows. The first failing step stops the run and later steps are skipped, so a run never reports success past a failure.</p>",
+    "src": "§1.2 D–E"
+   },
+   {
+    "id": "evidence",
+    "t": "Evidence",
+    "s": "5 fields per step",
+    "lane": 1,
+    "wide": [
+     908,
+     236
+    ],
+    "body": "<p>Every executed step stores bounded evidence: a screenshot, the page URL and title, visible text, a DOM snippet and selector candidates.</p><p>Results are shown as captured, without an extra model call to summarise them.</p>",
+    "src": "§1.2 F"
+   },
+   {
+    "id": "sched",
+    "t": "Scheduler",
+    "s": "0 model calls",
+    "lane": 1,
+    "kind": "aux",
+    "wide": [
+     612,
+     236
+    ],
+    "body": "<p>Scheduled runs replay an approved, stored workflow version with <strong>zero model calls</strong>. Each due time is claimed atomically, so repeated ticks cannot create duplicate runs. A failed scheduled run pauses the schedule for review.</p>",
+    "src": "§1.2 H"
+   },
+   {
+    "id": "repair",
+    "t": "Repair proposal",
+    "s": "diff to review",
+    "lane": 0,
+    "kind": "branch",
+    "wide": [
+     908,
+     61
+    ],
+    "body": "<p>When a run fails, a scripted or model-based provider proposes a single schema-validated change, shown as a diff.</p><p>Nothing changes until a person applies it as a new workflow version, and the repaired workflow runs only after a second explicit approval.</p>",
+    "src": "§1.2 G"
+   }
+  ],
+  "edges": [
+   [
+    "intent",
+    "clarify"
+   ],
+   [
+    "clarify",
+    "plan"
+   ],
+   [
+    "plan",
+    "approve"
+   ],
+   [
+    "approve",
+    "execute"
+   ],
+   [
+    "execute",
+    "verify"
+   ],
+   [
+    "verify",
+    "evidence"
+   ],
+   [
+    "sched",
+    "execute",
+    "aux"
+   ],
+   [
+    "evidence",
+    "repair",
+    "branch"
+   ],
+   [
+    "repair",
+    "approve",
+    "branch"
+   ]
+  ],
+  "sequence": [
+   "intent",
+   "clarify",
+   "plan",
+   "approve",
+   "execute",
+   "verify",
+   "evidence"
+  ],
+  "failSequence": [
+   "execute",
+   "verify",
+   "evidence",
+   "repair",
+   "approve"
+  ],
+  "tall": {
+   "colX": 20,
+   "colW": 180,
+   "step": 96,
+   "rows": [
+    {
+     "col": [
+      "intent",
+      "clarify",
+      "plan",
+      "approve",
+      "execute",
+      "verify",
+      "evidence"
+     ]
+    }
+   ],
+   "side": {
+    "sched": [
+     "execute",
+     -64
+    ],
+    "repair": [
+     "evidence",
+     30
+    ]
+   },
+   "sideX": 222,
+   "sideW": 128
+  }
+ },
+ "wevory": {
+  "title": "Wevory",
+  "srcNote": "Simplified public overview · roles and spaces are an illustrative example",
+  "status": "dev",
+  "intro": {
+   "kicker": "Wevory · shared memory for AI assistants",
+   "title": "One memory. Each assistant sees only its slice.",
+   "status": "dev",
+   "body": "<p>Wevory gives your AI assistants one shared memory, so you stop re-explaining your projects and preferences to every tool, while each assistant only sees what its role needs.</p><p>Pick an assistant to see what it can access, or play the flow.</p>"
+  },
+  "view": [
+   1010,
+   470
+  ],
+  "groups": [
+   [
+    172,
+    18,
+    176,
+    432,
+    "when a memory is saved"
+   ],
+   [
+    380,
+    18,
+    176,
+    432,
+    "memory spaces"
+   ],
+   [
+    586,
+    18,
+    180,
+    432,
+    "when an assistant asks"
+   ],
+   [
+    796,
+    18,
+    208,
+    432,
+    "connected assistants"
+   ]
+  ],
+  "roles": {
+   "job_assistant": {
+    "label": "Job assistant",
+    "spaces": [
+     "work"
+    ],
+    "agent": "e.g. an assistant applying for jobs"
+   },
+   "coding_assistant": {
+    "label": "Coding assistant",
+    "spaces": [
+     "code",
+     "work"
+    ],
+    "agent": "e.g. Claude Code or Codex"
+   },
+   "personal_assistant": {
+    "label": "Personal assistant",
+    "spaces": [
+     "work",
+     "code",
+     "personal"
+    ],
+    "agent": "e.g. Claude or ChatGPT"
+   }
+  },
+  "nodes": [
+   {
+    "id": "s_assist",
+    "t": "Past memories",
+    "s": "exports, chats",
+    "kind": "source",
+    "wide": [
+     10,
+     80
+    ],
+    "w": 148,
+    "h": 50,
+    "body": "<p>Existing memories from your assistants, for example a ChatGPT export.</p>"
+   },
+   {
+    "id": "s_rules",
+    "t": "Rule files",
+    "s": "AGENTS.md, CLAUDE.md",
+    "kind": "source",
+    "wide": [
+     10,
+     190
+    ],
+    "w": 148,
+    "h": 50,
+    "body": "<p>Instruction files your coding agents already use.</p>"
+   },
+   {
+    "id": "s_agent",
+    "t": "Agent writes",
+    "s": "new memories",
+    "kind": "source",
+    "wide": [
+     10,
+     300
+    ],
+    "w": 148,
+    "h": 50,
+    "body": "<p>Memories an assistant asks to save while it works.</p>"
+   },
+   {
+    "id": "screen",
+    "t": "Secret screening",
+    "s": "before anything else",
+    "kind": "secure",
+    "wide": [
+     185,
+     60
+    ],
+    "body": "<p>Passwords, keys and other credentials are removed before a memory goes any further, including before any AI model sees it.</p>"
+   },
+   {
+    "id": "route",
+    "t": "Smart routing",
+    "s": "type and place",
+    "wide": [
+     185,
+     155
+    ],
+    "body": "<p>Each memory is understood when it is saved: what kind of information it is and which space it belongs in.</p>"
+   },
+   {
+    "id": "policy",
+    "t": "Safety policy",
+    "s": "privacy first",
+    "kind": "secure",
+    "wide": [
+     185,
+     250
+    ],
+    "body": "<p>A safety layer has the final say. Sensitive personal information is kept private, and caveats such as “not verified” stay attached to the memory, so nothing comes back looking more certain than it was.</p>"
+   },
+   {
+    "id": "approve",
+    "t": "Your approval",
+    "s": "you review agents",
+    "kind": "secure",
+    "wide": [
+     185,
+     345
+    ],
+    "body": "<p>Memories written by an assistant wait for your approval before other assistants can rely on them. No assistant can quietly plant instructions for another.</p>"
+   },
+   {
+    "id": "sp_work",
+    "t": "Work",
+    "s": "memory space",
+    "kind": "space",
+    "wide": [
+     395,
+     80
+    ],
+    "h": 50,
+    "body": "<p>Memories are kept in separate spaces, so what belongs to one part of your life does not leak into another.</p><p>In this example, the work space is visible to: job assistant, coding assistant, personal assistant.</p>"
+   },
+   {
+    "id": "sp_code",
+    "t": "Code",
+    "s": "memory space",
+    "kind": "space",
+    "wide": [
+     395,
+     180
+    ],
+    "h": 50,
+    "body": "<p>Memories are kept in separate spaces, so what belongs to one part of your life does not leak into another.</p><p>In this example, the code space is visible to: coding assistant, personal assistant.</p>"
+   },
+   {
+    "id": "sp_personal",
+    "t": "Personal",
+    "s": "memory space",
+    "kind": "space",
+    "wide": [
+     395,
+     280
+    ],
+    "h": 50,
+    "body": "<p>Memories are kept in separate spaces, so what belongs to one part of your life does not leak into another.</p><p>In this example, the personal space is visible to: personal assistant.</p>"
+   },
+   {
+    "id": "access",
+    "t": "Access check",
+    "s": "before any search",
+    "kind": "secure",
+    "wide": [
+     600,
+     120
+    ],
+    "body": "<p>Before anything is searched, the request is limited to the spaces the assistant’s role may read. However a question is phrased, it cannot reach memories outside that slice.</p>"
+   },
+   {
+    "id": "deliver",
+    "t": "Relevant context",
+    "s": "with its caveats",
+    "wide": [
+     600,
+     280
+    ],
+    "body": "<p>The assistant receives the most relevant memories for its task, each with its source and any caveat, ready to use.</p>"
+   },
+   {
+    "id": "r_job_assistant",
+    "t": "Job assistant",
+    "s": "own MCP connection",
+    "kind": "role",
+    "wide": [
+     805,
+     80
+    ],
+    "w": 190,
+    "body": "<p>Job assistant (e.g. an assistant applying for jobs) connects through its own MCP connection and only ever sees the spaces its role allows: work.</p><p>An assistant cannot change its own role.</p>"
+   },
+   {
+    "id": "r_coding_assistant",
+    "t": "Coding assistant",
+    "s": "own MCP connection",
+    "kind": "role",
+    "wide": [
+     805,
+     200
+    ],
+    "w": 190,
+    "body": "<p>Coding assistant (e.g. Claude Code or Codex) connects through its own MCP connection and only ever sees the spaces its role allows: code, work.</p><p>An assistant cannot change its own role.</p>"
+   },
+   {
+    "id": "r_personal_assistant",
+    "t": "Personal assistant",
+    "s": "own MCP connection",
+    "kind": "role",
+    "wide": [
+     805,
+     320
+    ],
+    "w": 190,
+    "body": "<p>Personal assistant (e.g. Claude or ChatGPT) connects through its own MCP connection and only ever sees the spaces its role allows: work, code, personal.</p><p>An assistant cannot change its own role.</p>"
+   }
+  ],
+  "edges": [
+   [
+    "s_assist",
+    "screen",
+    "write"
+   ],
+   [
+    "s_rules",
+    "screen",
+    "write"
+   ],
+   [
+    "s_agent",
+    "screen",
+    "write"
+   ],
+   [
+    "screen",
+    "route",
+    "write"
+   ],
+   [
+    "route",
+    "policy",
+    "write"
+   ],
+   [
+    "policy",
+    "approve",
+    "write"
+   ],
+   [
+    "approve",
+    "sp_work",
+    "write"
+   ],
+   [
+    "approve",
+    "sp_code",
+    "write"
+   ],
+   [
+    "approve",
+    "sp_personal",
+    "write"
+   ],
+   [
+    "sp_work",
+    "access",
+    "read"
+   ],
+   [
+    "sp_code",
+    "access",
+    "read"
+   ],
+   [
+    "sp_personal",
+    "access",
+    "read"
+   ],
+   [
+    "access",
+    "deliver",
+    "read"
+   ],
+   [
+    "deliver",
+    "r_job_assistant",
+    "read"
+   ],
+   [
+    "deliver",
+    "r_coding_assistant",
+    "read"
+   ],
+   [
+    "deliver",
+    "r_personal_assistant",
+    "read"
+   ]
+  ],
+  "sequence": [
+   "s_assist",
+   "screen",
+   "route",
+   "policy",
+   "approve",
+   "sp_work",
+   "access",
+   "deliver",
+   "r_job_assistant"
+  ],
+  "tall": {
+   "colX": 60,
+   "colW": 240,
+   "step": 74,
+   "pairW": 160,
+   "pairStep": 60,
+   "rows": [
+    {
+     "pair": [
+      "s_assist",
+      "s_rules",
+      "s_agent"
+     ]
+    },
+    {
+     "col": [
+      "screen",
+      "route",
+      "policy",
+      "approve"
+     ]
+    },
+    {
+     "pair": [
+      "sp_work",
+      "sp_code",
+      "sp_personal"
+     ]
+    },
+    {
+     "col": [
+      "access",
+      "deliver"
+     ]
+    },
+    {
+     "pair": [
+      "r_job_assistant",
+      "r_coding_assistant",
+      "r_personal_assistant"
+     ]
+    }
+   ]
+  }
+ }
+}

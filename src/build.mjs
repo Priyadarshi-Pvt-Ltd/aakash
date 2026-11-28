@@ -8,6 +8,7 @@ const OUT = path.resolve(process.env.DIST_DIR || path.join(ROOT, 'dist'));
 const site = JSON.parse(fs.readFileSync(path.join(ROOT, 'content/site.json'), 'utf8'));
 const pj = JSON.parse(fs.readFileSync(path.join(ROOT, 'content/projects.json'), 'utf8'));
 const QJ = JSON.parse(fs.readFileSync(path.join(ROOT, 'content/quotes.json'), 'utf8'));
+const ARCH = JSON.parse(fs.readFileSync(path.join(ROOT, 'content/architecture.json'), 'utf8'));
 const CAREER = JSON.parse(fs.readFileSync(path.join(ROOT, 'content/career.json'), 'utf8'));
 const PREVIEW_DRAFTS = process.env.BUILD_DRAFTS === '1'; // local review only: also renders journal drafts (noindex, never deployed)
 const B = site.book, P = site.person, URL0 = site.siteUrl.replace(/\/$/, '');
@@ -26,6 +27,10 @@ const words = (s, { load = false, base = 0.1, hi = [], hiClass = 'accent', itali
     const style = load ? `animation-delay:${(base + i * 0.07).toFixed(2)}s` : `--i:${i}`;
     return `<span class="${cls}" style="${style}">${esc(w)}</span>`;
   }).join(' ');
+const assetV = {}; const av = f => assetV[f] || (assetV[f] = crypto.createHash('sha1').update(fs.readFileSync(path.join(ROOT, 'assets', f))).digest('hex').slice(0, 8));
+const script = f => `<script src="/assets/${f}?v=${av(f)}" defer></script>`;
+const MOTION = `/assets/vendor/motion-14.14.0.min.js?v=${av('vendor/motion-14.14.0.min.js')}`; // self-hosted, pinned, MIT (assets/vendor/LICENSE-motion.md)
+const fmtDate = iso => { const d = new Date(iso + 'T00:00:00Z'); return isNaN(d) ? iso : d.toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' }); };
 const imgV = {}; const iv = f => imgV[f] || (imgV[f] = crypto.createHash('sha1').update(fs.readFileSync(path.join(ROOT, 'assets/img', f))).digest('hex').slice(0, 8));
 const pic = (name, alt, { w, h, cls = '', eager = false, sizes = '' } = {}) =>
   `<picture><source srcset="/assets/img/${name}.webp?v=${iv(name + '.webp')}" type="image/webp"><img src="/assets/img/${name}.jpg?v=${iv(name + '.jpg')}" alt="${esc(alt)}"${w ? ` width="${w}" height="${h}"` : ''}${cls ? ` class="${cls}"` : ''} ${eager ? 'fetchpriority="high"' : 'loading="lazy"'} decoding="async"${sizes ? ` sizes="${sizes}"` : ''}></picture>`;
@@ -310,6 +315,62 @@ const timeline = [
   ['2026', 'Becoming an author', `The book begins its publishing journey with ${B.publisher}, nearly ten years after the first pages.`],
   ['January 2027', 'New Delhi World Book Fair', 'The book is planned to be on display at the fair.']
 ];
+/* ---------------- A decade in the making (/journey) ----------------
+   Facts only from the author (About page, career records, patent certificate, his own words). */
+const tlFig = {
+  print: (img, alt, cap) => `<figure class="tl-media tl-photo tl-print"><div class="tl-frame">${pic(img, alt, { w: 1200, h: 900 })}</div><figcaption>${cap}</figcaption></figure>`,
+  photo: (img, alt, cap, w, h) => `<figure class="tl-media tl-photo"><div class="tl-frame">${pic(img, alt, { w, h })}</div><figcaption>${cap}</figcaption></figure>`,
+  type: (big, cap) => `<figure class="tl-media tl-type" aria-hidden="true"><div class="tl-frame"><span class="tl-big">${big}</span>${cap ? `<span class="tl-cap">${cap}</span>` : ''}</div></figure>`
+};
+const chapterQuote = QJ.quotes.find(q => q.published && q.slug === '2019-04-24-live-forever'); // never show an unpublished thought
+const chapters = [
+  ['Childhood', 'Patna, Bihar', ['Growing up in Patna, I experienced both the beautiful and difficult sides of life. Bullying, limited resources and struggles with self-confidence gradually shaped how I understood people and the world around me.', 'As a child I watched <em>Satyamev Jayate</em>. Its conversations about gender inequality, social injustice and the expectations placed on men and women made me question things many people around me accepted as normal.'],
+    tlFig.print('journey-childhood', 'Aakash as a smiling toddler, sitting cross-legged on a bed in front of a wooden cupboard with a wall calendar', 'Childhood')],
+  ['2016', 'Where the story began', ['I joined Galgotias College to study Electronics and Instrumentation Engineering. It was also the year I started writing what would become my first book.'], tlFig.type('2016', 'the first pages')],
+  ['2016–2020', 'College years', ['At college I began discovering different aspects of my personality. I became a club head, built meaningful connections, made friends, made mistakes and learned from them.'],
+    tlFig.photo('journey-college', 'Aakash in his college years, smiling with his chin resting on his hands at a café table', 'College years', 693, 900)],
+  ['2018–2023', 'Thoughts across the years', ['Rather than letting difficult experiences make me bitter, I wanted to understand them. I began documenting my observations and writing short philosophical reflections on ambition, kindness and hardship.', '<a href="/quotes">Read them in Thoughts Across the Years</a>'],
+    chapterQuote ? `<figure class="tl-media tl-quote"><blockquote>${chapterQuote.lines.map(l => `<p>${esc(l)}</p>`).join('')}</blockquote><figcaption>${esc(fmtDate(chapterQuote.date))} · original wording</figcaption></figure>` : ''],
+  ['2020–2021', 'Building things that mattered', ['Alongside writing, I became an engineer. During the COVID-19 lockdown in 2020 I built Hind, an Indian video-conferencing app, from scratch. It was covered by <em>Patrika</em> and <em>Rajasthan Patrika</em>, and NMF News interviewed me about it.', 'I also built an industrial exosuit for lifting heavy loads from scratch. <em>Dainik Bhaskar</em> covered it in 2021, and it is now a granted Indian patent (No. 562389).', '<a href="https://youtu.be/49XG3fZEjrA" rel="noopener">Watch the NMF News interview</a>'],
+    `<div class="tl-media tl-clips">
+<figure class="tl-clip">${pic('journey-patrika-hind-2020', 'Patrika Sunday edition, Delhi, 2020: Hindi article headlined “Young people set out to build an Indian video-conferencing app during the lockdown, taking on Zoom”, with a photo of the Hind team around a laptop', { w: 608, h: 492 })}<figcaption>Patrika, Sunday edition, Delhi · 2020</figcaption></figure>
+<figure class="tl-clip">${pic('journey-rajasthan-patrika-hind-2020', 'Rajasthan Patrika, June 2020: Hindi article headlined “Reka builds the Hind video-conferencing app”', { w: 484, h: 428 })}<figcaption>Rajasthan Patrika · June 2020</figcaption></figure>
+<figure class="tl-clip">${pic('journey-dainik-bhaskar-exosuit-2021', 'Dainik Bhaskar, Urdu edition, Bihar, 2021: article about four engineering students and their exosuit, with photos of the team and the prototype', { w: 439, h: 349 })}<figcaption>Dainik Bhaskar, Urdu edition, Bihar · 2021</figcaption></figure>
+</div>`],
+  ['2023', 'To the United Kingdom', ['I began my MSc in Computer Science at the University of Liverpool, and supported lectures and labs as a teaching assistant.'], tlFig.type('Patna <i>→</i> Liverpool', 'University of Liverpool')],
+  ['December 2024', 'Liverpool', ['I completed my MSc in Computer Science at the University of Liverpool with Distinction, and went on to teach computer science in the United Kingdom.'],
+    tlFig.photo('dev-graduation', 'Aakash in graduation robes, arms wide, on the steps of Liverpool Metropolitan Cathedral', 'Graduation, Liverpool', 640, 800)],
+  ['2025', 'Learning what love is', ['In 2025 I met Rabita, and with her I learned what love really is.', 'That year I also travelled to Muktinath, high in the Himalayas of Nepal. Both found their way into the book.'],
+    tlFig.print('journey-muktinath', 'Aakash and Rabita smiling in sunglasses at Muktinath, with the Himalayas of Nepal behind them', 'Muktinath, Nepal · October 2025')],
+  ['2026', 'Becoming an author', [`Nearly ten years after the first pages, <em>${esc(B.title)}</em> begins its publishing journey with ${esc(B.publisher)}. ${esc(REL)}.`, '<a href="/book">About the book</a>'],
+    `<figure class="tl-media tl-book"><div class="tl-frame">${pic('book-cover', `Cover of ${B.title} by Aakash Priyadarshi`, { w: 640, h: 906 })}</div></figure>`]
+];
+const ROMAN = ['I', 'II', 'III', 'IV', 'V', 'VI', 'VII', 'VIII', 'IX', 'X'];
+const journeyPage = page({
+  route: '/journey', current: '/about', title: 'A decade in the making — Aakash Priyadarshi',
+  desc: `From a childhood in Patna to a debut novella with ${B.publisher}: the experiences, places and thoughts that became ${B.title}.`,
+  jsonld: [websiteLD, personLD, webPage('/journey', 'A decade in the making', { about: { '@id': PERSON_ID } })],
+  head: script('journey.js'),
+  body: `
+<header class="tl-hero"><div class="tl-hero-in">
+<p class="eyebrow in">A decade in the making</p>
+<h1 class="h1">Nearly ten years,<br><em>one story.</em></h1>
+<p class="lead in d3" style="max-width:56ch">From a childhood in Patna to a debut novella with ${esc(B.publisher)}: the experiences, places and thoughts that slowly became <em>${esc(B.title)}</em>.</p>
+<p class="tl-cue" aria-hidden="true"><span></span>Scroll to begin</p>
+</div></header>
+<div class="tl-wrap">
+<nav class="tl-index" aria-label="Chapters"><ol>${chapters.map((c, i) => `<li><a href="#ch-${i + 1}">${esc(c[0])}</a></li>`).join('')}</ol></nav>
+<ol class="tl" aria-label="Chapters of the journey" data-motion="${MOTION}">
+<li class="tl-line" aria-hidden="true"><span></span></li>
+${chapters.map(([when, title, paras, media], i) => `<li class="tl-ch" id="ch-${i + 1}">
+<span class="tl-dot" aria-hidden="true"></span>
+<div class="tl-text"><p class="tl-num">Chapter ${ROMAN[i]}</p><p class="tl-when">${esc(when)}</p><h2>${esc(title)}</h2>${paras.map(t => `<p class="tl-body">${t}</p>`).join('')}</div>
+${media}
+</li>`).join('\n')}
+</ol>
+</div>
+${newsletterBand('journey')}`
+});
 const aboutPage = page({
   route: '/about', current: '/about', title: 'About Aakash Priyadarshi — author, engineer, researcher',
   desc: 'Born in Patna, Bihar. Software engineer, AI researcher, entrepreneur and author of the debut novella A Happy Man Who Didn\'t Cry.',
@@ -338,6 +399,7 @@ const aboutPage = page({
 <p class="eyebrow rv">The journey so far</p>
 <h2 class="h2" style="margin:8px 0 48px">${words('Nearly ten years, one story.')}</h2>
 <ol class="timeline">${timeline.map(([w, t, d]) => `<li class="rv"><p class="when">${esc(w)}</p><h3>${esc(t)}</h3><p>${esc(d)}</p></li>`).join('')}</ol>
+<div class="row rv" style="margin:8px 0 40px"><a class="btn btn-primary" href="/journey">Read the full story</a></div>
 ${aboutPills()}
 </div></section>
 ${newsletterBand('about')}`
@@ -365,7 +427,6 @@ function frontmatter(txt) {
   return { meta, body: m[2] };
 }
 const readMins = t => Math.max(1, Math.round(t.replace(/<!--[\s\S]*?-->/g, '').split(/\s+/).filter(Boolean).length / 230));
-const fmtDate = iso => { const d = new Date(iso + 'T00:00:00Z'); return isNaN(d) ? iso : d.toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' }); };
 const jdir = path.join(ROOT, 'content/journal');
 const readPosts = (dir, draft) => fs.existsSync(dir) ? fs.readdirSync(dir).filter(f => f.endsWith('.md')).map(f => { const fm = frontmatter(fs.readFileSync(path.join(dir, f), 'utf8')); return { f, draft, ...fm, mins: readMins(fm.body), tags: (fm.meta.tags || '').split(',').map(t => t.trim()).filter(Boolean) }; }) : [];
 const NOW_DAY = process.env.BUILD_DATE || new Date().toISOString().slice(0, 10);
@@ -436,14 +497,39 @@ const quotesPage = page({
   route: '/quotes', current: '/about', title: 'Thoughts Across the Years — Aakash Priyadarshi',
   desc: 'Short reflections Aakash Priyadarshi shared between 2018 and 2023, in their original words, on ambition, kindness, hardship and growing up.',
   jsonld: [websiteLD, personLD, { ...webPage('/quotes', 'Thoughts Across the Years'), '@type': 'CollectionPage' }],
+  head: script('quotes-stack.js'),
   body: `
 <section class="container" style="padding-top:88px;padding-bottom:24px"><div class="stack" style="max-width:780px">
 <p class="eyebrow in">From my notebooks</p>
 <h1 class="h1">${words('Thoughts across the years.', { load: true, hi: [2], italic: true })}</h1>
 <p class="lead in d4">Short reflections I shared online between 2018 and 2023, kept exactly as I wrote them at the time, imperfections included. Read in order, they show how my thinking moved from ambition towards compassion, and from blind positivity towards something more honest.</p>
 </div></section>
-<section class="section" style="padding-top:24px"><div class="narrow"><ol class="qline">
-${quotes.map(q => `<li class="rv" id="${esc(q.slug)}"><p class="q-meta"><time datetime="${q.date}">${esc(fmtDate(q.date))}</time> · ${esc(q.theme)}</p>${quoteBlock(q)}<p class="q-links"><a class="link-arrow" href="/quotes/${esc(q.slug)}">${q.reflection ? 'Read my reflection' : 'Share this thought'}</a>${quoteSource(q) ? ` <span class="faint">· ${quoteSource(q)}</span>` : ''}</p></li>`).join('\n')}
+<section class="container" style="padding-bottom:8px">
+<div class="qs-filters" role="group" aria-label="Filter thoughts">
+<div class="qs-chips" data-filter="year" role="group" aria-label="Year"><button type="button" data-value="" aria-pressed="true">All years</button>${[...new Set(quotes.map(q => q.date.slice(0, 4)))].map(y => `<button type="button" data-value="${y}" aria-pressed="false">${y}</button>`).join('')}</div>
+<label class="qs-theme"><span class="sr-only">Theme</span><select data-filter="theme"><option value="">All themes</option>${[...new Set(quotes.map(q => q.theme))].sort().map(t => `<option>${esc(t)}</option>`).join('')}</select></label>
+<p class="qs-count" aria-live="polite">${quotes.length} thoughts</p>
+</div>
+<div class="qs-wrap" data-qstack data-motion="${MOTION}">
+<div class="qs-deck" tabindex="0" role="group" aria-roledescription="card stack" aria-describedby="qs-help"></div>
+<div class="qs-controls"><button type="button" class="btn btn-ghost" data-prev aria-label="Previous thought">←</button><span class="qs-pos" aria-hidden="true"></span><button type="button" class="btn btn-ghost" data-next aria-label="Next thought">→</button><button type="button" class="btn btn-primary" data-open>Read in full</button></div>
+<p id="qs-help" class="qs-help">Drag the top card aside, or use the arrow keys. Press Enter to read it in full. Every thought is also listed below.</p>
+</div>
+<dialog class="qs-dialog" aria-labelledby="qs-d-date">
+<form method="dialog" class="qs-d-close"><button type="submit" aria-label="Close">×</button></form>
+<article class="qs-d-body">
+<p class="qs-d-theme"></p><p class="qs-d-date" id="qs-d-date"></p>
+<div class="qs-d-lines"></div>
+<section class="qs-d-reflect" hidden><h3>Today, I would say</h3><p></p></section>
+<dl class="qs-d-facts"><div><dt>Originally shared</dt><dd class="qs-d-platform"></dd></div><div><dt>Permanent page</dt><dd><a class="qs-d-link" href="/quotes">Open this thought</a></dd></div></dl>
+<div class="qs-d-actions"><button type="button" class="btn btn-ghost" data-d-prev aria-label="Previous thought">←</button><button type="button" class="btn btn-ghost" data-qs-share>Share</button><button type="button" class="btn btn-ghost" data-d-next aria-label="Next thought">→</button></div>
+<p class="qs-d-status" role="status" aria-live="polite"></p>
+</article>
+</dialog>
+<script type="application/json" id="quotes-data">${JSON.stringify(quotes.map(q => ({ slug: q.slug, date: q.date, dateText: fmtDate(q.date), theme: q.theme, lines: q.lines, emphasis: q.emphasis || '', platform: q.platform || '', reflection: q.reflection || '' }))).replace(/</g, '\\u003c')}</script>
+</section>
+<section class="section" style="padding-top:24px"><div class="narrow"><h2 class="sr-only">All thoughts</h2><ol class="qline">
+${quotes.map(q => `<li class="rv" id="${esc(q.slug)}" data-year="${q.date.slice(0, 4)}" data-theme="${esc(q.theme)}"><p class="q-meta"><time datetime="${q.date}">${esc(fmtDate(q.date))}</time> · ${esc(q.theme)}</p>${quoteBlock(q)}<p class="q-links"><a class="link-arrow" href="/quotes/${esc(q.slug)}">${q.reflection ? 'Read my reflection' : 'Share this thought'}</a>${quoteSource(q) ? ` <span class="faint">· ${quoteSource(q)}</span>` : ''}</p></li>`).join('\n')}
 </ol>
 <p class="faint" style="font-size:14px;margin-top:40px">These are my own words from the dates shown, created on YourQuote and shared on <a href="${esc(IG)}" rel="noopener">Instagram</a>.${P.links.yourquote ? ` More on <a href="${esc(P.links.yourquote)}" rel="noopener">YourQuote</a>.` : ''}</p>
 </div></section>
@@ -760,8 +846,24 @@ ${P.cvFile ? `<a class="btn" style="border:2px solid #0B0F14;color:#0B0F14" href
 </div>`
 });
 
+// Architecture demonstration: the component list is server-rendered; assets/arch.js adds the interactive diagram.
+const archSection = (slug, a) => `<section class="arch" id="arch-${esc(slug)}" data-arch aria-labelledby="arch-${esc(slug)}-h">
+<h2 class="rv" id="arch-${esc(slug)}-h">Architecture demonstration</h2>
+<p class="ar-badge"><span aria-hidden="true">◇</span> ${a.srcNote ? 'A simplified illustration of how it works.' : 'An illustration of the documented design.'} Not live activity, not real data, not a screenshot.</p>
+<div class="ar-interactive">
+<div class="ar-stage">
+<div class="ar-toolbar"><button type="button" class="btn btn-ghost" data-play aria-pressed="false"><span aria-hidden="true">▶</span> Play the flow</button><button type="button" class="btn btn-ghost" data-step="-1" aria-label="Previous step">←</button><button type="button" class="btn btn-ghost" data-step="1" aria-label="Next step">→</button><div class="ar-extra"></div></div>
+<svg class="ar-svg" role="group" aria-label="${esc(a.title)} architecture diagram"></svg>
+<p class="ar-hint">Tab or click to select a component. Arrow keys step through the flow.</p>
+</div>
+<div class="ar-detail" aria-live="polite"><p class="ar-d-kicker"></p><h3 class="ar-d-title"></h3><p class="ar-d-status"></p><div class="ar-d-body"></div><p class="ar-d-src"></p></div>
+</div>
+<details class="ar-list"><summary>All components (${a.nodes.length})</summary><ol>${a.nodes.map(n => `<li><strong>${esc(n.t)}</strong> · ${esc(n.s)}${n.body}</li>`).join('')}</ol>${a.srcNote ? `<p class="faint" style="font-size:13px">${esc(a.srcNote)}.</p>` : ''}</details>
+<script type="application/json" class="arch-data">${JSON.stringify(a).replace(/</g, '\\u003c')}</script>
+</section>`;
 const projectPages = featured.filter(p => p.detail).map(p => [`/developer/projects/${p.slug}`, page({
   mode: 'developer', route: `/developer/projects/${p.slug}`, current: '/developer#projects', title: `${p.name} — Aakash Priyadarshi`, desc: p.summary,
+  head: ARCH[p.slug] ? script('arch.js') : '',
   jsonld: [websiteLD, personLD, webPage(`/developer/projects/${p.slug}`, p.name, { about: { '@id': `${URL0}/developer/projects/${p.slug}#code` } }), { '@type': 'SoftwareSourceCode', '@id': `${URL0}/developer/projects/${p.slug}#code`, name: p.name, description: p.summary, author: { '@id': PERSON_ID }, ...(p.repo ? { codeRepository: p.repo } : {}), programmingLanguage: p.stack }],
   body: `<article class="narrow section case" data-view-event="project_view" data-slug="${esc(p.slug)}">
 <p class="breadcrumb in"><a href="/developer#projects">developer</a> / projects / ${esc(p.slug)}</p>
@@ -779,8 +881,9 @@ ${(p.detail.media || []).length ? `<h2 class="rv">${(p.detail.media || []).some(
     : m.type === 'video'
     ? `<figure class="rv"><video src="${esc(m.src)}" controls preload="none"${m.poster ? ` poster="${esc(m.poster)}"` : ''} playsinline></video>${m.caption ? `<figcaption>${esc(m.caption)}</figcaption>` : ''}</figure>`
     : m.type === 'code'
-    ? `<figure class="rv diagram code-diagram"><pre role="img" aria-label="${esc(m.alt || m.caption || 'Architecture diagram')}">${esc(m.text)}</pre>${m.caption ? `<figcaption>${esc(m.caption)}</figcaption>` : ''}</figure>`
+    ? `<figure class="rv diagram code-diagram"><pre role="img" tabindex="0" aria-label="${esc(m.alt || m.caption || 'Architecture diagram')}">${esc(m.text)}</pre>${m.caption ? `<figcaption>${esc(m.caption)}</figcaption>` : ''}</figure>`
     : `<figure class="rv${m.type === 'diagram' ? ' diagram' : ''}"><img src="${esc(m.src)}" alt="${esc(m.alt || '')}" loading="lazy" decoding="async">${m.caption ? `<figcaption>${esc(m.caption)}</figcaption>` : ''}</figure>`).join('')}</div>` : ''}
+${ARCH[p.slug] ? archSection(p.slug, ARCH[p.slug]) : ''}
 ${p.repoNote ? `<p class="faint rv" style="font-size:14px">${esc(p.repoNote)}</p>` : ''}
 <div class="row rv" style="margin-top:36px">${p.repo ? `<a class="btn btn-primary" href="${esc(p.repo)}">View on GitHub</a>` : '<span class="chip">Private · no public repository</span>'}<a class="btn btn-ghost" href="/developer#projects">All projects</a></div>
 </article>`
@@ -849,7 +952,7 @@ const contactPage = mode => page({
 /* ---------------- write ---------------- */
 function writeAll() {
   fs.rmSync(OUT, { recursive: true, force: true });
-  const routes = [['/', home], ['/book', bookPage], ['/about', aboutPage], ['/quotes', quotesPage], ...quotePages, ['/journal', journalPage], ['/read', readPage], ['/events', eventsPage], ['/press', pressPage], ['/privacy', privacyPage], ['/subscribed', subscribedPage], ['/preferences', preferencesPage], ['/contact', contactPage('author')], ['/developer', devPage], ['/developer/contact', contactPage('developer')], ...(researchPage ? [['/developer/research', researchPage]] : []), ...(mediaPage ? [['/developer/media', mediaPage]] : []), ...postPages, ...projectPages];
+  const routes = [['/', home], ['/book', bookPage], ['/about', aboutPage], ['/journey', journeyPage], ['/quotes', quotesPage], ...quotePages, ['/journal', journalPage], ['/read', readPage], ['/events', eventsPage], ['/press', pressPage], ['/privacy', privacyPage], ['/subscribed', subscribedPage], ['/preferences', preferencesPage], ['/contact', contactPage('author')], ['/developer', devPage], ['/developer/contact', contactPage('developer')], ...(researchPage ? [['/developer/research', researchPage]] : []), ...(mediaPage ? [['/developer/media', mediaPage]] : []), ...postPages, ...projectPages];
   for (const [r, html] of routes) {
     const f = r === '/' ? path.join(OUT, 'index.html') : path.join(OUT, r, 'index.html');
     fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, html);

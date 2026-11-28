@@ -29,7 +29,10 @@ Visitor ──► Cloudflare (DNS, proxy, WAF/bot features, edge rate-limit rule
 - **State:** none on disk that matters. The Kit `interests` custom field is the durable record of subscriber topics
   and any unfinished tag work (`a,b;pending:b`). In-memory state (rate limits, idempotency cache, retry queue) may be
   lost on restart by design.
-- **Client:** `assets/site.js` and `assets/site.css`, self-hosted fonts, strict CSP.
+- **Client:** `assets/site.js` and `assets/site.css`, self-hosted fonts, strict CSP. Page-specific modules load only where
+  used (`journey.js` on /journey, `quotes-stack.js` on /quotes, `arch.js` on project pages with a demonstration).
+  Motion (`assets/vendor/motion-14.14.0.min.js`, MIT, pinned, SHA-256 checked by a test) is loaded lazily by those
+  modules and never when `prefers-reduced-motion` is set. Every enhanced page is complete without JavaScript.
 - **Visual identity:** the author / developer dual design, typography, palette, 3D book, reader themes. Preserve it;
   changes to the look need the author's request.
 
@@ -78,8 +81,8 @@ plans, so this workflow is followed by convention, by CodeRabbit's checks and by
 | Command | What it covers |
 | --- | --- |
 | `npm test` | Build/SEO/privacy of the output, the first-chapter launch gate, APIs against mocked Kit/Resend/Turnstile, Playwright browser tests (development server), CSP-enforced production server |
-| `npm run test:unit` | Build, chapter gate and API tests only |
-| `npm run test:ui` / `npm run test:csp` | Browser tests (development / production server) |
+| `npm run test:unit` | Build, chapter gate, visual-feature (journey, quotes, architecture; confidentiality) and API tests |
+| `npm run test:ui` / `npm run test:csp` | Browser tests incl. drag, keyboard, reduced motion (development server) / CSP-enforced production server |
 | `npm run test:docker` | Builds the real Dockerfile, checks the initial build, publishes a scheduled essay as `USER node`, checks it survives a restart |
 | `npm run qa` | Screenshots at 360–1440 px plus overflow, overlapping text, tap-target and axe-core checks → `qa/` |
 
