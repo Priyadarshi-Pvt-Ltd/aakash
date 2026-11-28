@@ -31,6 +31,21 @@
     line.style.transform = '';
     chapters.forEach(function (c) { c.classList.add('tl-static'); });
   }
+  // Fallback independent of IntersectionObserver: anything that is on screen, or that the reader has scrolled past,
+  // is always shown, even if the observer never fires (a hidden or non-rendering view, an old browser, a failed module).
+  function sweep() {
+    for (var i = pending.length - 1; i >= 0; i--) {
+      var el = pending[i];
+      if (el.getBoundingClientRect().top < window.innerHeight * 0.95) {
+        el.style.transition = 'opacity .6s, transform .6s'; el.style.opacity = ''; el.style.transform = '';
+        var ch = el.closest('.tl-ch'); if (ch) ch.classList.add('is-on');
+        pending.splice(i, 1);
+      }
+    }
+  }
+  var ticking = false;
+  window.addEventListener('scroll', function () { if (ticking) return; ticking = true; requestAnimationFrame(function () { ticking = false; sweep(); }); }, { passive: true });
+  setInterval(sweep, 1000);
   var src = tl.getAttribute('data-motion');
   new Promise(function (res, rej) {
     if (window.Motion) return res(window.Motion);
@@ -41,9 +56,10 @@
       M.inView(c, function () {
         c.classList.add('is-on');
         var els = Array.prototype.filter.call(c.querySelectorAll('.tl-body, .tl-media'), function (el) { return pending.indexOf(el) > -1; });
+        els.forEach(function (el) { pending.splice(pending.indexOf(el), 1); });
         if (els.length) M.animate(els, { opacity: [0, 1], transform: ['translateY(28px)', 'translateY(0px)'] }, { duration: 0.9, delay: M.stagger(0.09), ease: ease });
         var frame = c.querySelector('.tl-photo .tl-frame, .tl-book .tl-frame, .tl-type .tl-frame');
-        if (frame && pending.indexOf(c.querySelector('.tl-media')) > -1) M.animate(frame, { clipPath: ['inset(14% 8% 14% 8% round 18px)', 'inset(0% 0% 0% 0% round 18px)'] }, { duration: 1.2, ease: ease });
+        if (frame && els.indexOf(c.querySelector('.tl-media')) > -1) M.animate(frame, { clipPath: ['inset(14% 8% 14% 8% round 18px)', 'inset(0% 0% 0% 0% round 18px)'] }, { duration: 1.2, ease: ease });
       }, { amount: 0.3 });
     });
     document.querySelectorAll('.tl-photo:not(.tl-print) .tl-frame').forEach(function (frame) {
