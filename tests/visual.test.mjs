@@ -71,8 +71,10 @@ test('quotes: the archive, individual URLs and wording are unchanged; the stack 
   }
   // The enhancement is shown only when scripting is enabled, with its space reserved from the first paint.
   const css = fs.readFileSync(path.join(ROOT, 'assets/site.css'), 'utf8');
-  assert.match(css, /\.qs-filters\{display:none/); assert.match(css, /\.qs-wrap\{display:none/);
-  assert.match(css, /@media \(scripting:enabled\)\{\.qs-filters,\.qs-wrap\{display:flex\}\}/);
+  assert.match(css, /\.qs-filters\{display:none/); assert.match(css, /\.qs-stage-wrap\{display:none\}/);
+  assert.match(css, /@media \(scripting:enabled\)\{\.qs-filters\{display:flex\}\.qs-stage-wrap\{display:block\}\}/);
+  assert.match(css, /\.qs-stage\{[^}]*height:540px/); // fixed-size stage: never resizes with the thought's length
+  assert.doesNotMatch(h, /<dialog/);
 });
 
 test('architecture: demonstrations on Browser Studio and Wevory, clearly labelled, readable without script', () => {

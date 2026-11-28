@@ -28,54 +28,84 @@ const scrollThrough = async page => {
 };
 const posIs = (page, text) => page.waitForFunction(t => document.querySelector('.qs-pos').textContent === t, text, { timeout: 5000 });
 
-test('quotes: drag far flings the top card to the back; a short drag springs back; arrows and filters work', async () => {
+const quoteHas = (page, text) => page.waitForFunction(t => document.querySelector('.qs-quote').textContent.includes(t), text, { timeout: 5000 });
+const dragStage = async (page, dx, steps = 20) => {
+  const box = await page.locator('.qs-quote').boundingBox(); const cx = box.x + box.width / 2, cy = box.y + box.height / 2;
+  await page.mouse.move(cx, cy); await page.mouse.down();
+  for (let i = 1; i <= steps; i++) { await page.mouse.move(cx + (dx * i) / steps, cy); await page.waitForTimeout(16); }
+  await page.mouse.up();
+};
+
+test('quotes stage: swipe moves both ways, a short drag springs back, arrows, rail and filters work', async () => {
   const { page, ctx, errors } = await open('/quotes');
   await page.waitForFunction(() => window.Motion, null, { timeout: 8000 });
   const pos = () => page.locator('.qs-pos').textContent();
   assert.equal(await pos(), '1 / 9');
-  const box = await page.locator('.qs-card[data-top]').boundingBox();
-  const cx = box.x + box.width / 2, cy = box.y + box.height / 2;
-  await page.mouse.move(cx, cy); await page.mouse.down();
-  for (let i = 1; i <= 20; i++) { await page.mouse.move(cx + i * 12, cy); await page.waitForTimeout(16); }
-  await page.mouse.up();
-  await posIs(page, '2 / 9');
-  await page.waitForFunction(() => !document.querySelector('.qs-card.dragging'));
-  await page.mouse.move(cx, cy); await page.mouse.down();
-  for (let i = 1; i <= 6; i++) { await page.mouse.move(cx + i * 5, cy); await page.waitForTimeout(30); }
-  await page.mouse.up();
-  await page.waitForFunction(() => { const c = document.querySelector('.qs-card[data-top]'); return c.style.transform === '' && !c.classList.contains('dragging'); });
-  assert.equal(await pos(), '2 / 9');
-  await page.locator('.qs-deck').focus(); await page.keyboard.press('ArrowRight');
-  await posIs(page, '3 / 9');
-  await page.keyboard.press('ArrowLeft');
-  await posIs(page, '2 / 9');
+  await dragStage(page, -240); await posIs(page, '2 / 9'); await quoteHas(page, 'last day of my life');
+  await dragStage(page, 240); await posIs(page, '1 / 9'); await quoteHas(page, 'every race');
+  await dragStage(page, 30, 6);
+  await page.waitForFunction(() => document.querySelector('.qs-quote').style.transform === '');
+  assert.equal(await pos(), '1 / 9');
+  await page.locator('.qs-stage').focus(); await page.keyboard.press('ArrowRight'); await posIs(page, '2 / 9');
+  await page.keyboard.press('End'); await posIs(page, '9 / 9');
+  assert.equal(await page.locator('.qs-year').textContent(), '2023');
+  await page.click('.qs-dot[data-i="5"]'); await posIs(page, '6 / 9'); await quoteHas(page, 'Whenever a person falls');
+  assert.equal(await page.locator('.qs-dot[aria-current="true"]').getAttribute('data-i'), '5');
+  assert.equal(await page.locator('.qs-link').getAttribute('href'), '/quotes/2020-03-06-rise-up-in-a-good-way');
   await page.click('.qs-chips button:has-text("2019")');
   assert.match(await page.locator('.qs-count').textContent(), /^3 thoughts$/);
+  assert.equal(await page.locator('.qs-dot').count(), 3);
   assert.equal(await page.locator('.qline > li:not([hidden])').count(), 3);
   await page.selectOption('[data-filter="theme"]', 'Purpose');
   assert.equal(await page.locator('.qline > li:not([hidden])').count(), 1);
   assert.deepEqual(errors, []); await ctx.close();
 });
 
-test('quotes: reading view opens with Enter, steps between thoughts, links to the permanent page, returns focus', async () => {
+for (const [w, h] of [[1280, 860], [390, 844]]) {
+  test(`quotes stage @${w}px: the stage never changes size and every thought fits without scrolling`, async () => {
+    const { page, ctx, errors } = await open('/quotes', { width: w, height: h, reduce: true });
+    const size0 = await page.locator('.qs-stage').evaluate(e => e.offsetWidth + 'x' + e.offsetHeight);
+    for (let i = 1; i <= 9; i++) {
+      await posIs(page, `${i} / 9`);
+      const m = await page.evaluate(() => { const s = document.querySelector('.qs-stage'), q = document.querySelector('.qs-quote'); return { size: s.offsetWidth + 'x' + s.offsetHeight, over: q.scrollHeight - q.clientHeight }; });
+      assert.equal(m.size, size0, `thought ${i}`);
+      assert.ok(m.over <= 1, `thought ${i} overflows by ${m.over}px`);
+      if (i < 9) await page.click('[data-next]');
+    }
+    assert.deepEqual(errors, []); await ctx.close();
+  });
+}
+
+test('quotes stage: the new thought is always visible after the change animation (desktop and phone)', async () => {
+  for (const [w, h] of [[1280, 860], [390, 844]]) {
+    const { page, ctx, errors } = await open('/quotes', { width: w, height: h });
+    await page.waitForFunction(() => window.Motion, null, { timeout: 8000 });
+    for (const i of [3, 7, 1]) {
+      await page.click(`.qs-dot[data-i="${i}"]`);
+      await posIs(page, `${i + 1} / 9`);
+      await page.waitForFunction(() => { const q = document.querySelector('.qs-quote'), ws = [...q.querySelectorAll('.w')]; return getComputedStyle(q).opacity === '1' && ws.length > 0 && ws.every(x => getComputedStyle(x).opacity === '1'); }, null, { timeout: 6000 });
+    }
+    assert.deepEqual(errors, []); await ctx.close();
+  }
+});
+
+test('quotes stage: changing a filter during the slide-out never leaves the text hidden', async () => {
   const { page, ctx, errors } = await open('/quotes');
-  await page.locator('.qs-deck').focus(); await page.keyboard.press('Enter');
-  await page.waitForFunction(() => document.querySelector('.qs-dialog').open);
-  assert.match(await page.locator('.qs-d-date').textContent(), /3 February 2018/);
-  assert.equal(await page.locator('.qs-d-link').getAttribute('href'), '/quotes/2018-02-03-every-race');
-  await page.click('[data-d-next]');
-  await page.waitForFunction(() => /20 May 2018/.test(document.querySelector('.qs-d-date').textContent));
-  await page.keyboard.press('Escape');
-  await page.waitForFunction(() => document.activeElement.classList.contains('qs-deck'));
+  await page.waitForFunction(() => window.Motion, null, { timeout: 8000 });
+  await page.evaluate(() => { document.querySelector('[data-next]').click(); [...document.querySelectorAll('.qs-chips button')].find(b => b.textContent === '2021').click(); });
+  await page.waitForFunction(() => document.getAnimations().filter(a => a.effect && a.effect.target === document.querySelector('.qs-quote')).every(a => a.playState !== 'running'));
+  await posIs(page, '1 / 2');
+  assert.equal(await page.locator('.qs-quote').evaluate(q => getComputedStyle(q).opacity), '1');
+  await quoteHas(page, 'I know I');
   assert.deepEqual(errors, []); await ctx.close();
 });
 
-test('quotes: with reduced motion, Motion is never loaded and the stack still works', async () => {
+test('quotes stage: with reduced motion, Motion is never loaded and the stage still works', async () => {
   const { page, ctx, errors } = await open('/quotes', { reduce: true });
   await page.waitForLoadState('networkidle');
   assert.equal(await page.evaluate(() => !!window.Motion || !!document.querySelector('script[src*="motion-14"]')), false);
   await page.click('[data-next]');
-  await posIs(page, '2 / 9');
+  await posIs(page, '2 / 9'); await quoteHas(page, 'last day of my life');
   assert.deepEqual(errors, []); await ctx.close();
 });
 
@@ -138,30 +168,25 @@ test('architecture: phone layout and reduced motion (no particles), component li
   assert.deepEqual(errors, []); await ctx.close();
 });
 
-test('quotes: a cancelled pointer gesture (e.g. a touch that becomes a scroll) neither opens nor advances', async () => {
+test('quotes stage: a cancelled pointer gesture (e.g. a touch that becomes a scroll) never changes the thought', async () => {
   const { page, ctx, errors } = await open('/quotes');
   await page.evaluate(() => {
-    const card = document.querySelector('.qs-card[data-top]'), r = card.getBoundingClientRect(), x = r.x + r.width / 2, y = r.y + r.height / 2;
-    const ev = (type, dx) => card.dispatchEvent(new PointerEvent(type, { bubbles: true, pointerId: 7, pointerType: 'touch', isPrimary: true, clientX: x + dx, clientY: y }));
-    ev('pointerdown', 0); ev('pointermove', 3); ev('pointercancel', 3);
+    const el = document.querySelector('.qs-quote'), r = el.getBoundingClientRect(), x = r.x + r.width / 2, y = r.y + r.height / 2;
+    const ev = (type, dx) => el.dispatchEvent(new PointerEvent(type, { bubbles: true, pointerId: 7, pointerType: 'touch', isPrimary: true, clientX: x + dx, clientY: y }));
+    ev('pointerdown', 0); ev('pointermove', -200); ev('pointercancel', -200);
   });
-  assert.equal(await page.evaluate(() => document.querySelector('.qs-dialog').open), false);
   assert.equal(await page.locator('.qs-pos').textContent(), '1 / 9');
-  assert.equal(await page.locator('.qs-card[data-top]').evaluate(c => c.style.transform + '|' + c.classList.contains('dragging')), '|false');
+  assert.equal(await page.locator('.qs-quote').evaluate(c => c.style.transform), '');
   assert.deepEqual(errors, []); await ctx.close();
 });
 
-test('quotes: Share always sends the thought the reading view shows, even if opened mid-fling', async () => {
+test('quotes stage: Share sends the thought on the stage, even while the text is still animating', async () => {
   const { page, ctx, errors } = await open('/quotes', { init: () => { window.__shared = []; Object.defineProperty(navigator, 'share', { value: undefined, configurable: true }); Object.defineProperty(navigator, 'clipboard', { value: { writeText: u => { window.__shared.push(u); return Promise.resolve(); } }, configurable: true }); } });
   await page.waitForFunction(() => window.Motion, null, { timeout: 8000 });
-  await page.locator('.qs-deck').focus();
-  await page.keyboard.press('ArrowRight'); await page.keyboard.press('Enter'); // opens while the fling is still running
-  await page.waitForFunction(() => document.querySelector('.qs-dialog').open);
-  await posIs(page, '2 / 9'); // the stack has moved on underneath
-  const shownHref = await page.locator('.qs-d-link').getAttribute('href');
-  await page.click('[data-qs-share]');
+  await page.evaluate(() => { document.querySelector('[data-next]').click(); document.querySelector('[data-next]').click(); document.querySelector('[data-qs-share]').click(); });
   await page.waitForFunction(() => window.__shared.length === 1);
-  assert.ok((await page.evaluate(() => window.__shared[0])).endsWith(shownHref), 'shared link matches the dialog');
+  assert.ok((await page.evaluate(() => window.__shared[0])).endsWith(await page.locator('.qs-link').getAttribute('href')));
+  await posIs(page, '3 / 9'); await quoteHas(page, 'god singing'); // rapid clicks settle on the latest thought
   assert.deepEqual(errors, []); await ctx.close();
 });
 
