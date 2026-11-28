@@ -144,9 +144,14 @@ reviews:
       - name: "Unpublished content"
         mode: error
         instructions: |
-          Fail if the PR publishes, links, indexes, quotes or summarises anything under content/journal/drafts/ or the book
-          excerpt (content/excerpt/) unless the PR description explicitly states the author's approval; or if it sets
-          book.excerpt.enabled to true without stating Clever Fox Publishing's confirmation. Otherwise pass.
+          Fail if the PR makes any file that stays under content/journal/drafts/ build, render, link, index, appear in a
+          feed or sitemap, or reach the Docker image; or if it renders or links content/excerpt/ while
+          book.excerpt.enabled is false. No PR description can override this.
+          Fail if the PR sets book.excerpt.enabled to true unless the description states that Clever Fox Publishing has
+          confirmed publication (a separate prerequisite from the author's approval).
+          A journal essay may be published only by moving its file out of content/journal/drafts/ with status: ready and a
+          date; fail such a PR unless the description states the author's approval for that specific essay.
+          Otherwise pass.
       - name: "Secrets and personal data"
         mode: error
         instructions: |

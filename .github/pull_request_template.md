@@ -13,6 +13,8 @@
 
 ## Content and privacy
 
-- [ ] No journal draft or the book excerpt is published, linked or quoted (or the author's approval is stated here)
+- [ ] Nothing under `content/journal/drafts/` is built, linked or quoted, and the excerpt stays disabled
+- [ ] If an essay is published (moved out of drafts), the author's approval for that essay is stated here
+- [ ] If the excerpt is enabled, Clever Fox Publishing's confirmation is stated here
 - [ ] No secrets, subscriber data or restricted material
 - [ ] Facts, metrics and media mentions are verifiable
