@@ -7,13 +7,19 @@ No framework and no runtime dependencies. `src/build.mjs` turns `content/` + `as
 `src/server.mjs` serves them (security headers, real 404s) and runs three small APIs. Deployed on Railway from `main`
 via the Dockerfile, behind Cloudflare. `package.json` devDependencies are only for tests and QA.
 
+- **[docs/OPERATIONS.md](docs/OPERATIONS.md)**: architecture, development workflow, deployment, testing, environment
+  variable names and recovery procedures.
+- **[AGENTS.md](AGENTS.md)** / **[CLAUDE.md](CLAUDE.md)**: permanent rules for coding agents (and people): feature branch
+  and PR for every change, CodeRabbit review, green CI, the author's approval before merging, no unapproved content,
+  nothing confidential, no unnecessary architectural changes, keep the visual identity.
+
 ## Edit content (no code needed)
 
 | What | Where |
 | --- | --- |
 | Release wording | `content/site.json` → `book.releaseDisplay`; keep `releaseConfirmed: false` until the date is official (the site then says "Expected mid-December 2026"). Set `true` and fill `releaseDateISO` once confirmed. |
 | ISBN, price, formats, retailer links, trailer, reviews, media kit, book club guide | `content/site.json` → `book` |
-| **Free chapter (on/off)** | `content/site.json` → `book.excerpt.enabled`. The text lives in `content/excerpt/excerpt.md`. `false` keeps the reader page but shows "not published yet", removes it from the sitemap and llms.txt, and marks it noindex. |
+| **First chapter (launch day only)** | Clever Fox allows Chapter One only after the official launch. It goes live only when **both** `book.launchConfirmed` and `book.excerpt.enabled` are `true` (the build fails if `excerpt.enabled` is on without `launchConfirmed`; dates never enable it). The text lives in `content/excerpt/excerpt.md`. Until then `/read` and the book page say "Read the first chapter for free on launch day." with a *Notify me when it's available* form (Kit, Book launches topic), and `/read` is noindex and out of the sitemap. Once live, the chapter is public in the same reader (themes, font size, progress), listed in the sitemap, and ends with a button for every retailer in `book.retailers` that has a URL. See the launch-day steps in docs/OPERATIONS.md. |
 | Events | `content/site.json` → `events` (`authorAttending: true` only once confirmed) |
 | Press coverage, podcasts | `content/site.json` → `press`, `podcasts` |
 | **CV download** | put the PDF at `assets/cv/Aakash-Priyadarshi-CV.pdf`, set `person.cvFile` to `/assets/cv/Aakash-Priyadarshi-CV.pdf` and `person.cvUpdated` (e.g. "November 2026"). Remove home address, date of birth and personal phone number from the PDF first. |
@@ -23,7 +29,7 @@ via the Dockerfile, behind Cloudflare. `package.json` devDependencies are only f
 | Journal essays | see below |
 | Analytics / Search Console | `content/site.json` → `analytics` (Search Console is verified by a DNS TXT record in Cloudflare; nothing to change here) |
 
-Empty values hide their section. Push to `main` and Railway rebuilds.
+Empty values hide their section. Every change goes through a pull request (see CONTRIBUTING.md); merging to `main` deploys.
 
 ## Journal
 
@@ -105,7 +111,7 @@ Campaign link example: `https://aakashpriyadarshi.com/book?utm_source=instagram&
 ```bash
 node src/build.mjs && node src/server.mjs   # http://localhost:8080
 npm install                                 # dev tools only (Playwright, axe-core, Lighthouse)
-npm test                                    # 87 tests: build/SEO, API (mocked Kit/Resend/Turnstile), browser, CSP
+npm test                                    # 114 tests: build/SEO, chapter launch gate, API (mocked Kit/Resend/Turnstile), browser, CSP
 npm run test:csp                            # production server (NODE_ENV=production), CSP enforced, not bypassed
 npm run test:docker                         # builds the production image and publishes a scheduled essay as USER node
 npm run qa                                  # screenshots at 360/390/768/1024/1440 + overflow, overlapping text,

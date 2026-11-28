@@ -45,6 +45,15 @@ const book3d = (alt) => `<div class="book3d in d2" data-book3d>
 <p class="b3-hint" aria-hidden="true"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-3-6.7L21 8"/><path d="M21 3v5h-5"/></svg><span>Drag or tap to turn the book</span></p>
 </div>`;
 const retailersLive = B.retailers.filter(r => r.url);
+/* First chapter: Clever Fox allows it only once the book has officially launched. It goes live only when BOTH
+   book.launchConfirmed (the author's explicit launch confirmation) and book.excerpt.enabled are true. It never turns
+   on from a date: releaseDateISO / releaseDisplay have no effect on it. */
+const excerptFile = path.join(ROOT, 'content/excerpt/excerpt.md');
+if (B.excerpt.enabled === true && B.launchConfirmed !== true) throw new Error('book.excerpt.enabled needs book.launchConfirmed: true (the first chapter may only be published after the official launch)');
+const chapterLive = B.launchConfirmed === true && B.excerpt.enabled === true && fs.existsSync(excerptFile);
+if (chapterLive && !retailersLive.length) console.warn('warning: the first chapter is live but no retailer links are set in book.retailers');
+const PRELAUNCH_LINE = 'Read the first chapter for free on launch day.';
+const notifyChapter = id => signup({ id, choose: [], hidden: ['book_launch'], button: 'Notify me when it’s available' });
 const eventsUp = site.events;
 
 /* ---------------- analytics snippets (only when configured) ---------------- */
@@ -274,9 +283,9 @@ ${marqueeFacts()}
 <div class="row" style="gap:10px">${themes.map((t, i) => `<span class="chip fly" style="--x:${[-80, 60, -40, 90, -60, 40, -90, 70][i]}px;--y:${80 + (i % 3) * 30}px;--r:${[-8, 6, -4, 9, -6, 4, -9, 7][i]}deg;font-size:16px;padding:10px 18px">${esc(t)}</span>`).join('')}</div>
 </div></section>
 <section class="section" style="padding-top:0"><div class="container grid">
-<div class="panel stack rv"><p class="eyebrow">Read before you buy</p><h2 class="h3" style="font-size:28px">${B.excerpt.enabled ? 'Read the first chapter free' : 'A free excerpt is coming'}</h2>
-<p class="muted" style="margin:0">${B.excerpt.enabled ? 'Settle in with the opening pages, in a quiet reader with adjustable text and light, sepia or dark modes.' : 'An excerpt from the book will be published here once it is approved. Join the list to be told when it is ready.'}</p>
-<div class="row">${B.excerpt.enabled ? '<a class="btn btn-primary" href="/read" data-track="excerpt_cta">Start reading</a>' : '<a class="btn btn-ghost" href="#newsletter">Tell me when it’s ready</a>'}</div></div>
+<div class="panel stack rv"><p class="eyebrow">Read before you buy</p><h2 class="h3" style="font-size:28px">${chapterLive ? 'Read the first chapter free' : esc(PRELAUNCH_LINE)}</h2>
+<p class="muted" style="margin:0">${chapterLive ? 'Settle in with the opening pages, in a quiet reader with adjustable text and light, sepia or dark modes.' : 'Chapter One will be free to read here from the day the book launches. Leave your email and you’ll get one note when it’s available.'}</p>
+${chapterLive ? '<div class="row"><a class="btn btn-primary" href="/read" data-track="excerpt_cta">Start reading</a></div>' : notifyChapter('chapter-book')}</div>
 <div class="panel stack rv"><p class="eyebrow">Where to find it</p><h2 class="h3" style="font-size:28px">Book fair & events</h2>
 ${eventsUp.map(eventCard).join('')}
 <p class="muted" style="margin:0;font-size:14px">Author appearances will be announced here if they are confirmed. <a href="/events" class="link-arrow">All events</a></p></div>
@@ -459,10 +468,10 @@ ${shareRow(url, `“${quoteText(q).slice(0, 120)}” — Aakash Priyadarshi`, q.
   })];
 });
 
-const excerptFile = path.join(ROOT, 'content/excerpt/excerpt.md');
-const hasExcerpt = B.excerpt.enabled && fs.existsSync(excerptFile);
+const hasExcerpt = chapterLive;
 const readPage = page({
-  route: '/read', title: `Read an excerpt — ${B.title}`, desc: `Read an excerpt from ${B.title} by Aakash Priyadarshi.`, bare: true, noindex: !hasExcerpt,
+  route: '/read', title: hasExcerpt ? `Read the first chapter — ${B.title}` : `First chapter on launch day — ${B.title}`,
+  desc: hasExcerpt ? `Read the first chapter of ${B.title} by Aakash Priyadarshi, free.` : `The first chapter of ${B.title} will be free to read here on launch day.`, bare: true, noindex: !hasExcerpt,
   body: `<div class="reader" data-theme="light">
 <div class="reader-bar"><div class="inner"><a href="/book">← The book</a>
 <div class="row" style="gap:6px" role="group" aria-label="Reading settings">
@@ -470,11 +479,11 @@ const readPage = page({
 <button type="button" data-theme-btn="light" aria-pressed="true">Light</button><button type="button" data-theme-btn="sepia" aria-pressed="false">Sepia</button><button type="button" data-theme-btn="dark" aria-pressed="false">Dark</button>
 </div></div><div class="reader-progress" aria-hidden="true"></div></div>
 <article class="reader-text">
-<h1>${esc(B.title)}</h1><p class="sub">${hasExcerpt ? esc(B.excerpt.title) : 'Excerpt'} · Aakash Priyadarshi</p>
+<h1>${esc(B.title)}</h1><p class="sub">${hasExcerpt ? esc(B.excerpt.title) : 'Chapter One'} · Aakash Priyadarshi</p>
 ${hasExcerpt ? `<p class="sub read-time">${Math.max(1, Math.round(fs.readFileSync(excerptFile, 'utf8').split(/\s+/).filter(Boolean).length / 230))} min read · free sample</p>` : ''}
 ${hasExcerpt ? (B.excerpt.note ? `<p class="sub" style="font-style:italic">${esc(B.excerpt.note)}</p>` : '') + `<div class="story">${md(fs.readFileSync(excerptFile, 'utf8'))}</div>`
-    : `<div class="reader-end" style="border:0;margin:0"><p style="font-size:20px">The free excerpt isn't published yet.</p><p>It will appear here once it has been approved. Leave your email on the <a href="/book#newsletter" style="color:inherit;text-decoration:underline">book page</a> and you'll be told when it's ready.</p></div>`}
-${hasExcerpt ? `<div class="reader-end"><p class="end-mark" aria-hidden="true">❦</p><p style="font-size:24px;font-family:var(--font-display);margin:0 0 6px">Want to know what happened next?</p><p style="margin:0 0 22px">Aayan’s story continues in <em>${esc(B.title)}</em>${B.releaseStatus === 'upcoming' ? `, ${esc(REL_SHORT)}` : ''}.</p><div class="end-btns">${retailersLive.length ? retailersLive.map(r => `<a class="end-btn" href="${esc(r.url)}" data-track="retailer_click" data-label="${esc(r.name)}">Buy on ${esc(r.name)}</a>`).join('') : `<a class="end-btn" href="/book#newsletter" data-track="excerpt_end_cta">Notify me at launch</a>`}<a class="end-btn ghost" href="/book">About the book</a></div></div>` : ''}
+    : `<div class="reader-end reader-soon" style="border:0;margin:0"><p style="font-size:22px;font-family:var(--font-display);margin:0 0 8px">${esc(PRELAUNCH_LINE)}</p><p style="margin:0 0 22px">Chapter One will appear here, free, from the day the book launches. Leave your email and you’ll get one note when it’s available.</p>${notifyChapter('chapter-read')}</div>`}
+${hasExcerpt ? `<div class="reader-end"><p class="end-mark" aria-hidden="true">❦</p><p style="font-size:24px;font-family:var(--font-display);margin:0 0 6px">Want to know what happened next?</p><p style="margin:0 0 22px">Aayan’s story continues in <em>${esc(B.title)}</em>${B.releaseStatus === 'upcoming' ? `, ${esc(REL_SHORT)}` : ''}.</p><div class="end-btns">${retailersLive.length ? retailersLive.map(r => `<a class="end-btn" href="${esc(r.url)}" rel="noopener" data-track="retailer_click" data-label="${esc(r.name)}">Buy on ${esc(r.name)}</a>`).join('') : `<a class="end-btn" href="/book#newsletter" data-track="excerpt_end_cta">Notify me at launch</a>`}<a class="end-btn ghost" href="/book">About the book</a></div></div>` : ''}
 </article></div>`
 });
 
@@ -885,7 +894,7 @@ This file summarises aakashpriyadarshi.com for AI assistants and search tools. E
 
 When eight-year-old Aarav is told that boys shouldn't cry, he asks his father why. His father answers with the story of Aayan, a college friend who always had a joke ready and seemed to carry happiness wherever he went, yet hid a pain nobody truly understood. As friendship deepens and love enters his life, the truth behind Aayan's smile slowly emerges. Set among Indian friendships and the Himalayas, it is a story about love, loss, healing, and the courage to feel.
 
-The full text of the book is not published online.${B.excerpt && B.excerpt.enabled ? ` A short excerpt is available at ${URL0}/read.` : ''}
+The full text of the book is not published online.${chapterLive ? ` The first chapter is free to read at ${URL0}/read.` : ''}
 ${ev.length ? `\n### Events\n\n${ev.map(e => `- ${e.name}, ${e.location}, ${e.dateDisplay}: ${e.description}${e.authorAttending ? '' : ' The author\'s attendance has not been announced.'}`).join('\n')}\n` : ''}
 ## About the author
 

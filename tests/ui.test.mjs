@@ -159,6 +159,21 @@ test('newsletter form: client validation, then a successful signup through the s
   await ctx.close();
 });
 
+test('before launch, the /read "Notify me when it’s available" form subscribes through Kit with the Book launches topic', async () => {
+  mocks.reset();
+  const { page, ctx, events, errors } = await open('/read');
+  assert.match(await page.locator('.reader-text').innerText(), /Read the first chapter for free on launch day\./);
+  const form = page.locator('form[data-signup="chapter-read"]');
+  await form.locator('input[type=email]').fill('chapter-ui@example.com');
+  await form.locator('input[name=consent]').check();
+  await form.locator('button[type=submit]').click();
+  await page.waitForFunction(() => /inbox/i.test(document.querySelector('form[data-signup="chapter-read"] .form-status').textContent), null, { timeout: 8000 });
+  assert.ok(mocks.state.calls.some(c => c.svc === 'kit' && c.path.startsWith('/forms/')));
+  assert.ok(mocks.state.calls.some(c => c.path === '/tags/26496484/subscribers'), 'tagged Book launches');
+  assert.ok(await sawEvents(events, 'signup_success'));
+  assert.deepEqual(errors, []); await ctx.close();
+});
+
 test('signed copy request records interest', async () => {
   mocks.reset();
   const { page, ctx, events } = await open('/book');

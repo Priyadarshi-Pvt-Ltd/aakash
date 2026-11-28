@@ -415,3 +415,12 @@ details.faq p{margin:14px 0 0;color:var(--muted)}
 
 .prefs-topics{list-style:none;margin:0;padding:0;display:flex;flex-wrap:wrap;gap:10px;justify-content:center}.prefs-topics li{padding:8px 14px;border:1px solid var(--line-2);border-radius:999px;color:var(--fg)}
 [data-prefs] [hidden]{display:none!important}
+/* pre-launch notify form inside the reader: follows the reader's light / sepia / dark palette */
+.reader-soon p{text-indent:0}
+.reader-soon .signup{margin:0 auto;text-align:left}
+.reader .signup input[type=email]{background:color-mix(in srgb,var(--r-fg) 5%,var(--r-bg));color:var(--r-fg);border-color:color-mix(in srgb,var(--r-fg) 28%,transparent)}
+.reader .signup input[type=email]::placeholder{color:var(--r-muted);opacity:1}
+.reader .signup input[type=email]:focus{border-color:#C98A2E}
+.reader .signup .consent,.reader .signup .form-status{color:var(--r-muted)}
+.reader .signup .consent a{color:var(--r-fg)}
+.reader .signup input:-webkit-autofill{-webkit-text-fill-color:var(--r-fg);-webkit-box-shadow:0 0 0 1000px var(--r-bg) inset;box-shadow:0 0 0 1000px var(--r-bg) inset}
