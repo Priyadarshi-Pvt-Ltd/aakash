@@ -67,52 +67,14 @@
         "Offline RL"
       ],
       "summary": "A safety-aware training and evaluation platform for sequential policies and frontier LLMs, run under a deterministic policy gate and a strict verifier.",
-      "repo": "https://github.com/aakash-priyadarshi/skyguard-ai-build-week-submission",
+      "repo": "",
       "detail": {
         "problem": "Models that act over many steps can look capable while quietly taking unsafe actions. Evaluating them needs more than a final score: every action has to be checked against rules that cannot be argued with.",
         "approach": "SkyGuard puts a deterministic policy gate between the policy and the simulated environment, and scores outcomes with a strict verifier rather than a model judge. Sequential policies (including decision-transformer style offline RL) and frontier LLMs are trained and evaluated against the same gate, so their behaviour can be compared on equal terms.",
         "role": "Designed and built the platform: simulation, policy gate, verifier, training and evaluation pipeline, FastAPI backend and Next.js interface.",
-        "results": "Submitted at the end of an AI build week with a recorded evidence package: the test, audit and confidentiality-scan results below come straight from it.",
-        "media": [
-          {
-            "type": "diagram",
-            "src": "/assets/img/projects/skyguard-ai/architecture.svg",
-            "alt": "SkyGuard flow: public scenario evidence feeds a policy candidate (GRU, DT, CQL or external model), then strict response validation and a deterministic policy gate that also takes human approval, then the simulation transition, a strict verifier and replay, comparison and export. A privileged host holds hidden scenario truth and does authoritative grading, and is not visible to the model.",
-            "caption": "Architecture, rendered from the diagram in the project README."
-          }
-        ],
-        "metrics": [
-          {
-            "label": "Python tests (judge package)",
-            "value": "116 passed",
-            "source": "https://github.com/aakash-priyadarshi/skyguard-ai-build-week-submission/blob/main/evidence/build-week-submission.json",
-            "verified": true
-          },
-          {
-            "label": "Dashboard unit tests",
-            "value": "50 passed",
-            "source": "https://github.com/aakash-priyadarshi/skyguard-ai-build-week-submission/blob/main/evidence/build-week-submission.json",
-            "verified": true
-          },
-          {
-            "label": "Playwright browser tests",
-            "value": "13 passed, 0 skipped",
-            "source": "https://github.com/aakash-priyadarshi/skyguard-ai-build-week-submission/blob/main/evidence/build-week-submission.json",
-            "verified": true
-          },
-          {
-            "label": "npm audit",
-            "value": "0 vulnerabilities",
-            "source": "https://github.com/aakash-priyadarshi/skyguard-ai-build-week-submission/blob/main/evidence/build-week-submission.json",
-            "verified": true
-          },
-          {
-            "label": "Confidentiality scan",
-            "value": "0 findings across 167 source files",
-            "source": "https://github.com/aakash-priyadarshi/skyguard-ai-build-week-submission/blob/main/evidence/build-week-submission.json",
-            "verified": true
-          }
-        ]
+        "results": "Built and submitted during an AI build week. The submission package is confidential, so its code, evidence and results are not shared here.",
+        "media": [],
+        "metrics": []
       }
     },
     {
