@@ -64,6 +64,7 @@
 
   /* ---------- animated identity switch between / and /developer ---------- */
   var LABEL = { author: 'Author.', developer: '</developer>' };
+  var skipVT = false;
   function wipe(cls, mode, text) {
     var w = doc.createElement('div'); w.className = 'wipe ' + cls + ' to-' + mode; w.setAttribute('aria-hidden', 'true');
     var p = doc.createElement('p'); p.textContent = text; w.appendChild(p); doc.body.appendChild(w); return w;
@@ -76,16 +77,19 @@
     track('mode_switch', { to: mode });
     if (reduce) return;
     e.preventDefault();
-    ss.set('ap_wipe', mode);
+    ss.set('ap_wipe', mode); skipVT = true;
     wipe('cover', mode, LABEL[mode] || '');
     setTimeout(function () { location.href = a.href; }, 560);
   });
+  // The author/developer switch has its own full-screen wipe, so the page transition is skipped for it.
+  window.addEventListener('pageswap', function (e) { if (skipVT && e.viewTransition) e.viewTransition.skipTransition(); });
+  window.addEventListener('pagereveal', function (e) { if (pending && e.viewTransition) e.viewTransition.skipTransition(); });
   var pending = ss.get('ap_wipe');
   if (pending) {
     ss.del('ap_wipe');
     if (!reduce) { var w = wipe('reveal', pending, ''); setTimeout(function () { w.remove(); }, 900); }
   }
-  window.addEventListener('pageshow', function (e) { if (e.persisted) doc.querySelectorAll('.wipe').forEach(function (w) { w.remove(); }); });
+  window.addEventListener('pageshow', function (e) { if (e.persisted) { skipVT = false; doc.querySelectorAll('.wipe').forEach(function (w) { w.remove(); }); } });
 
 
   /* ---------- Cloudflare Turnstile (explicit render, one widget per form, single-use tokens) ---------- */
@@ -262,7 +266,14 @@
   doc.querySelectorAll('[data-book3d]').forEach(function (el) {
     var b = el.querySelector('.b3'), REST = -18, base = 0;
     var cur = { ry: REST, rx: 0 }, tgt = { ry: REST, rx: 0 }, vel = { ry: 0, rx: 0 };
-    var raf = 0, drag = null, suppress = false, touched = false, area = el.closest('section') || el;
+    var raf = 0, drag = null, suppress = false, touched = false, area = el.closest('section') || el, prx = 0, srx = 0;
+    // Opening shot: the book swings round from its spine to the cover, then a band of light crosses it. Skipped for
+    // reduced motion, below the fold, and when the book has just glided in from another page (a page transition).
+    var fromSite = false; try { fromSite = !!document.referrer && new URL(document.referrer).origin === location.origin && 'CSSViewTransitionRule' in window; } catch (e) {}
+    var opening = !reduce && !fromSite && el.getBoundingClientRect().top < window.innerHeight * 0.8;
+    var openT0 = 0, OPEN_MS = 1500, opened = opening;
+    if (opening) { cur.ry = REST + 96; paint(); setTimeout(function () { el.classList.add('opened'); }, 1050); }
+    el.classList.add('live');
     function paint() {
       b.style.setProperty('--ry', cur.ry.toFixed(2) + 'deg');
       b.style.setProperty('--rx', cur.rx.toFixed(2) + 'deg');
@@ -270,6 +281,12 @@
     }
     function loop() {
       var moving = false;
+      if (opening) { // a slow, eased turn; any touch hands over to the spring
+        if (!openT0) openT0 = performance.now();
+        var t = Math.min(1, (performance.now() - openT0) / OPEN_MS);
+        if (t < 1 && !drag && !touched) { cur.ry = REST + 96 * Math.pow(1 - t, 3); paint(); raf = requestAnimationFrame(loop); return; }
+        opening = false; vel.ry = 0;
+      }
       ['ry', 'rx'].forEach(function (k) {
         if (drag && k === 'ry') { vel.ry = 0; return; }
         vel[k] = (vel[k] + (tgt[k] - cur[k]) * 0.07) * 0.8; cur[k] += vel[k];
@@ -285,6 +302,7 @@
       b.setAttribute('aria-label', side() ? 'Turn the book back to the front cover' : 'Turn the book over to see the back cover');
       go();
     }
+    if (opening) go();
     function touch(how) { if (!touched) { touched = true; el.classList.add('touched'); track('book_turn', { how: how }); } }
     b.addEventListener('click', function () {
       if (suppress) { suppress = false; return; }
@@ -318,15 +336,21 @@
         if (drag || e.pointerType !== 'mouse') return;
         var r = el.getBoundingClientRect(), nx = (e.clientX - (r.left + r.width / 2)) / Math.max(r.width, 300), ny = (e.clientY - (r.top + r.height / 2)) / Math.max(r.height, 400);
         nx = Math.max(-1, Math.min(1, nx)); ny = Math.max(-1, Math.min(1, ny));
-        tgt.tilt = nx * 16; tgt.ry = base + REST + tgt.tilt; tgt.rx = -ny * 9;
+        tgt.tilt = nx * 16; tgt.ry = base + REST + tgt.tilt; prx = -ny * 9; tgt.rx = prx + srx;
         b.style.setProperty('--gx', (50 + nx * 45) + '%'); b.style.setProperty('--gy', (40 + ny * 40) + '%');
         go();
       });
-      area.addEventListener('pointerleave', function () { tgt.tilt = 0; tgt.rx = 0; settle(); });
+      area.addEventListener('pointerleave', function () { tgt.tilt = 0; prx = 0; tgt.rx = srx; settle(); });
+      // As the page scrolls away the book tips back a little, as if being set down.
+      window.addEventListener('scroll', function () {
+        var r = el.getBoundingClientRect(); if (r.bottom < -200 || r.top > window.innerHeight + 200) return;
+        var n = Math.max(0, Math.min(1, window.scrollY / Math.max(r.height, 300))); if (Math.abs(n * 18 - srx) < 0.3) return;
+        srx = n * 18; tgt.rx = prx + srx; go();
+      }, { passive: true });
       // a small "peek" once the book is on screen, so visitors know it turns
       var io = new IntersectionObserver(function (en) {
         if (!en[0].isIntersecting) return; io.disconnect();
-        setTimeout(function () { if (touched || drag) return; tgt.ry = base + REST - 62; go(); setTimeout(function () { if (!touched && !drag) settle(); }, 900); }, 1700);
+        setTimeout(function () { if (touched || drag) return; tgt.ry = base + REST - (opened ? 30 : 62); go(); setTimeout(function () { if (!touched && !drag) settle(); }, 900); }, opened ? 3600 : 1700);
       }, { threshold: 0.6 });
       io.observe(el);
     }

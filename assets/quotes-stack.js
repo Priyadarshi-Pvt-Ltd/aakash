@@ -65,19 +65,24 @@
     var y = q ? q.date.slice(0, 4) : '', yearChanged = yearEl.textContent !== y;
     var motion = animate && M && !reduce;
     if (yearChanged) {
-      yearEl.textContent = y;
-      if (motion) M.animate(yearEl, { opacity: [0, 1], transform: ['translateY(' + (dir < 0 ? -14 : 14) + '%)', 'translateY(0%)'] }, { duration: 0.9, ease: EASE });
+      var old = yearEl.textContent;
+      yearEl.innerHTML = y.split('').map(function (d) { return '<span class="yd">' + d + '</span>'; }).join('');
+      if (motion) {
+        var changed = Array.prototype.filter.call(yearEl.children, function (s, i) { return old.charAt(i) !== s.textContent; });
+        if (changed.length) M.animate(changed, { opacity: [0, 1], transform: ['translateY(' + (dir < 0 ? -32 : 32) + '%)', 'translateY(0%)'] }, { duration: 0.8, delay: M.stagger(0.07), ease: EASE });
+      }
     }
     if (outAnim) { outAnim.cancel(); outAnim = null; } // never leave a finished slide-out holding the text hidden
     if (!motion) return setText(q);
     // The slide-out uses the browser's own animation API and is cancelled after the swap, so it can never leave
     // the new text hidden (a library-held end state could).
     var out = outAnim = quoteEl.animate([{ opacity: 1, transform: 'translateX(0)' }, { opacity: 0, transform: 'translateX(' + (-dir * 36) + 'px)' }], { duration: 160, easing: 'ease-in', fill: 'forwards' });
-    var swap = function () {
-      if (my !== token) return; // a newer thought was requested meanwhile
-      setText(q); reveal(); out.cancel(); if (outAnim === out) outAnim = null;
+    var done = false, swap = function () {
+      if (done || my !== token) return; // already swapped, or a newer thought was requested meanwhile
+      done = true; setText(q); reveal(); out.cancel(); if (outAnim === out) outAnim = null;
     };
     out.finished.then(swap, function () {});
+    setTimeout(swap, 400); // the text must change even where animations never run (a non-rendering view)
   }
   function go(step) { if (view.length < 2) return; idx = (idx + step + view.length) % view.length; show(step, true); track('quote_view', { slug: shown.slug, how: 'stage' }); }
   function goTo(i) { if (i === idx || !view[i]) return; var dir = i > idx ? 1 : -1; idx = i; show(dir, true); track('quote_view', { slug: shown.slug, how: 'rail' }); }

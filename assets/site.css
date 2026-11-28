@@ -589,3 +589,41 @@ details.faq p{margin:14px 0 0;color:var(--muted)}
 @media (max-width:600px){.ar-stage{padding:10px}.ar-extra{margin-left:0}}
 .case .arch{width:min(1136px,calc(100vw - 40px));margin-left:calc(50% - min(568px,calc(50vw - 20px)))}
 .q-links{display:flex;flex-wrap:wrap;align-items:center;column-gap:6px;row-gap:2px}
+
+/* ===== Motion pass ===== */
+/* Page-to-page transitions (browsers without cross-document view transitions simply navigate as before). */
+@media (prefers-reduced-motion:no-preference){@view-transition{navigation:auto}}
+.site-header{view-transition-name:site-header}
+.book3d{view-transition-name:book}
+::view-transition-old(root),::view-transition-new(root){animation-duration:.32s}
+::view-transition-group(book){animation-duration:.7s;animation-timing-function:cubic-bezier(.16,1,.3,1)}
+/* Book: one band of light crosses the cover after the opening spin. */
+.b3-sweep{position:absolute;inset:0;pointer-events:none;background:linear-gradient(105deg,transparent 30%,rgba(255,226,170,.34) 50%,transparent 70%);transform:translateX(-130%);opacity:0}
+.book3d.opened .b3-sweep{animation:b3sweep 1.3s cubic-bezier(.4,0,.2,1) .1s 1 both}
+@keyframes b3sweep{0%{transform:translateX(-130%);opacity:1}99%{transform:translateX(130%);opacity:1}100%{transform:translateX(130%);opacity:0}}
+/* Book page: the tagline arrives on its own, word by word. */
+.tagline-moment{margin:4px 0 6px;font-family:var(--font-display);font-weight:300;font-size:clamp(25px,2.7vw,36px);line-height:1.25;color:var(--accent);text-wrap:balance}
+/* Journey: year numerals roll in as their chapter arrives; a glowing tip leads the golden line. */
+.tl-when .rc{display:inline-block}
+@supports (animation-timeline:view()){
+  @media (prefers-reduced-motion:no-preference){.tl-when .rc{transform-origin:50% 100%;animation:tlroll linear both;animation-timeline:view();animation-range:entry calc(20% + var(--i,0) * 6%) entry calc(75% + var(--i,0) * 6%)}}
+}
+@keyframes tlroll{from{opacity:0;transform:translateY(70%) rotateX(-85deg)}to{opacity:1;transform:none}}
+.tl-tip{display:none;position:absolute;left:50%;top:calc(var(--p,0) * 100%);width:10px;height:10px;margin:-5px 0 0 -5px;border-radius:50%;background:var(--accent-hi);box-shadow:0 0 0 4px color-mix(in srgb,var(--accent) 22%,transparent),0 0 22px 4px var(--accent)}
+.tl-line.has-tip .tl-tip{display:block}
+/* Developer side: a thin teal line traces the card's border on hover or focus. */
+@property --trace{syntax:'<angle>';initial-value:0deg;inherits:false}
+[data-mode="developer"] a.card{position:relative}
+[data-mode="developer"] a.card:hover{border-color:var(--line)}
+[data-mode="developer"] a.card::before{content:"";position:absolute;inset:-1px;border-radius:inherit;padding:1px;background:conic-gradient(from -90deg,var(--accent) var(--trace),transparent 0);-webkit-mask:linear-gradient(#000 0 0) content-box,linear-gradient(#000 0 0);-webkit-mask-composite:xor;mask-composite:exclude;pointer-events:none;transition:--trace .8s cubic-bezier(.16,1,.3,1)}
+[data-mode="developer"] a.card:hover::before,[data-mode="developer"] a.card:focus-visible::before{--trace:360deg}
+@media (prefers-reduced-motion:reduce){[data-mode="developer"] a.card::before{transition:none}.book3d.opened .b3-sweep{animation:none}}
+/* Thoughts stage: only the digits that change roll. */
+.qs-year .yd{display:inline-block}
+/* Until the script takes over, the book waits unseen so its resting pose never flashes before the opening turn; if the
+   script is slow or never arrives, it simply appears after a moment. */
+@media (scripting:enabled) and (prefers-reduced-motion:no-preference){
+  .book3d .b3{transition:opacity .18s ease}
+  .book3d:not(.live) .b3{opacity:0;animation:b3show .3s 1.2s forwards}
+}
+@keyframes b3show{to{opacity:1}}
