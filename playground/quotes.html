@@ -1,0 +1,73 @@
+<!doctype html>
+<html lang="en" data-mode="author">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Thoughts Across the Years · Playground</title>
+<meta name="robots" content="noindex, nofollow">
+<link rel="stylesheet" href="/assets/site.css">
+<link rel="stylesheet" href="/playground/pg.css">
+<link rel="stylesheet" href="/playground/quotes.css">
+<script src="/playground/pg.js"></script>
+<script src="/playground/quotes.js" defer></script>
+</head>
+<body>
+<header class="pg-bar"><span class="tag">Design playground · prototype, not the live site</span>
+<nav aria-label="Concepts"><a href="/playground/">All concepts</a><a href="/playground/timeline.html">Timeline</a><a href="/playground/quotes.html" aria-current="page">Thoughts</a><a href="/playground/architecture.html">Architecture</a></nav>
+<button type="button" data-pg-reduce aria-pressed="false">Reduce motion</button></header>
+
+<main id="main" class="q-page">
+<header class="q-head">
+  <p class="eyebrow">From my notebooks</p>
+  <h1 class="q-title">Thoughts <em>across</em> the years.</h1>
+  <p class="q-lede">Short reflections I shared online between 2018 and 2023, kept exactly as I wrote them at the time, imperfections included.</p>
+</header>
+
+<div class="q-filters" role="group" aria-label="Filter thoughts">
+  <div class="q-chips" data-filter="year" role="group" aria-label="Year"><button type="button" data-value="" aria-pressed="true">All years</button></div>
+  <label class="q-theme"><span class="sr-only">Theme</span><select data-filter="theme"><option value="">All themes</option></select></label>
+  <p class="q-count" aria-live="polite"></p>
+</div>
+
+<section class="q-deck-wrap" aria-label="Card stack" hidden>
+  <div class="q-deck" tabindex="0" aria-roledescription="card stack" aria-describedby="q-deck-help"></div>
+  <div class="q-controls">
+    <button type="button" class="q-btn" data-prev aria-label="Previous thought">←</button>
+    <span class="q-pos" aria-hidden="true"></span>
+    <button type="button" class="q-btn" data-next aria-label="Next thought">→</button>
+    <button type="button" class="q-btn q-open" data-open>Read in full</button>
+  </div>
+  <p id="q-deck-help" class="q-help">Drag the top card aside, or use the arrow keys. Press Enter to read it in full.</p>
+</section>
+
+<section class="q-archive" aria-labelledby="q-archive-h">
+  <h2 id="q-archive-h" class="q-archive-h">The archive</h2>
+  <ol class="q-list"></ol>
+  <noscript><p class="pg-note">The interactive stack needs JavaScript. On the live site this archive is rendered as plain HTML with every thought and its own page.</p></noscript>
+</section>
+
+<dialog class="q-dialog" aria-labelledby="q-d-date">
+  <form method="dialog" class="q-d-close"><button type="submit" aria-label="Close">×</button></form>
+  <article class="q-d-body">
+    <p class="q-d-meta"><span class="q-d-theme"></span></p>
+    <p class="q-d-date" id="q-d-date"></p>
+    <div class="q-d-lines"></div>
+    <dl class="q-d-facts">
+      <div><dt>Originally shared</dt><dd class="q-d-platform"></dd></div>
+      <div class="q-d-src-row"><dt>Source</dt><dd class="q-d-src"></dd></div>
+      <div><dt>Permanent page</dt><dd><a class="q-d-link" href="#"></a></dd></div>
+      <div><dt>Related journal essays</dt><dd class="q-d-related"></dd></div>
+    </dl>
+    <section class="q-d-reflect" hidden><h3>Today, I would say</h3><p></p></section>
+    <p class="q-d-noreflect">Present-day reflection: none written yet. You can add one per thought in <code>content/quotes.json</code> (<code>reflection</code>).</p>
+    <div class="q-d-actions">
+      <button type="button" class="q-btn" data-d-prev aria-label="Previous thought">←</button>
+      <button type="button" class="q-btn" data-share>Share</button>
+      <button type="button" class="q-btn" data-d-next aria-label="Next thought">→</button>
+    </div>
+    <p class="q-d-status" role="status" aria-live="polite"></p>
+  </article>
+</dialog>
+</main>
+</body>
+</html>

@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="en" data-mode="developer">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Architecture demonstrations · Playground</title>
+<meta name="robots" content="noindex, nofollow">
+<link rel="stylesheet" href="/assets/site.css">
+<link rel="stylesheet" href="/playground/pg.css">
+<link rel="stylesheet" href="/playground/architecture.css">
+<script src="/playground/pg.js"></script>
+<script src="/playground/architecture.js" defer></script>
+</head>
+<body>
+<header class="pg-bar"><span class="tag">Design playground · prototype, not the live site</span>
+<nav aria-label="Concepts"><a href="/playground/">All concepts</a><a href="/playground/timeline.html">Timeline</a><a href="/playground/quotes.html">Thoughts</a><a href="/playground/architecture.html" aria-current="page">Architecture</a></nav>
+<button type="button" data-pg-reduce aria-pressed="false">Reduce motion</button></header>
+
+<main id="main" class="ar-page">
+<header class="ar-head">
+  <p class="eyebrow">// architecture demonstrations</p>
+  <h1 class="ar-title">How the systems are built.</h1>
+  <p class="ar-lede">Explorable diagrams of two projects, drawn from the architecture documents in their repositories. Select any component to read what it does.</p>
+  <p class="ar-badge"><span aria-hidden="true">◇</span> Architecture demonstration: an illustration of the documented design. Not live activity, not real data, not application screenshots.</p>
+</header>
+
+<div class="ar-tabs" role="tablist" aria-label="Project">
+  <button type="button" role="tab" id="tab-bs" aria-controls="panel" aria-selected="true" data-spec="bs">Browser Studio</button>
+  <button type="button" role="tab" id="tab-wv" aria-controls="panel" aria-selected="false" data-spec="wv" tabindex="-1">Wevory</button>
+</div>
+
+<section class="ar-panel" id="panel" role="tabpanel" aria-labelledby="tab-bs">
+  <div class="ar-stage">
+    <div class="ar-toolbar">
+      <button type="button" class="ar-btn" data-play aria-pressed="false">▶ Play the flow</button>
+      <button type="button" class="ar-btn" data-step="-1" aria-label="Previous step">←</button>
+      <button type="button" class="ar-btn" data-step="1" aria-label="Next step">→</button>
+      <span class="ar-extra"></span>
+    </div>
+    <div class="ar-svg-wrap"><svg class="ar-svg" role="group" aria-label="Architecture diagram"></svg></div>
+    <p class="ar-hint">Tab or click to select a component. Arrow keys step through the flow.</p>
+  </div>
+  <aside class="ar-detail" aria-live="polite">
+    <p class="ar-d-kicker"></p>
+    <h2 class="ar-d-title"></h2>
+    <p class="ar-d-status"></p>
+    <div class="ar-d-body"></div>
+    <p class="ar-d-src"></p>
+  </aside>
+</section>
+<p class="pg-note ar-foot">Prototype. Component descriptions paraphrase each repository’s architecture document (Browser Studio: ARCHITECTURE.md; Wevory: docs/ARCHITECTURE.md). Components marked “proposed” are designs that are not built.</p>
+</main>
+</body>
+</html>

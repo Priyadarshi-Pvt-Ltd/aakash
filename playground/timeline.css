@@ -1,0 +1,75 @@
+/* Concept 1: A decade in the making. Author theme (dark + gold). Content is fully visible without JavaScript;
+   motion only enhances (line drawing, reveals, parallax) and is skipped for prefers-reduced-motion. */
+.tl-hero{min-height:88vh;display:grid;place-items:center;text-align:center;padding:96px 24px 64px;position:relative;overflow:hidden;
+  background:radial-gradient(60% 50% at 50% 30%,color-mix(in srgb,var(--accent) 10%,transparent),transparent 70%)}
+.tl-hero-in{max-width:820px;display:flex;flex-direction:column;align-items:center;gap:22px}
+.tl-title{font-weight:300;font-size:clamp(48px,8vw,108px);line-height:.98;letter-spacing:-.03em}
+.tl-title em{font-style:italic;color:var(--accent)}
+.tl-lede{font-size:clamp(17px,1.6vw,20px);color:var(--muted);max-width:56ch;margin:0}
+.tl-cue{margin:28px 0 0;font-size:12px;letter-spacing:.2em;text-transform:uppercase;color:var(--faint);display:flex;flex-direction:column;align-items:center;gap:12px}
+.tl-cue span{width:1px;height:56px;background:linear-gradient(var(--accent),transparent);transform-origin:top;animation:tl-cue 2.4s ease-in-out infinite}
+@keyframes tl-cue{0%{transform:scaleY(0)}50%{transform:scaleY(1)}100%{transform:scaleY(1);opacity:0}}
+
+.tl-wrap{position:relative;max-width:1240px;margin:0 auto;padding:40px 32px 120px;display:grid;grid-template-columns:150px 1fr;gap:24px}
+.tl-index{position:sticky;top:96px;align-self:start;font-size:13px}
+.tl-index ol{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:2px;border-left:1px solid var(--line-2)}
+.tl-index a{display:block;padding:6px 0 6px 16px;margin-left:-1px;border-left:2px solid transparent;color:var(--faint);transition:color .3s,border-color .3s}
+.tl-index a:hover{color:var(--fg)}
+.tl-index a[aria-current="step"]{color:var(--accent);border-left-color:var(--accent)}
+
+.tl{list-style:none;margin:0;padding:0;position:relative}
+.tl-line{position:absolute;left:50%;top:0;bottom:0;width:2px;margin-left:-1px;background:var(--line);pointer-events:none}
+.tl-line span{position:absolute;inset:0;background:linear-gradient(180deg,var(--accent-hi),var(--accent) 60%,#C98A2E);transform-origin:top;box-shadow:0 0 18px color-mix(in srgb,var(--accent) 45%,transparent)}
+.tl-ch{position:relative;display:grid;grid-template-columns:1fr 1fr;gap:96px;align-items:center;padding:96px 0;scroll-margin-top:72px}
+.tl-dot{position:absolute;left:50%;top:50%;width:14px;height:14px;margin:-7px 0 0 -7px;border-radius:50%;background:var(--bg);border:2px solid var(--line-2);transition:border-color .5s,box-shadow .5s,background .5s;z-index:1}
+.tl-ch.is-on .tl-dot,.tl-ch.tl-static .tl-dot{border-color:var(--accent);background:var(--accent);box-shadow:0 0 0 6px color-mix(in srgb,var(--accent) 18%,transparent),0 0 24px var(--accent)}
+.tl-ch:nth-child(odd) .tl-text{order:2}
+.tl-ch:nth-child(odd) .tl-media{order:1}
+.tl-text{max-width:480px}
+.tl-ch:nth-child(even) .tl-text{justify-self:end;text-align:right}
+.tl-num{margin:0;font-family:var(--font-mono);font-size:12px;letter-spacing:.08em;text-transform:uppercase;color:var(--faint)}
+.tl-when{margin:10px 0 6px;font-family:var(--font-display);font-style:italic;font-weight:300;font-size:clamp(34px,4vw,54px);line-height:1;color:var(--accent);letter-spacing:-.01em}
+.tl-text h2{font-weight:400;font-size:clamp(26px,2.6vw,36px);line-height:1.15;margin:0 0 18px}
+.tl-body{color:var(--muted);font-size:17px;line-height:1.75;margin:0 0 14px}
+.tl-body em{color:var(--fg)}
+.tl-flag span{display:block;margin-top:8px;font-family:var(--font-mono);font-size:12px;color:var(--accent)}
+
+.tl-media{margin:0;width:100%;max-width:440px}
+.tl-ch:nth-child(odd) .tl-media{justify-self:end}
+.tl-frame{position:relative;overflow:hidden;border-radius:18px;aspect-ratio:4/5;background:var(--surface);border:1px solid var(--line-2)}
+.tl-photo img,.tl-book img{width:100%;height:100%;object-fit:cover}
+.tl-photo .tl-frame img{transform:scale(1.14)}
+.tl-media figcaption{margin-top:12px;font-size:13px;color:var(--faint);font-family:var(--font-mono)}
+.tl-book .tl-frame{aspect-ratio:640/906;max-width:320px;margin-left:auto;border-radius:4px 14px 14px 4px;box-shadow:-18px 30px 60px rgba(0,0,0,.45),inset 4px 0 0 rgba(255,255,255,.06)}
+.tl-missing .tl-frame{display:grid;place-items:center;background:repeating-linear-gradient(135deg,transparent 0 14px,color-mix(in srgb,var(--line) 60%,transparent) 14px 15px);border:1.5px dashed color-mix(in srgb,var(--accent) 45%,transparent)}
+.tl-missing p{margin:0;text-align:center;font-size:14px;color:var(--fg);padding:24px}
+.tl-missing span{color:var(--faint);font-size:13px}
+.tl-type .tl-frame{display:flex;flex-direction:column;justify-content:flex-end;padding:32px;aspect-ratio:5/4;background:linear-gradient(160deg,var(--bg-2),var(--surface))}
+.tl-big{font-family:var(--font-display);font-weight:300;font-size:clamp(48px,6vw,84px);line-height:.95;letter-spacing:-.03em;color:color-mix(in srgb,var(--fg) 88%,transparent)}
+.tl-big i{font-style:normal;color:var(--accent)}
+.tl-big em{color:var(--accent)}
+.tl-cap{margin-top:10px;font-size:13px;color:var(--faint);font-family:var(--font-mono)}
+.tl-quote{padding:40px;border-radius:18px;background:var(--surface);border:1px solid var(--line-2);position:relative}
+.tl-quote::before{content:"“";position:absolute;top:-28px;left:26px;font-family:var(--font-display);font-size:120px;line-height:1;color:var(--accent)}
+.tl-quote blockquote{margin:0;font-family:var(--font-display);font-size:clamp(21px,2vw,27px);line-height:1.4;font-weight:300}
+.tl-quote figcaption{font-family:var(--font-mono)}
+.tl-foot{max-width:1240px;margin:0 auto;padding:0 32px 96px}
+
+/* Mobile and tablet: the line moves to the left edge, one column, no index rail. */
+@media (max-width:900px){
+  .tl-wrap{grid-template-columns:1fr;padding:24px 20px 96px}
+  .tl-index{display:none}
+  .tl-line{left:7px}
+  .tl-ch{grid-template-columns:1fr;gap:28px;padding:56px 0 56px 36px}
+  .tl-dot{left:7px;top:72px}
+  .tl-ch:nth-child(odd) .tl-text,.tl-ch:nth-child(even) .tl-text{order:1;justify-self:start;text-align:left}
+  .tl-ch .tl-media,.tl-ch:nth-child(odd) .tl-media{order:2;justify-self:start;max-width:420px}
+  .tl-book .tl-frame{margin-left:0}
+}
+
+/* Motion states. JS adds .tl-anim to <html> only when motion is allowed; content is visible otherwise. */
+.tl-anim .tl-ch .tl-body,.tl-anim .tl-ch .tl-media{will-change:transform,opacity}
+@media (prefers-reduced-motion:reduce){.tl-cue span{animation:none}}
+[data-force-reduce] .tl-cue span{animation:none}
+.tl-index a{text-decoration:none!important}
+@media (max-width:900px){.tl-missing .tl-frame,.tl-type .tl-frame{aspect-ratio:16/9}.tl-photo{max-width:340px}}

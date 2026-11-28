@@ -16,7 +16,9 @@
     "qa": "node tools/qa.mjs",
     "og:quotes": "node tools/og-quotes.mjs",
     "test:csp": "node --test tests/csp.test.mjs",
-    "test:docker": "node --test tests/docker.test.mjs"
+    "test:docker": "node --test tests/docker.test.mjs",
+    "playground": "node tools/playground.mjs",
+    "playground:bundle": "node tools/playground.mjs --bundle"
   },
   "devDependencies": {
     "axe-core": "^4.14.1",
