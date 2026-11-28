@@ -242,3 +242,12 @@ test('new author portrait: About page, Person JSON-LD and the press kit', () => 
   assert.match(press, /\/assets\/press\/author-portrait\.jpg/); assert.match(press, /\/assets\/press\/author-photo\.jpg/);
   for (const f of ['assets/img/author-portrait.jpg', 'assets/img/author-portrait.webp', 'assets/press/author-portrait.jpg']) assert.ok(fs.existsSync(path.join(ROOT, f)), f);
 });
+
+test('social profiles: Facebook and Linktree are in the author footer and in the structured data', () => {
+  const home = fs.readFileSync(path.join(DIST, 'index.html'), 'utf8');
+  assert.match(home, /<a href="https:\/\/www\.facebook\.com\/IamPriyadarshi\/" rel="me">Facebook<\/a>/);
+  assert.match(home, /<a href="https:\/\/linktr\.ee\/aakashPriyadarshi" rel="me">Linktree<\/a>/);
+  const sameAs = home.match(/"sameAs":\[[^\]]*\]/)[0];
+  assert.match(sameAs, /facebook\.com\/IamPriyadarshi/); assert.match(sameAs, /linktr\.ee\/aakashPriyadarshi/);
+  assert.doesNotMatch(fs.readFileSync(path.join(DIST, 'developer/index.html'), 'utf8'), />Facebook<\/a>/);
+});
