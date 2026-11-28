@@ -9,8 +9,10 @@ export const ROOT = path.resolve(path.dirname(new URL(import.meta.url).pathname)
 export const DIST = path.join(ROOT, 'dist');
 
 export function build(env = {}) {
-  execFileSync(process.execPath, [path.join(ROOT, 'src/build.mjs')], { cwd: ROOT, env: { ...process.env, ...env }, stdio: 'pipe' });
-  return JSON.parse(fs.readFileSync(path.join(env.DIST_DIR || DIST, '.routes.json'), 'utf8'));
+  const merged = { ...process.env, ...env };
+  const out = path.resolve(merged.DIST_DIR || path.join(ROOT, 'dist')); // same rule as src/build.mjs
+  execFileSync(process.execPath, [path.join(ROOT, 'src/build.mjs')], { cwd: ROOT, env: merged, stdio: 'pipe' });
+  return JSON.parse(fs.readFileSync(path.join(out, '.routes.json'), 'utf8'));
 }
 
 const readBody = req => new Promise(r => { let b = ''; req.on('data', c => b += c); req.on('end', () => r(b)); });
@@ -69,25 +71,26 @@ export async function startMocks() {
       if (kp === '/subscribers' && req.method === 'GET') {
         if (K.lookupFail) return send(500, {});
         const e = url.searchParams.get('email_address');
-        const s = K.staleList.get(e) || findSub(e); // staleList simulates Kit's list endpoint lagging behind writes
+        const s = K.staleList.has(e) ? K.staleList.get(e) : findSub(e); // staleList simulates Kit's list lagging (null = not listed yet)
         return send(200, { subscribers: s ? [s] : [] });
       }
       if (kp === '/subscribers' && req.method === 'POST') {
         let s = K.subscribers.get(body.email_address);
-        if (K.fieldFail && body.fields) return send(500, {});
-        if (!s) { s = { id: nextId++, email_address: body.email_address, state: body.state, fields: { ...(body.fields || {}) }, tags: [] }; K.subscribers.set(body.email_address, s); }
-        else { s.state = body.state; Object.assign(s.fields, body.fields || {}); }
-        return send(201, { subscriber: s });
+        // Kit v4 upsert: a new record returns 201; an existing one keeps its state and returns 200
+        if (!s) { s = { id: nextId++, email_address: body.email_address, state: body.state, fields: { ...(body.fields || {}) }, tags: [] }; K.subscribers.set(body.email_address, s); return send(201, { subscriber: s }); }
+        Object.assign(s.fields, body.fields || {});
+        return send(200, { subscriber: s });
       }
       const byId = id => [...K.subscribers.values(), ...(K.listPages || []).flat()].find(s => s.id === Number(id));
       const one = kp.match(/^\/subscribers\/(\d+)(\/tags)?$/);
       if (one && req.method === 'GET') {
         if (K.byIdGate) await K.byIdGate; // lets a test hold authoritative reads (used by retries) until it is ready
         const s = byId(one[1]); if (!s) return send(404, { errors: ['Not Found'] });
+        if (one[2] && s.tagPages) { const idx = Number(url.searchParams.get('after') || 0); return send(200, { tags: s.tagPages[idx] || [], pagination: { has_next_page: idx + 1 < s.tagPages.length, end_cursor: String(idx + 1) } }); }
         return one[2] ? send(200, { tags: s.tags || [] }) : send(200, { subscriber: { id: s.id, email_address: s.email_address, state: s.state, fields: s.fields } });
       }
       const put = kp.match(/^\/subscribers\/(\d+)$/);
-      if (put && req.method === 'PUT') { if (K.fieldFail) return send(500, {}); for (const s of [...K.subscribers.values(), ...(K.listPages || []).flat()]) if (s.id === Number(put[1])) Object.assign(s.fields, body.fields || {}); return send(200, {}); }
+      if (put && req.method === 'PUT') { if (K.fieldFail || (K.putFail || []).shift()) return send(500, {}); for (const s of [...K.subscribers.values(), ...(K.listPages || []).flat()]) if (s.id === Number(put[1])) Object.assign(s.fields, body.fields || {}); return send(200, {}); }
       if (/^\/forms\/\d+\/subscribers$/.test(kp)) { const s = K.subscribers.get(body.email_address); return send(201, { subscriber: s || { state: 'inactive' } }); }
       const tg = kp.match(/^\/tags\/(\d+)\/subscribers$/);
       if (tg && req.method === 'POST') {

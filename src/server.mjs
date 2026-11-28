@@ -269,10 +269,25 @@ async function readSub(email, id) {
     id = (found.data?.subscribers || [])[0]?.id;
     if (!id) return { ok: true, sub: null };
   }
-  const [one, tags] = await Promise.all([kit('GET', `/subscribers/${id}`), kit('GET', `/subscribers/${id}/tags?per_page=1000`)]);
-  if (!one.ok || !tags.ok) return { ok: false };
+  const one = await kit('GET', `/subscribers/${id}`);
+  if (one.status === 404) return { ok: true, sub: null };
+  if (!one.ok) return { ok: false };
+  const tags = await tagsOf(id);
+  if (!tags) return { ok: false };
   const sub = one.data?.subscriber;
-  return { ok: true, sub: sub ? { ...sub, email_address: sub.email_address || email, tags: tags.data?.tags || [] } : null };
+  return { ok: true, sub: sub ? { ...sub, email_address: sub.email_address || email, tags } : null };
+}
+// Every tag page (cursor pagination, 1000 per page); null if any page fails, so callers never act on a partial list.
+async function tagsOf(id) {
+  const all = []; let after = '';
+  for (let page = 0; page < 20; page++) {
+    const r = await kit('GET', `/subscribers/${id}/tags?per_page=1000${after ? '&after=' + encodeURIComponent(after) : ''}`);
+    if (!r.ok) return null;
+    all.push(...(r.data?.tags || []));
+    if (!r.data?.pagination?.has_next_page) return all;
+    after = r.data.pagination.end_cursor;
+  }
+  return null;
 }
 
 // Signed, expiring tokens for preference confirmations (HMAC with a key derived from server-side secrets).
@@ -293,7 +308,9 @@ function verifyPrefs(token) {
 }
 
 // Applies only the outstanding additions of a freshly read subscriber, recording progress in the field. Always called
-// inside serial(email). Returns the additions that are still outstanding.
+// inside serial(email). Returns { left: additions still outstanding, saved: whether progress was recorded in Kit }.
+// When the progress write fails, the caller keeps the work queued: the next pass re-reads, skips tags already held and
+// writes the progress again.
 async function settle(sub) {
   const topics = interestsOf(sub), have = new Set(taggedOf(sub));
   const before = outstandingOf(sub), left = [];
@@ -302,11 +319,12 @@ async function settle(sub) {
     const r = await kit('POST', `/tags/${TAGS[k]}/subscribers`, { email_address: sub.email_address }, { retries: 1 });
     if (!r.ok) left.push(k);
   }
+  let saved = true;
   if (left.length !== before.length) {
     const r = await kit('PUT', `/subscribers/${sub.id}`, { fields: { [KIT_INTERESTS_FIELD]: encodeField(topics, left) } }, { retries: 1 });
-    if (!r.ok) log('kit_write_queued', { write: 'progress', status: r.status }); // harmless: replaying a held tag is skipped next time
+    if (!r.ok) { saved = false; log('kit_write_queued', { write: 'progress', status: r.status }); }
   }
-  return left;
+  return { left, saved };
 }
 const RETRY_BASE = Number(env('KIT_RETRY_BASE_MS', 60000));
 const queue = (email, id) => { const k = sha(email); if (!jobs.has(k)) jobs.set(k, { email, id, attempts: 0, next: Date.now() + RETRY_BASE }); };
@@ -324,7 +342,8 @@ async function runJobs() {
         if (!ok || !sub) return 'retry';           // Kit unavailable, or the record not visible yet: try again later
         if (!live(sub)) return 'unsubscribed';   // unsubscribed, bounced or complained since: do nothing
         if (!isPending(sub)) return 'not_pending'; // settled meanwhile, or edited in Kit: never write stale topics
-        return (await settle(sub)).length ? 'retry' : 'done';
+        const { left, saved } = await settle(sub);
+        return left.length || !saved ? 'retry' : 'done';
       });
       if (result === 'done') { jobs.delete(key); log('kit_write_recovered', { attempts: job.attempts + 1 }); }
       else if (result !== 'retry') { jobs.delete(key); log('kit_retry_dropped', { reason: result, attempts: job.attempts + 1 }); }
@@ -355,7 +374,9 @@ async function reconcileTags() {
           const { ok, sub: cur } = await readSub(s.email_address, s.id); // authoritative re-read: the list page may be stale
           if (!ok || !cur) return 1;
           if (!live(cur) || !isPending(cur)) return 0;
-          return (await settle(cur)).length;
+          const { left, saved } = await settle(cur);
+          if (left.length || !saved) queue(s.email_address, s.id);
+          return left.length;
         });
         out ? failedCount++ : fixed++;
       }
@@ -398,6 +419,31 @@ async function subscribe(req, res) {
   return json(res, out.status, out.body);
 }
 
+// An address already on the list (active or pending): prove ownership before changing anything.
+async function existingFlow(existing, { email, firstName, interests, referrer, form, ok, unavailable }) {
+  const prior = existing.state;
+  // Existing address: prove ownership before changing anything. Compare with the tags actually held in Kit.
+  const have = new Set([...taggedOf(existing), ...outstandingOf(existing)]); // settled field values don't count: tags are the truth
+  const added = interests.filter(k => !have.has(k));
+  if (prior === 'inactive') {
+    // Still unconfirmed: re-send Kit's own confirmation email (no other changes).
+    const again = await kit('POST', `/forms/${KIT_FORM}/subscribers`, { email_address: email, referrer });
+    if (!again.ok) { log('signup_error', { step: 'form', status: again.status, err: again.error || null }); return unavailable; }
+  }
+  if (added.length) {
+    if (!resendReady) { log('prefs_unavailable', { prior }); }
+    else {
+      const link = `${CANONICAL.origin}/preferences#t=${encodeURIComponent(signPrefs(email, added.sort()))}`;
+      const names = { book_launch: 'Book launches', author_updates: 'Author updates', signed_copies: 'Signed copies', events: 'Events', technical_articles: 'Technical articles' };
+      const r = await sendMail({ to: [email], subject: 'Confirm your email preferences', idem: sha('prefs|' + email + '|' + added.join(',') + '|' + new Date().toISOString().slice(0, 10)), noReplyTo: true,
+        text: `Hello${firstName ? ' ' + firstName : ''},\n\nSomeone (hopefully you) asked to add these topics to your subscription on ${CANONICAL.host}:\n\n${added.map(k => '• ' + names[k]).join('\n')}\n\nTo confirm, open this link within 3 days and press "Confirm":\n${link}\n\nIf this wasn't you, ignore this email and nothing will change.\n\n— Aakash Priyadarshi` });
+      if (!r.ok) log('prefs_mail_failed', { status: r.status });
+    }
+  }
+  log('signup_existing', { form, prior, newTopics: added.length });
+  return ok();
+}
+
 async function doSubscribe({ email, firstName, interests, referrer, form }) {
   const unavailable = { status: 502, body: { error: 'We could not complete your sign-up just now. Please try again in a moment.', code: 'kit_error' } };
   const found = await lookup(email);
@@ -410,44 +456,28 @@ async function doSubscribe({ email, firstName, interests, referrer, form }) {
   }
   const ok = (extra = {}) => ({ status: 200, body: { ok: true, state: 'pending', partial: false, message: PENDING_MSG, ...extra } });
 
-  if (prior === 'active' || prior === 'inactive') {
-    // Existing address: prove ownership before changing anything. Compare with the tags actually held in Kit.
-    const have = new Set([...taggedOf(existing), ...outstandingOf(existing)]); // settled field values don't count: tags are the truth
-    const added = interests.filter(k => !have.has(k));
-    if (prior === 'inactive') {
-      // Still unconfirmed: re-send Kit's own confirmation email (no other changes).
-      const again = await kit('POST', `/forms/${KIT_FORM}/subscribers`, { email_address: email, referrer });
-      if (!again.ok) { log('signup_error', { step: 'form', status: again.status, err: again.error || null }); return unavailable; }
-    }
-    if (added.length) {
-      if (!resendReady) { log('prefs_unavailable', { prior }); }
-      else {
-        const link = `${CANONICAL.origin}/preferences#t=${encodeURIComponent(signPrefs(email, added.sort()))}`;
-        const names = { book_launch: 'Book launches', author_updates: 'Author updates', signed_copies: 'Signed copies', events: 'Events', technical_articles: 'Technical articles' };
-        const r = await sendMail({ to: [email], subject: 'Confirm your email preferences', idem: sha('prefs|' + email + '|' + added.join(',') + '|' + new Date().toISOString().slice(0, 10)), noReplyTo: true,
-          text: `Hello${firstName ? ' ' + firstName : ''},\n\nSomeone (hopefully you) asked to add these topics to your subscription on ${CANONICAL.host}:\n\n${added.map(k => '• ' + names[k]).join('\n')}\n\nTo confirm, open this link within 3 days and press "Confirm":\n${link}\n\nIf this wasn't you, ignore this email and nothing will change.\n\n— Aakash Priyadarshi` });
-        if (!r.ok) log('prefs_mail_failed', { status: r.status });
-      }
-    }
-    log('signup_existing', { form, prior, newTopics: added.length });
-    return ok();
-  }
+  if (prior === 'active' || prior === 'inactive') return await existingFlow(existing, { email, firstName, interests, referrer, form, ok, unavailable });
 
-  // New address, or previously unsubscribed: create with the pending marker in the same call, then double opt-in.
+  // New address, or previously unsubscribed. Kit's create is an upsert, and the list lookup above can lag behind, so the
+  // create call carries no preferences: its answer tells us whether the record already existed (200) or is new (201).
   const pendingValue = encodeField(interests, interests);
-  const created = await kit('POST', '/subscribers', { email_address: email, ...(firstName ? { first_name: firstName } : {}), state: 'inactive', fields: { [KIT_INTERESTS_FIELD]: pendingValue } });
+  const created = await kit('POST', '/subscribers', { email_address: email, ...(firstName ? { first_name: firstName } : {}), state: 'inactive' });
   if (!created.ok) { log('signup_error', { step: 'create', status: created.status, err: created.error || null }); return unavailable; }
   const sub = created.data?.subscriber;
   if (!sub?.id) { log('signup_error', { step: 'create', status: created.status, err: 'no_id' }); return unavailable; }
-  if (fieldOf(sub) !== pendingValue) {
-    // Kit returned the record without our field (re-subscription of an old record): write it before going further.
-    const w = await kit('PUT', `/subscribers/${sub.id}`, { fields: { [KIT_INTERESTS_FIELD]: pendingValue } }, { retries: 2 });
-    if (!w.ok) { log('signup_error', { step: 'field', status: w.status }); return unavailable; }
+  if (SUPPRESSED.has(sub.state)) { log('signup_suppressed', { form, prior: sub.state }); return { status: 409, body: { error: `This address can't be added automatically. If you'd like to subscribe, please email ${MAIL_TO[0]}.`, code: 'suppressed' } }; }
+  if (created.status !== 201 && live(sub)) {
+    // Already on the list after all (the lookup was stale): treat it as an existing address, which needs email confirmation.
+    const fresh = await readSub(email, sub.id);
+    if (!fresh.ok || !fresh.sub) { log('signup_error', { step: 'reread', status: 0 }); return unavailable; }
+    return await existingFlow(fresh.sub, { email, firstName, interests, referrer, form, ok, unavailable });
   }
+  const w = await kit('PUT', `/subscribers/${sub.id}`, { fields: { [KIT_INTERESTS_FIELD]: pendingValue } }, { retries: 2 });
+  if (!w.ok) { log('signup_error', { step: 'field', status: w.status }); return unavailable; } // no form or tags without the durable record
   const added = await kit('POST', `/forms/${KIT_FORM}/subscribers`, { email_address: email, referrer });
   if (!added.ok) { log('signup_error', { step: 'form', status: added.status, err: added.error || null }); return unavailable; }
-  const failed = await settle({ ...sub, email_address: email, tags: existing?.tags || [], fields: { [KIT_INTERESTS_FIELD]: pendingValue } });
-  if (failed.length) queue(email, sub.id);
+  const { left: failed, saved } = await settle({ ...sub, email_address: email, tags: existing?.tags || [], fields: { [KIT_INTERESTS_FIELD]: pendingValue } });
+  if (failed.length || !saved) queue(email, sub.id);
   log(failed.length ? 'signup_partial' : 'signup_ok', { form, interests, prior, tagsFailed: failed });
   if (resendReady) {
     const alertFor = interests.filter(k => k === 'signed_copies' || k === 'events');
@@ -491,12 +521,12 @@ async function preferencesConfirm(req, res) {
     const pendingValue = encodeField([...held, ...outstanding, ...d.i], outstanding);
     const w = await kit('PUT', `/subscribers/${sub.id}`, { fields: { [KIT_INTERESTS_FIELD]: pendingValue } }, { retries: 2 });
     if (!w.ok) { log('prefs_error', { step: 'field', status: w.status }); return 'error'; }  // nothing changed; the link still works
-    const failed = await settle({ ...sub, fields: { [KIT_INTERESTS_FIELD]: pendingValue } });
-    if (failed.length) queue(d.e, sub.id);
+    const { left: failed, saved } = await settle({ ...sub, fields: { [KIT_INTERESTS_FIELD]: pendingValue } });
+    if (failed.length || !saved) queue(d.e, sub.id);
     log('prefs_confirmed', { topics: d.i, tagsFailed: failed });
-    return 'updated';
+    return failed.length ? 'pending' : 'updated'; // pending: saved in Kit, some topics will be applied shortly
   });
-  return json(res, out === 'error' ? 502 : 200, { ok: out === 'updated', state: out });
+  return json(res, out === 'error' ? 502 : 200, { ok: out === 'updated' || out === 'pending', state: out });
 }
 
 /* ---------- Resend ---------- */
@@ -646,7 +676,11 @@ function checkSchedule() {
     try {
       if (code !== 0) throw new Error('build exit ' + code + ': ' + errTail.replace(/\s+/g, ' ').trim());
       if (!fs.existsSync(path.join(next, 'index.html'))) throw new Error('build produced no index.html');
-    } catch (e) { log('scheduled_publish_failed', { msg: String(e.message).slice(0, 300) }); fs.rmSync(next, { recursive: true, force: true }); rebuilding = false; return; }
+    } catch (e) {
+      log('scheduled_publish_failed', { msg: String(e.message).slice(0, 300) });
+      try { fs.rmSync(next, { recursive: true, force: true }); } catch {} // best effort; the active build is untouched
+      rebuilding = false; return;
+    }
     // The new build is complete: switch to it. Removing the previous runtime build is best-effort and can never undo the switch.
     const prev = DIST; DIST = next; cache.clear(); rebuilding = false;
     log('scheduled_publish', { date: sch.next });

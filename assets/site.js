@@ -186,26 +186,43 @@
     var say = function (text, state) { status.textContent = text; home.hidden = false; track('prefs_page_view', { state: state }); };
     var expired = 'That link has expired or is not valid. Sign up again on the site and a new link will be sent.';
     if (!t) return say(expired, 'expired');
+    var busy = 'Too many attempts. Please wait a few minutes and try again.', unreachable = 'We could not check your link just now. Please try again in a few minutes.';
     fetch('/api/preferences/status?t=' + encodeURIComponent(t), { headers: { Accept: 'application/json' } })
-      .then(function (r) { return r.json(); })
+      .then(function (r) {
+        if (r.status === 429) return { ok: false, state: 'rate_limited' };
+        if (!r.ok) return { ok: false, state: 'error' };
+        return r.json();
+      })
       .then(function (j) {
-        if (!j.ok) return say(j.state === 'rate_limited' ? 'Too many attempts. Please wait a few minutes and try again.' : expired, j.state || 'expired');
+        if (!j.ok) return say(j.state === 'rate_limited' ? busy : j.state === 'expired' ? expired : unreachable, j.state || 'error');
         status.textContent = 'Add these topics to the subscription for ' + j.email + '?';
         list.innerHTML = ''; j.topics.forEach(function (n) { var li = doc.createElement('li'); li.textContent = n; list.appendChild(li); });
         list.hidden = false; btn.hidden = false; track('prefs_page_view', { state: 'ready' });
       })
-      .catch(function () { say('Something went wrong while checking your link. Please try again later.', 'error'); });
+      .catch(function () { say(unreachable, 'error'); });
     btn.addEventListener('click', function () {
       btn.setAttribute('aria-disabled', 'true'); btn.disabled = true; status.textContent = 'Saving…';
+      var unsure = 'We could not confirm whether your topics were saved. It is safe to press Confirm again.';
       fetch('/api/preferences', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ t: t }) })
-        .then(function (r) { return r.json().catch(function () { return {}; }); })
-        .then(function (j) {
-          btn.hidden = true; list.hidden = j.state !== 'updated';
-          var text = { updated: 'Done. Your email preferences are updated. Thank you!', expired: expired, gone: 'This address is no longer subscribed, so nothing was changed. You can sign up again on the site.' }[j.state] || 'Something went wrong while saving. Nothing was changed; please try the link again later.';
-          say(text, j.state || 'error');
-          if (j.state !== 'updated') { btn.hidden = false; btn.disabled = false; btn.removeAttribute('aria-disabled'); if (j.state === 'expired' || j.state === 'gone') btn.hidden = true; }
+        .then(function (r) {
+          if (r.status === 429) return { state: 'rate_limited' };
+          return r.json().catch(function () { return { state: 'unknown' }; }).then(function (j) { return r.ok ? j : { state: j.state === 'error' ? 'error' : 'unknown' }; });
         })
-        .catch(function () { status.textContent = 'Something went wrong while saving. Nothing was changed; please try again.'; btn.disabled = false; btn.removeAttribute('aria-disabled'); });
+        .then(function (j) {
+          var done = j.state === 'updated' || j.state === 'pending';
+          var text = {
+            updated: 'Done. Your email preferences are updated. Thank you!',
+            pending: 'Saved. Your new topics will be added within a few minutes. Thank you!',
+            expired: expired,
+            gone: 'This address is no longer subscribed, so nothing was changed. You can sign up again on the site.',
+            error: 'We could not save your topics just now, so nothing was changed. Please try again in a few minutes.',
+            rate_limited: busy
+          }[j.state] || unsure;
+          say(text, j.state || 'unknown');
+          btn.hidden = done || j.state === 'expired' || j.state === 'gone'; list.hidden = !done && btn.hidden;
+          if (!btn.hidden) { btn.disabled = false; btn.removeAttribute('aria-disabled'); }
+        })
+        .catch(function () { say(unsure, 'unknown'); btn.disabled = false; btn.removeAttribute('aria-disabled'); });
     });
   })();
 

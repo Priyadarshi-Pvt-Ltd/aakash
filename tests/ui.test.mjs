@@ -224,10 +224,11 @@ test('[final #2] /preferences: the link only shows the topics; Confirm (POST) ap
   assert.equal(await page.textContent('[data-prefs-topics]'), 'Events');
   assert.equal(new URL(page.url()).hash, '', 'token removed from the address bar');
   assert.equal(mocks.state.kit.subscribers.get('uiowner@example.com').fields.interests, 'book_launch', 'viewing changes nothing');
+  const tracked = page.waitForRequest(r => r.url().endsWith('/api/event') && /"prefs_page_view"/.test(r.postData() || '') && /"updated"/.test(r.postData() || ''));
   await page.click('[data-prefs-confirm]');
   await page.waitForFunction(() => /Done/.test(document.querySelector('[data-prefs-status]').textContent));
+  await tracked; // the confirmation itself is tracked with state "updated" (not just the page load)
   assert.equal(mocks.state.kit.subscribers.get('uiowner@example.com').fields.interests, 'book_launch,events');
-  assert.ok(await sawEvents(events, 'prefs_page_view'));
   assert.deepEqual(errors, []);
   await ctx.close();
 });
