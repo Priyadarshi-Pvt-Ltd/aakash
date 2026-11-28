@@ -125,7 +125,7 @@ ${mode === 'author' ? '<link rel="preload" href="/assets/fonts/fraunces.woff2" a
 <link rel="stylesheet" href="/assets/site.css?v=${ASSET_V}">
 ${head}
 ${ld}
-<script src="/assets/site.js?v=${ASSET_V}" defer blocking="render"></script>
+<script src="/assets/site.js?v=${ASSET_V}" defer></script>
 ${analytics}
 </head>
 <body>

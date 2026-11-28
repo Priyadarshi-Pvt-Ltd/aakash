@@ -620,3 +620,10 @@ details.faq p{margin:14px 0 0;color:var(--muted)}
 @media (prefers-reduced-motion:reduce){[data-mode="developer"] a.card::before{transition:none}.book3d.opened .b3-sweep{animation:none}}
 /* Thoughts stage: only the digits that change roll. */
 .qs-year .yd{display:inline-block}
+/* Until the script takes over, the book waits unseen so its resting pose never flashes before the opening turn; if the
+   script is slow or never arrives, it simply appears after a moment. */
+@media (scripting:enabled) and (prefers-reduced-motion:no-preference){
+  .book3d .b3{transition:opacity .18s ease}
+  .book3d:not(.live) .b3{opacity:0;animation:b3show .3s 1.2s forwards}
+}
+@keyframes b3show{to{opacity:1}}

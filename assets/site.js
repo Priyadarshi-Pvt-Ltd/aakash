@@ -89,7 +89,7 @@
     ss.del('ap_wipe');
     if (!reduce) { var w = wipe('reveal', pending, ''); setTimeout(function () { w.remove(); }, 900); }
   }
-  window.addEventListener('pageshow', function (e) { if (e.persisted) doc.querySelectorAll('.wipe').forEach(function (w) { w.remove(); }); });
+  window.addEventListener('pageshow', function (e) { if (e.persisted) { skipVT = false; doc.querySelectorAll('.wipe').forEach(function (w) { w.remove(); }); } });
 
 
   /* ---------- Cloudflare Turnstile (explicit render, one widget per form, single-use tokens) ---------- */
@@ -272,7 +272,8 @@
     var fromSite = false; try { fromSite = !!document.referrer && new URL(document.referrer).origin === location.origin && 'CSSViewTransitionRule' in window; } catch (e) {}
     var opening = !reduce && !fromSite && el.getBoundingClientRect().top < window.innerHeight * 0.8;
     var openT0 = 0, OPEN_MS = 1500, opened = opening;
-    if (opening) { cur.ry = REST + 96; setTimeout(function () { el.classList.add('opened'); }, 1050); }
+    if (opening) { cur.ry = REST + 96; paint(); setTimeout(function () { el.classList.add('opened'); }, 1050); }
+    el.classList.add('live');
     function paint() {
       b.style.setProperty('--ry', cur.ry.toFixed(2) + 'deg');
       b.style.setProperty('--rx', cur.rx.toFixed(2) + 'deg');
@@ -283,7 +284,7 @@
       if (opening) { // a slow, eased turn; any touch hands over to the spring
         if (!openT0) openT0 = performance.now();
         var t = Math.min(1, (performance.now() - openT0) / OPEN_MS);
-        if (t < 1 && !drag && !touched) { cur.ry = REST + 96 * Math.pow(1 - t, 4); paint(); raf = requestAnimationFrame(loop); return; }
+        if (t < 1 && !drag && !touched) { cur.ry = REST + 96 * Math.pow(1 - t, 3); paint(); raf = requestAnimationFrame(loop); return; }
         opening = false; vel.ry = 0;
       }
       ['ry', 'rx'].forEach(function (k) {
