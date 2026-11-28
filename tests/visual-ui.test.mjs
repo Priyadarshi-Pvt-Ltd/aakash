@@ -317,7 +317,10 @@ test('motion pass: a slow site script never blocks the page from painting, and t
 test('motion pass: the opening turn plays after a reload and when arriving from a page without a book, not when the book glides in', async () => {
   const ctx = await browser.newContext({ viewport: { width: 1280, height: 860 } });
   await ctx.addInitScript(() => { window.__firstRy = undefined; const set = CSSStyleDeclaration.prototype.setProperty; CSSStyleDeclaration.prototype.setProperty = function (k, v) { if (k === '--ry' && window.__firstRy === undefined) window.__firstRy = parseFloat(v); return set.apply(this, arguments); }; });
-  const page = await ctx.newPage(); const errors = []; page.on('pageerror', e => errors.push(String(e)));
+  const page = await ctx.newPage(); const errors = [];
+  // Chromium sometimes aborts a cross-page view transition on quick clicks, even with site.js blocked entirely; the page
+  // still changes, just without the glide. That browser message is not a site error, so only it is ignored here.
+  page.on('pageerror', e => { if (!/Transition was aborted because of invalid state/.test(String(e))) errors.push(String(e)); });
   await page.route(/challenges\.cloudflare\.com|cloudflareinsights\.com/, r => r.abort());
   const firstRy = async () => { await page.waitForFunction(() => window.__firstRy !== undefined, null, { timeout: 5000 }); return page.evaluate(() => window.__firstRy); };
   // from a page without a book (same-origin referrer): plays
@@ -328,6 +331,11 @@ test('motion pass: the opening turn plays after a reload and when arriving from 
   await page.goto(srv.url + '/book'); await page.waitForTimeout(500);
   await Promise.all([page.waitForURL(u => new URL(u).pathname === '/'), page.click('header a.brand')]);
   assert.ok(Math.abs(await firstRy() + 18) < 3, 'skipped when the book glides in from /book');
+  // book -> a page without a book -> home, all within a few seconds: the marker from /book must not carry over
+  await page.goto(srv.url + '/book'); await page.waitForTimeout(500);
+  await Promise.all([page.waitForURL(u => new URL(u).pathname === '/about'), page.click('header a[href="/about"]')]);
+  await Promise.all([page.waitForURL(u => new URL(u).pathname === '/'), page.click('header a.brand')]);
+  assert.ok(await firstRy() > 60, 'plays after /book -> /about -> /');
   // a reload of that page (referrer still same-origin): plays
   await page.reload();
   assert.ok(await firstRy() > 60, 'plays after a reload');

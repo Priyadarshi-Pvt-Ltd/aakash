@@ -82,13 +82,16 @@
     setTimeout(function () { location.href = a.href; }, 560);
   });
   // The author/developer switch has its own full-screen wipe, so the page transition is skipped for it.
+  // A transition cut short (a quick second click, or one skipped below) rejects its promises; that is expected, not an error.
+  function quietVT(vt) { ['ready', 'finished', 'updateCallbackDone'].forEach(function (k) { if (vt[k] && vt[k].catch) vt[k].catch(function () {}); }); }
   window.addEventListener('pageswap', function (e) {
     if (!e.viewTransition) return;
+    quietVT(e.viewTransition);
     if (skipVT) { e.viewTransition.skipTransition(); return; }
     // Tell the next page that a book is gliding across, so it skips its own opening turn.
     if (doc.querySelector('[data-book3d]')) ss.set('ap_bookvt', String(Date.now()));
   });
-  window.addEventListener('pagereveal', function (e) { if (pending && e.viewTransition) e.viewTransition.skipTransition(); });
+  window.addEventListener('pagereveal', function (e) { if (!e.viewTransition) return; quietVT(e.viewTransition); if (pending) e.viewTransition.skipTransition(); });
   var pending = ss.get('ap_wipe');
   if (pending) {
     ss.del('ap_wipe');
@@ -268,6 +271,8 @@
   }
 
   /* ---------- 3D book (tilt with cursor, drag or tap to turn) ---------- */
+  // Only the page right after a book leaves may use the glide marker; a page without a book clears it.
+  if (!doc.querySelector('[data-book3d]')) ss.del('ap_bookvt');
   doc.querySelectorAll('[data-book3d]').forEach(function (el) {
     var b = el.querySelector('.b3'), REST = -18, base = 0;
     var cur = { ry: REST, rx: 0 }, tgt = { ry: REST, rx: 0 }, vel = { ry: 0, rx: 0 };
