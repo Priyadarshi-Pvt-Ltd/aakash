@@ -100,6 +100,14 @@ test('quotes stage: changing a filter during the slide-out never leaves the text
   assert.deepEqual(errors, []); await ctx.close();
 });
 
+test('quotes stage: the text still changes if animations never finish (non-rendering view)', async () => {
+  const { page, ctx, errors } = await open('/quotes', { init: () => { const orig = Element.prototype.animate; Element.prototype.animate = function () { const a = orig.apply(this, arguments); a.pause(); return a; }; } });
+  await page.waitForFunction(() => window.Motion, null, { timeout: 8000 });
+  await page.click('[data-next]');
+  await quoteHas(page, 'last day of my life');
+  assert.deepEqual(errors, []); await ctx.close();
+});
+
 test('quotes stage: with reduced motion, Motion is never loaded and the stage still works', async () => {
   const { page, ctx, errors } = await open('/quotes', { reduce: true });
   await page.waitForLoadState('networkidle');

@@ -73,11 +73,12 @@
     // The slide-out uses the browser's own animation API and is cancelled after the swap, so it can never leave
     // the new text hidden (a library-held end state could).
     var out = outAnim = quoteEl.animate([{ opacity: 1, transform: 'translateX(0)' }, { opacity: 0, transform: 'translateX(' + (-dir * 36) + 'px)' }], { duration: 160, easing: 'ease-in', fill: 'forwards' });
-    var swap = function () {
-      if (my !== token) return; // a newer thought was requested meanwhile
-      setText(q); reveal(); out.cancel(); if (outAnim === out) outAnim = null;
+    var done = false, swap = function () {
+      if (done || my !== token) return; // already swapped, or a newer thought was requested meanwhile
+      done = true; setText(q); reveal(); out.cancel(); if (outAnim === out) outAnim = null;
     };
     out.finished.then(swap, function () {});
+    setTimeout(swap, 400); // the text must change even where animations never run (a non-rendering view)
   }
   function go(step) { if (view.length < 2) return; idx = (idx + step + view.length) % view.length; show(step, true); track('quote_view', { slug: shown.slug, how: 'stage' }); }
   function goTo(i) { if (i === idx || !view[i]) return; var dir = i > idx ? 1 : -1; idx = i; show(dir, true); track('quote_view', { slug: shown.slug, how: 'rail' }); }
