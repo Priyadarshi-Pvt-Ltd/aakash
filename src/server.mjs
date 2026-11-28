@@ -10,6 +10,7 @@ import path from 'node:path';
 import zlib from 'node:zlib';
 import crypto from 'node:crypto';
 import net from 'node:net';
+import { spawn } from 'node:child_process';
 
 const ROOT = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..');
 const DIST = path.resolve(process.env.DIST_DIR || path.join(ROOT, 'dist'));
@@ -224,57 +225,101 @@ async function turnstileSelfCheck() {
 }
 const BOT_MSG = 'We couldn’t verify you’re human. Please complete the check and try again.';
 
-/* ---------- newsletter: Kit ---------- */
+/* ---------- newsletter: Kit ----------
+   Rules:
+   - New or previously unsubscribed addresses: stored as inactive, added to the form (Kit sends the double opt-in email), tagged.
+   - Existing addresses (pending or active): nothing about them changes until the owner proves they own the address.
+     New topics are sent to the address as a signed confirmation link; clicking it applies the topics.
+   - Every visitor gets the same answer whether or not the address is already subscribed (no enumeration).
+   - Operations for the same address run one after another, so concurrent requests never overwrite each other. */
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
 const SUPPRESSED = new Set(['bounced', 'complained']);
+const PENDING_MSG = 'Almost there. Please check your inbox and click the link to confirm.';
 const recent = new Map();   // idempotency: sha(email|interests) → { t, body } for 10 minutes
-const inflight = new Map(); // concurrent duplicate submissions share one Kit operation
-const tagQueue = new Map(); // failed tag operations awaiting retry: key → { email, interest, attempts, next }
+const locks = new Map();    // per-address serial queue: emailKey → promise of the last queued operation
+const jobs = new Map();     // failed Kit writes awaiting retry: key → { type: 'tag'|'field', email, interest?, interests?, attempts, next }
 setInterval(() => { const now = Date.now(); for (const [k, v] of recent) if (now - v.t > 10 * 60e3) recent.delete(k); }, 60e3).unref();
+const serial = (key, fn) => { const prev = locks.get(key) || Promise.resolve(); const run = prev.catch(() => {}).then(fn); const tail = run.catch(() => {}); locks.set(key, tail); tail.then(() => { if (locks.get(key) === tail) locks.delete(key); }); return run; };
+const interestsOf = sub => String(sub?.fields?.[KIT_INTERESTS_FIELD] || '').split(',').map(s => s.trim()).filter(k => Object.hasOwn(TAGS, k));
 
+// Signed, expiring tokens for preference confirmations (HMAC with a key derived from server-side secrets).
+const PREFS_KEY = crypto.createHash('sha256').update('prefs-v1|' + (env('PREFS_SECRET') || KIT_KEY || crypto.randomUUID())).digest();
+const b64u = b => Buffer.from(b).toString('base64url');
+function signPrefs(email, interests, ttlMs = 3 * 86400e3) {
+  const body = b64u(JSON.stringify({ e: email, i: interests, x: Date.now() + ttlMs }));
+  return body + '.' + b64u(crypto.createHmac('sha256', PREFS_KEY).update(body).digest());
+}
+function verifyPrefs(token) {
+  const [body, sig] = String(token || '').split('.');
+  if (!body || !sig) return null;
+  const want = crypto.createHmac('sha256', PREFS_KEY).update(body).digest();
+  const got = Buffer.from(sig, 'base64url');
+  if (got.length !== want.length || !crypto.timingSafeEqual(got, want)) return null;
+  try { const d = JSON.parse(Buffer.from(body, 'base64url').toString()); return d.x > Date.now() && EMAIL.test(d.e) && Array.isArray(d.i) && d.i.every(k => Object.hasOwn(TAGS, k)) ? d : null; } catch { return null; }
+}
+
+// Kit writes with a durable fallback: if a write fails after its own retries, it is queued and retried for about an hour;
+// if it still fails, the author gets a private email listing what to fix by hand. Nothing is silently lost.
+async function writeField(email, id, merged) {
+  const r = await kit('PUT', `/subscribers/${id}`, { fields: { [KIT_INTERESTS_FIELD]: merged } }, { retries: 1 });
+  if (!r.ok) { jobs.set(sha('field|' + email), { type: 'field', email, id, merged, attempts: 1, next: Date.now() + 60e3 }); log('kit_write_queued', { write: 'field', status: r.status }); }
+  return r.ok;
+}
 async function applyTags(email, interests) {
   const failed = [];
   for (const k of interests) {
     const r = await kit('POST', `/tags/${TAGS[k]}/subscribers`, { email_address: email });
-    if (!r.ok) { failed.push(k); tagQueue.set(sha(email + '|' + k), { email, interest: k, attempts: 1, next: Date.now() + 60e3 }); }
+    if (!r.ok) { failed.push(k); jobs.set(sha('tag|' + email + '|' + k), { type: 'tag', email, interest: k, attempts: 1, next: Date.now() + 60e3 }); }
   }
   return failed;
 }
-// Retry failed tag operations with growing gaps (1, 2, 4, 8, 16, 32 minutes), then leave them to the durable sweep.
-setInterval(async () => {
-  const now = Date.now();
-  for (const [key, job] of tagQueue) {
-    if (job.next > now) continue;
-    const r = await kit('POST', `/tags/${TAGS[job.interest]}/subscribers`, { email_address: job.email }, { retries: 0 });
-    if (r.ok) { tagQueue.delete(key); log('tag_recovered', { interest: job.interest, attempts: job.attempts + 1 }); }
-    else if (++job.attempts >= 7) { tagQueue.delete(key); log('tag_retry_exhausted', { interest: job.interest, status: r.status }); }
-    else job.next = now + 60e3 * 2 ** (job.attempts - 1);
-  }
-}, 30e3).unref();
-// Durable reconciliation: each subscriber's chosen interests are stored in a Kit custom field at sign-up time.
-// Every few hours, compare recent subscribers' field values with tag membership and add any missing tags.
-async function reconcileTags() {
-  if (!KIT_KEY) return;
+let jobsRunning = false;
+async function runJobs() {
+  if (jobsRunning || reconcileRunning) return; // never overlap with itself or with the reconciliation sweep
+  jobsRunning = true;
   try {
-    const since = new Date(Date.now() - 4 * 86400e3).toISOString();
-    const subs = await kit('GET', `/subscribers?status=all&created_after=${encodeURIComponent(since)}&per_page=500`);
-    if (!subs.ok) return log('reconcile_failed', { step: 'subscribers', status: subs.status });
-    const want = (subs.data?.subscribers || []).map(s => ({ id: s.id, email: s.email_address, state: s.state, interests: String(s.fields?.[KIT_INTERESTS_FIELD] || '').split(',').map(x => x.trim()).filter(k => TAGS[k]) }))
-      .filter(s => s.interests.length && !SUPPRESSED.has(s.state) && s.state !== 'cancelled');
-    if (!want.length) return log('reconcile', { checked: 0, fixed: 0 });
-    const members = {};
-    for (const [k, id] of Object.entries(TAGS)) {
-      const r = await kit('GET', `/tags/${id}/subscribers?status=all&per_page=500`);
-      if (!r.ok) return log('reconcile_failed', { step: 'tag', interest: k, status: r.status });
-      members[k] = new Set((r.data?.subscribers || []).map(s => s.id));
+    const now = Date.now();
+    for (const [key, job] of jobs) {
+      if (job.next > now) continue;
+      const r = job.type === 'tag'
+        ? await kit('POST', `/tags/${TAGS[job.interest]}/subscribers`, { email_address: job.email }, { retries: 0 })
+        : await kit('PUT', `/subscribers/${job.id}`, { fields: { [KIT_INTERESTS_FIELD]: job.merged } }, { retries: 0 });
+      if (r.ok) { jobs.delete(key); log('kit_write_recovered', { write: job.type, attempts: job.attempts + 1 }); }
+      else if (++job.attempts >= 7) {
+        jobs.delete(key); log('kit_write_failed', { write: job.type, status: r.status });
+        if (resendReady) sendMail({ subject: '[Website] Kit update needs a manual fix', idem: sha('manual|' + key), text: `A Kit update kept failing after retries.\n\nSubscriber: ${job.email}\n${job.type === 'tag' ? `Missing tag: ${job.interest}` : `Interests field should be: ${job.merged}`}\n\nPlease add it in Kit by hand.` }).catch(() => {});
+      } else job.next = now + 60e3 * 2 ** (job.attempts - 1);
     }
-    let fixed = 0, failedCount = 0;
-    for (const s of want) for (const k of s.interests) if (!members[k].has(s.id)) {
-      const r = await kit('POST', `/tags/${TAGS[k]}/subscribers`, { email_address: s.email });
-      r.ok ? fixed++ : failedCount++;
-    }
-    log('reconcile', { checked: want.length, fixed, failed: failedCount });
+  } finally { jobsRunning = false; }
+}
+setInterval(runJobs, 30e3).unref();
+
+// Durable reconciliation over the whole list (cursor pagination, tags included in the same request).
+let reconcileRunning = false;
+async function reconcileTags() {
+  if (!KIT_KEY || reconcileRunning || jobsRunning) return;
+  reconcileRunning = true;
+  let checked = 0, fixed = 0, failedCount = 0, pages = 0, after = '';
+  try {
+    do {
+      const r = await kit('GET', `/subscribers?status=all&include=tags&per_page=1000${after ? '&after=' + encodeURIComponent(after) : ''}`);
+      if (!r.ok) { log('reconcile_failed', { step: 'subscribers', status: r.status, pages }); return; }
+      pages++;
+      for (const s of r.data?.subscribers || []) {
+        if (SUPPRESSED.has(s.state) || s.state === 'cancelled') continue;
+        const want = interestsOf(s); if (!want.length) continue;
+        checked++;
+        const have = new Set((s.tags || []).map(t => Number(t.id)));
+        for (const k of want) if (!have.has(Number(TAGS[k]))) {
+          const w = await kit('POST', `/tags/${TAGS[k]}/subscribers`, { email_address: s.email_address });
+          w.ok ? fixed++ : failedCount++;
+        }
+      }
+      after = r.data?.pagination?.has_next_page ? r.data.pagination.end_cursor : '';
+    } while (after && pages < 100);
+    log('reconcile', { checked, fixed, failed: failedCount, pages });
   } catch (e) { log('reconcile_failed', { step: 'exception', msg: e.name }); }
+  finally { reconcileRunning = false; }
 }
 
 async function subscribe(req, res) {
@@ -289,10 +334,9 @@ async function subscribe(req, res) {
     rawInterests = b.interests === undefined || b.interests === null ? [] : b.interests;
     if (!Array.isArray(rawInterests) || rawInterests.length > 10 || rawInterests.some(x => typeof x !== 'string')) throw fail('bad_interests');
   } catch (e) { return json(res, e.status || 400, { error: 'Invalid request.', code: e.code === 'bad_interests' ? 'invalid_interests' : 'bad_request' }); }
-  if (hp) { log('signup_honeypot', { form }); return json(res, 200, { ok: true, state: 'pending', message: 'Almost there. Please check your inbox and confirm your subscription.' }); }
+  if (hp) { log('signup_honeypot', { form }); return json(res, 200, { ok: true, state: 'pending', message: PENDING_MSG }); }
   if (!EMAIL.test(email) || email.length > 254) return json(res, 400, { error: 'Please enter a valid email address.', code: 'invalid_email' });
-  const unknown = rawInterests.filter(k => !Object.hasOwn(TAGS, k));
-  if (unknown.length) return json(res, 400, { error: 'Please choose from the listed topics.', code: 'invalid_interests' });
+  if (rawInterests.some(k => !Object.hasOwn(TAGS, k))) return json(res, 400, { error: 'Please choose from the listed topics.', code: 'invalid_interests' });
   if (!consent) return json(res, 400, { error: 'Please tick the box to agree to receive emails.', code: 'no_consent' });
   const ts = await turnstileOk(token, 'subscribe', ip);
   if (!ts.ok) { log(ts.reason === 'not_configured' ? 'signup_blocked_config' : 'signup_blocked', { reason: ts.reason }); return json(res, 403, { error: BOT_MSG, code: 'turnstile' }); }
@@ -304,10 +348,8 @@ async function subscribe(req, res) {
   const firstName = tidy(first.replace(/[<>"]/g, '').replace(/\s+/g, ' ').trim().slice(0, 60));
   const key = sha(email + '|' + interests.join(','));
   const prev = recent.get(key);
-  if (prev) { log('signup_repeat', { form, state: prev.body.state }); return json(res, 200, prev.body); }
-  const emailKey = sha(email);
-  if (!inflight.has(emailKey)) inflight.set(emailKey, doSubscribe({ email, firstName, interests, referrer: cleanLanding(landing, page), form }).finally(() => inflight.delete(emailKey)));
-  const out = await inflight.get(emailKey);
+  if (prev) { log('signup_repeat', { form }); return json(res, 200, prev.body); }
+  const out = await serial(sha(email), () => doSubscribe({ email, firstName, interests, referrer: cleanLanding(landing, page), form }));
   if (out.status === 200) recent.set(key, { t: Date.now(), body: out.body });
   return json(res, out.status, out.body);
 }
@@ -322,36 +364,68 @@ async function doSubscribe({ email, firstName, interests, referrer, form }) {
     log('signup_suppressed', { form, prior });
     return { status: 409, body: { error: `This address can't be added automatically. If you'd like to subscribe, please email ${MAIL_TO[0]}.`, code: 'suppressed' } };
   }
-  // Interests are kept in a custom field too, so a failed tag can always be reconciled later from Kit's own data.
-  const merged = [...new Set([...String(existing?.fields?.[KIT_INTERESTS_FIELD] || '').split(',').map(s => s.trim()).filter(k => TAGS[k]), ...interests])].sort().join(',');
-  if (prior === 'active') {
-    // Already confirmed: never touch state and never re-add to the form (that would re-trigger the welcome sequence).
-    const upd = await kit('PUT', `/subscribers/${existing.id}`, { fields: { [KIT_INTERESTS_FIELD]: merged } }, { retries: 1 });
-    if (!upd.ok) log('signup_warn', { step: 'fields', status: upd.status });
-  } else {
-    // New, pending (inactive) or previously unsubscribed (cancelled): store as inactive so double opt-in applies.
-    // A cancelled subscriber only comes back by confirming the new opt-in email they just asked for.
-    const created = await kit('POST', '/subscribers', { email_address: email, ...(firstName ? { first_name: firstName } : {}), state: 'inactive' });
-    if (!created.ok && created.status !== 422) { log('signup_error', { step: 'create', status: created.status, err: created.error || null }); return unavailable; }
-    const sid = created.data?.subscriber?.id || existing?.id;
-    if (sid) { const upd = await kit('PUT', `/subscribers/${sid}`, { fields: { [KIT_INTERESTS_FIELD]: merged } }, { retries: 1 }); if (!upd.ok) log('signup_warn', { step: 'fields', status: upd.status }); }
-    const added = await kit('POST', `/forms/${KIT_FORM}/subscribers`, { email_address: email, referrer });
-    if (!added.ok) { log('signup_error', { step: 'form', status: added.status, err: added.error || null }); return unavailable; }
+  const ok = (extra = {}) => ({ status: 200, body: { ok: true, state: 'pending', partial: false, message: PENDING_MSG, ...extra } });
+
+  if (prior === 'active' || prior === 'inactive') {
+    // Existing address: prove ownership before changing anything.
+    const have = new Set(interestsOf(existing));
+    const added = interests.filter(k => !have.has(k));
+    if (prior === 'inactive') {
+      // Still unconfirmed: re-send Kit's own confirmation email (no other changes).
+      const again = await kit('POST', `/forms/${KIT_FORM}/subscribers`, { email_address: email, referrer });
+      if (!again.ok) { log('signup_error', { step: 'form', status: again.status, err: again.error || null }); return unavailable; }
+    }
+    if (added.length) {
+      if (!resendReady) { log('prefs_unavailable', { prior }); }
+      else {
+        const link = `${CANONICAL.origin}/api/preferences?t=${encodeURIComponent(signPrefs(email, [...have, ...added].sort()))}`;
+        const names = { book_launch: 'Book launches', author_updates: 'Author updates', signed_copies: 'Signed copies', events: 'Events', technical_articles: 'Technical articles' };
+        const r = await sendMail({ to: [email], subject: 'Confirm your email preferences', idem: sha('prefs|' + email + '|' + added.join(',') + '|' + new Date().toISOString().slice(0, 10)), noReplyTo: true,
+          text: `Hello${firstName ? ' ' + firstName : ''},\n\nSomeone (hopefully you) asked to add these topics to your subscription on ${CANONICAL.host}:\n\n${added.map(k => '• ' + names[k]).join('\n')}\n\nTo confirm, open this link within 3 days:\n${link}\n\nIf this wasn't you, ignore this email and nothing will change.\n\n— Aakash Priyadarshi` });
+        if (!r.ok) log('prefs_mail_failed', { status: r.status });
+      }
+    }
+    log('signup_existing', { form, prior, newTopics: added.length });
+    return ok();
   }
+
+  // New address, or previously unsubscribed: double opt-in through Kit's form.
+  const created = await kit('POST', '/subscribers', { email_address: email, ...(firstName ? { first_name: firstName } : {}), state: 'inactive' });
+  if (!created.ok && created.status !== 422) { log('signup_error', { step: 'create', status: created.status, err: created.error || null }); return unavailable; }
+  const sid = created.data?.subscriber?.id || existing?.id;
+  const fieldOk = sid ? await writeField(email, sid, interests.join(',')) : false;
+  const added = await kit('POST', `/forms/${KIT_FORM}/subscribers`, { email_address: email, referrer });
+  if (!added.ok) { log('signup_error', { step: 'form', status: added.status, err: added.error || null }); return unavailable; }
   const failed = await applyTags(email, interests);
-  const state = prior === 'active' ? 'active' : 'pending';
-  log(failed.length ? 'signup_partial' : 'signup_ok', { form, interests, prior, state, tagsFailed: failed });
-  if (resendReady && prior !== 'active') {
+  log(failed.length ? 'signup_partial' : 'signup_ok', { form, interests, prior, tagsFailed: failed, fieldSaved: fieldOk });
+  if (resendReady) {
     const alertFor = interests.filter(k => k === 'signed_copies' || k === 'events');
     if (alertFor.length) {
       const what = alertFor.map(k => ({ signed_copies: 'a signed copy', events: 'event announcements' }[k])).join(' and ');
       sendMail({ subject: `[Website] New request: ${what}`, idem: sha('alert|' + email + '|' + interests.join(',')), text: `${firstName || 'Someone'} <${email}> asked for ${what}.\n\nInterests: ${interests.join(', ')}\nKit status: awaiting email confirmation\nSigned up from: ${referrer}\n\nThey are tagged in Kit, so you can email them from there.` }).catch(() => {});
     }
   }
-  const message = state === 'active'
-    ? (failed.length ? "You're already subscribed. Some of your new preferences didn't save yet; they'll be added automatically shortly." : "You're already subscribed. Your preferences have been updated. Thank you!")
-    : (failed.length ? "Almost there. Please check your inbox and confirm your subscription. (Some of your topic choices will be saved shortly.)" : 'Almost there. Please check your inbox and click the link to confirm your subscription.');
-  return { status: 200, body: { ok: true, state, partial: failed.length > 0, message } };
+  return ok(failed.length ? { partial: true, message: 'Almost there. Please check your inbox and confirm your subscription. (Some of your topic choices will be saved shortly.)' } : {});
+}
+
+// GET /api/preferences?t=… : the owner clicked the link in their inbox, so apply the topics they confirmed.
+async function preferences(req, res, url) {
+  const ip = clientIp(req);
+  const go = to => { res.writeHead(303, { Location: to, ...SECURITY, 'Cache-Control': 'no-store' }); res.end(); };
+  if (limited('prefs:' + ip, 20, 10 * 60e3)) return go('/subscribed?prefs=error');
+  const d = verifyPrefs(url.searchParams.get('t'));
+  if (!d) { log('prefs_invalid', {}); return go('/subscribed?prefs=expired'); }
+  const out = await serial(sha(d.e), async () => {
+    const found = await kit('GET', `/subscribers?email_address=${encodeURIComponent(d.e)}&status=all`);
+    const sub = found.ok ? (found.data?.subscribers || [])[0] : null;
+    if (!sub || SUPPRESSED.has(sub.state) || sub.state === 'cancelled') return 'gone';
+    const merged = [...new Set([...interestsOf(sub), ...d.i])].sort();
+    await writeField(d.e, sub.id, merged.join(','));
+    const failed = await applyTags(d.e, d.i);
+    log('prefs_confirmed', { topics: d.i, tagsFailed: failed });
+    return 'ok';
+  });
+  return go(out === 'ok' ? '/subscribed?prefs=updated' : '/subscribed?prefs=error');
 }
 
 /* ---------- Resend ---------- */
@@ -372,11 +446,11 @@ async function ensureResendDomain() {
   } catch (e) { log('resend', { state: 'error', msg: e.name }); setTimeout(ensureResendDomain, 10 * 60e3).unref(); }
 }
 const escHtml = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-async function sendMail({ subject, text, replyTo, idem }) {
+async function sendMail({ subject, text, replyTo, idem, to }) {
   if (!RESEND_KEY) return { ok: false, status: 0 };
   const html = `<div style="font-family:system-ui,sans-serif;font-size:15px;line-height:1.6;color:#1a1c24">${escHtml(text).replace(/\n/g, '<br>')}</div>`;
   // The idempotency key makes retries safe: Resend sends at most one email per key.
-  const r = await resendApi('POST', '/emails', { from: MAIL_FROM, to: MAIL_TO, subject, text, html, ...(replyTo ? { reply_to: replyTo } : {}) }, idem ? { 'Idempotency-Key': idem.slice(0, 64) } : {});
+  const r = await resendApi('POST', '/emails', { from: MAIL_FROM, to: to || MAIL_TO, subject, text, html, ...(replyTo ? { reply_to: replyTo } : {}) }, idem ? { 'Idempotency-Key': idem.slice(0, 64) } : {});
   if (!r.ok) log('mail_error', { status: r.status, err: r.error || null });
   return { ok: r.ok, status: r.status };
 }
@@ -394,7 +468,8 @@ async function contact(req, res) {
     email = str(b, 'email', 300).trim().toLowerCase(); topic = str(b, 'topic', 20); message = str(b, 'message', 4000).replace(/\r/g, '').trim().slice(0, 3000);
     elapsed = num(b, 'elapsed'); hp = str(b, 'website', 200); page = str(b, 'page', 200); landing = str(b, 'landing', 600); token = str(b, 'turnstile', 4096);
   } catch (e) { return json(res, e.status || 400, { error: 'Invalid request.', code: 'bad_request' }); }
-  if (hp || elapsed < 2500) { log('contact_spam', { honeypot: !!hp, tooFast: elapsed < 2500 }); return json(res, 200, { ok: true }); }
+  if (hp) { log('contact_spam', { honeypot: true }); return json(res, 200, { ok: true }); }
+  const fast = elapsed > 0 && elapsed < 2500; // a soft signal only: Turnstile decides, so fast-but-human messages are still delivered
   if (!Object.hasOwn(TOPICS, topic)) topic = 'other';
   const errors = {};
   if (name.length < 2) errors.name = 'Please tell me your name.';
@@ -407,13 +482,13 @@ async function contact(req, res) {
   const from = cleanPage(page), land = cleanLanding(landing, from);
   const text = `${TOPICS[topic]}\n\nFrom: ${name} <${email}>\n\n${message}\n\n---\nSent from ${CANONICAL.origin}${from}\nFirst landed on: ${land}\nReply to this email to answer ${name.split(' ')[0]} directly.`;
   const r = await sendMail({ subject: `[Website] ${TOPICS[topic]} from ${name}`, text, replyTo: `${name} <${email}>`, idem: sha('contact|' + email + '|' + message) });
-  log(r.ok ? 'contact_ok' : 'contact_error', { topic, status: r.status || null });
+  log(r.ok ? 'contact_ok' : 'contact_error', { topic, status: r.status || null, fast });
   if (!r.ok) return json(res, 502, { error: `Your message couldn't be sent just now. Please try again, or email ${MAIL_TO[0]}.`, code: 'send_failed' });
   return json(res, 200, { ok: true });
 }
 
 /* ---------- POST /api/event: allowlisted names and properties only ---------- */
-const EVENTS = new Set(['pageview', 'mode_switch', 'book_turn', 'yay_click', 'signup_start', 'signup_success', 'signup_error', 'signup_confirmed', 'signed_copy_request',
+const EVENTS = new Set(['pageview', 'mode_switch', 'book_turn', 'yay_click', 'signup_start', 'signup_success', 'signup_error', 'confirm_page_view', 'prefs_page_view', 'signed_copy_request',
   'excerpt_cta', 'excerpt_open', 'excerpt_progress', 'excerpt_end_cta', 'retailer_click', 'notify_click', 'outbound_click', 'download', 'cv_download', 'cv_request',
   'contact_start', 'contact_topic', 'contact_success', 'contact_error', 'project_filter', 'project_view', 'share', 'quote_view', 'article_view']);
 const PROP_KEYS = new Set(['label', 'href', 'form', 'interests', 'code', 'to', 'how', 'percent', 'topic', 'filter', 'slug', 'network', 'kind', 'state', 'partial']);
@@ -449,6 +524,7 @@ const server = http.createServer(async (req, res) => {
     const fwdHost = String(req.headers['x-forwarded-host'] || '').toLowerCase();
     if (IS_PROD && !HOSTS.has(host) && !HOSTS.has(fwdHost)) { res.writeHead(301, { Location: CANONICAL.origin + req.url, ...SECURITY }); return res.end(); }
     if (p.startsWith('/api/')) {
+      if (p === '/api/preferences' && (req.method === 'GET' || req.method === 'HEAD')) return await preferences(req, res, url);
       if (req.method !== 'POST') { res.writeHead(405, { Allow: 'POST', ...SECURITY }); return res.end(); }
       if (p === '/api/subscribe') return await subscribe(req, res);
       if (p === '/api/event') return await event(req, res);
@@ -475,6 +551,28 @@ server.requestTimeout = 20000; server.headersTimeout = 15000;
 server.listen(PORT, '0.0.0.0', () => {
   log('start', { port: PORT, prod: IS_PROD, kit: KIT_KEY ? 'configured' : 'missing_key', form: KIT_FORM, resend: RESEND_KEY ? 'configured' : 'missing_key', turnstile: TS_SECRET ? 'configured' : 'missing_secret' });
   ensureResendDomain(); turnstileSelfCheck();
-  if (KIT_KEY && env('KIT_RECONCILE', 'on') !== 'off') { setTimeout(reconcileTags, 2 * 60e3).unref(); setInterval(reconcileTags, 6 * 3600e3).unref(); }
+  if (KIT_KEY && env('KIT_RECONCILE', 'on') !== 'off') { setTimeout(reconcileTags, Number(env('KIT_RECONCILE_DELAY_MS', 120000))).unref(); setInterval(reconcileTags, Number(env('KIT_RECONCILE_INTERVAL_MS', 6 * 3600e3))).unref(); }
 });
+/* ---------- scheduled journal publication: rebuild the site on the day a scheduled essay is due ---------- */
+let rebuilding = false;
+function checkSchedule() {
+  let sch; try { sch = JSON.parse(fs.readFileSync(path.join(DIST, '.schedule.json'), 'utf8')); } catch { return; }
+  const today = new Date().toISOString().slice(0, 10);
+  if (!sch.next || today < sch.next || rebuilding) return;
+  rebuilding = true;
+  const next = DIST + '-next', old = DIST + '-old';
+  fs.rmSync(next, { recursive: true, force: true });
+  const child = spawn(process.execPath, [path.join(ROOT, 'src/build.mjs')], { cwd: ROOT, env: { ...process.env, DIST_DIR: next }, stdio: 'ignore' });
+  child.on('exit', code => {
+    try {
+      if (code !== 0) throw new Error('build exit ' + code);
+      fs.rmSync(old, { recursive: true, force: true });
+      fs.renameSync(DIST, old); fs.renameSync(next, DIST); fs.rmSync(old, { recursive: true, force: true });
+      cache.clear(); log('scheduled_publish', { date: sch.next });
+    } catch (e) { log('scheduled_publish_failed', { msg: String(e.message).slice(0, 80) }); }
+    finally { rebuilding = false; }
+  });
+}
+setInterval(checkSchedule, 15 * 60e3).unref(); setTimeout(checkSchedule, 5000).unref();
+
 for (const s of ['SIGTERM', 'SIGINT']) process.on(s, () => server.close(() => process.exit(0)));

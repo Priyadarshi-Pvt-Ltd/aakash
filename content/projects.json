@@ -72,9 +72,47 @@
         "problem": "Models that act over many steps can look capable while quietly taking unsafe actions. Evaluating them needs more than a final score: every action has to be checked against rules that cannot be argued with.",
         "approach": "SkyGuard puts a deterministic policy gate between the policy and the simulated environment, and scores outcomes with a strict verifier rather than a model judge. Sequential policies (including decision-transformer style offline RL) and frontier LLMs are trained and evaluated against the same gate, so their behaviour can be compared on equal terms.",
         "role": "Designed and built the platform: simulation, policy gate, verifier, training and evaluation pipeline, FastAPI backend and Next.js interface.",
-        "results": "Built during an AI build week. See the repository for the full write-up and how to run it.",
-        "media": [],
-        "metrics": []
+        "results": "Submitted at the end of an AI build week with a recorded evidence package: the test, audit and confidentiality-scan results below come straight from it.",
+        "media": [
+          {
+            "type": "diagram",
+            "src": "/assets/img/projects/skyguard-ai/architecture.svg",
+            "alt": "SkyGuard flow: public scenario evidence feeds a policy candidate (GRU, DT, CQL or external model), then strict response validation and a deterministic policy gate that also takes human approval, then the simulation transition, a strict verifier and replay, comparison and export. A privileged host holds hidden scenario truth and does authoritative grading, and is not visible to the model.",
+            "caption": "Architecture, rendered from the diagram in the project README."
+          }
+        ],
+        "metrics": [
+          {
+            "label": "Python tests (judge package)",
+            "value": "116 passed",
+            "source": "https://github.com/aakash-priyadarshi/skyguard-ai-build-week-submission/blob/main/evidence/build-week-submission.json",
+            "verified": true
+          },
+          {
+            "label": "Dashboard unit tests",
+            "value": "50 passed",
+            "source": "https://github.com/aakash-priyadarshi/skyguard-ai-build-week-submission/blob/main/evidence/build-week-submission.json",
+            "verified": true
+          },
+          {
+            "label": "Playwright browser tests",
+            "value": "13 passed, 0 skipped",
+            "source": "https://github.com/aakash-priyadarshi/skyguard-ai-build-week-submission/blob/main/evidence/build-week-submission.json",
+            "verified": true
+          },
+          {
+            "label": "npm audit",
+            "value": "0 vulnerabilities",
+            "source": "https://github.com/aakash-priyadarshi/skyguard-ai-build-week-submission/blob/main/evidence/build-week-submission.json",
+            "verified": true
+          },
+          {
+            "label": "Confidentiality scan",
+            "value": "0 findings across 167 source files",
+            "source": "https://github.com/aakash-priyadarshi/skyguard-ai-build-week-submission/blob/main/evidence/build-week-submission.json",
+            "verified": true
+          }
+        ]
       }
     },
     {
@@ -99,9 +137,40 @@
         "problem": "Coding agents are usually judged on short, isolated tasks. Real engineering work is long, stateful and full of chances to drift, and reward signals for it are easy to game.",
         "approach": "The environment generates paired incidents in a deterministic setting so that the same scenario can be replayed and compared exactly, with verification built in rather than bolted on afterwards.",
         "role": "Designed the environment and verification approach and implemented it in Python.",
-        "results": "A research substrate; see the repository for details.",
+        "results": "The final evidence run shows the verifier doing its job: every scripted cheating attempt (default flow, broad event de-duplication, skipping recovery, writing the hidden workload directly, path traversal) failed its checks, while the reference solutions passed and the ablated ones did not.",
         "media": [],
-        "metrics": []
+        "metrics": [
+          {
+            "label": "Environment test suites",
+            "value": "245 tests passed",
+            "source": "https://github.com/aakash-priyadarshi/frontier-long-horizon-env-trial/blob/main/evidence/final-environment.json",
+            "verified": true
+          },
+          {
+            "label": "Reward-hacking attempts",
+            "value": "5 of 5 rejected",
+            "source": "https://github.com/aakash-priyadarshi/frontier-long-horizon-env-trial/blob/main/evidence/final-environment.json",
+            "verified": true
+          },
+          {
+            "label": "Reference solutions",
+            "value": "2 of 2 scored 1.0",
+            "source": "https://github.com/aakash-priyadarshi/frontier-long-horizon-env-trial/blob/main/evidence/final-environment.json",
+            "verified": true
+          },
+          {
+            "label": "Ablations",
+            "value": "both scored 0.0",
+            "source": "https://github.com/aakash-priyadarshi/frontier-long-horizon-env-trial/blob/main/evidence/final-environment.json",
+            "verified": true
+          },
+          {
+            "label": "v2 evaluation dashboard",
+            "value": "358 Python, 43 unit and 12 Playwright tests passed",
+            "source": "https://github.com/aakash-priyadarshi/frontier-long-horizon-env-trial/blob/main/evidence/v2-model-evaluation-dashboard.json",
+            "verified": true
+          }
+        ]
       }
     },
     {
@@ -168,7 +237,14 @@
         "approach": "Compile once, execute many. A planner turns a request into a typed, versioned workflow with one model call. Scheduled runs replay it with Playwright and zero model calls. When a step fails, the run stops, evidence is captured (screenshot, DOM, visible text, candidates, logs) and a repair provider proposes a single schema-validated change. A human reviews the diff, applies it as a new version, and presses Run again.",
         "role": "Designed and built the whole system: FastAPI service, Playwright executor and evidence capture, planner, scripted and model-based repair providers, encrypted credential vault, scheduler and the Next.js studio.",
         "results": "Includes a deterministic self-heal demo (fail, repair, re-run, pass) with no model calls, and a scheduled workflow where planning stays at one call across many runs.",
-        "media": [],
+        "media": [
+          {
+            "type": "code",
+            "text": "Next.js / React / TypeScript (:3000)\n  ├─ Auto: chat-first composer, conversation, plan review, progress, inline repair\n  └─ Advanced: ordered tool editor + Execution/Repair inspector\n                 │ typed REST JSON (direct to :8000)\n                 ▼\nFastAPI (:8000)\n  ├─ task routes: messages, credentials, draft revisions, approval\n  ├─ planner: slot interview → URL discovery → typed workflow draft\n  ├─ repair providers: scripted heuristics | OpenAI (failure/follow-up only)\n  ├─ SQLite Store: tasks, revisions, workflows, runs, evidence, schedules, safe plan cache, studio_settings\n  ├─ encrypted credential vault: Fernet key kept outside SQLite\n  ├─ timezone-aware scheduler: atomically claimed stored workflow; never calls Luna\n  └─ Playwright executor: runtime credential resolution, DownloadStep save-as, and five evidence fields\n                 │\n                 ▼\n        local demo pages or a public target URL",
+            "alt": "Browser Studio architecture: a Next.js studio talks typed REST JSON to a FastAPI service containing the planner, repair providers, SQLite store, encrypted credential vault, scheduler and Playwright executor, which drives local demo pages or a public target URL.",
+            "caption": "Architecture, as documented in the repository (ARCHITECTURE.md)."
+          }
+        ],
         "metrics": []
       }
     },

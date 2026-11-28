@@ -103,10 +103,10 @@ test('reduced motion: no wipe, no confetti, book still turns', async () => {
   await ctx.close();
 });
 
-test('confirmed page celebrates (with motion) and records the confirmation', async () => {
+test('confirmed page celebrates (with motion) and records a page view, not a verified confirmation', async () => {
   const { page, ctx, events } = await open('/subscribed');
   await page.waitForSelector('.confetti-layer', { timeout: 2500 });
-  assert.ok(events.includes('signup_confirmed'));
+  assert.ok(events.includes('confirm_page_view'));
   await ctx.close();
 });
 
@@ -198,5 +198,13 @@ test('quote pages: share button copies the link when native sharing is unavailab
   await page.click('[data-share]');
   await page.waitForFunction(() => /copied/i.test(document.querySelector('.share-note').textContent));
   assert.equal(await page.evaluate(() => navigator.clipboard.readText()), 'https://aakashpriyadarshi.com/quotes/2020-03-06-rise-up-in-a-good-way');
+  await ctx.close();
+});
+
+test('preference-link results show the right message on /subscribed', async () => {
+  const { page, ctx, events } = await open('/subscribed?prefs=expired');
+  assert.match(await page.locator('[data-prefs-msg]').innerText(), /expired/);
+  assert.equal(await page.locator('[data-yay]').count(), 0);
+  assert.ok(events.includes('prefs_page_view'));
   await ctx.close();
 });

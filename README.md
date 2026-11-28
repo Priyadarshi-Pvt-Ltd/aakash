@@ -33,28 +33,42 @@ To publish one: edit it, set `status: ready` and a `date:` (YYYY-MM-DD), optiona
 and `coverAlt:`, then **move the file** to `content/journal/`. Each essay gets its own URL, reading time, share buttons,
 related essays, article metadata and the newsletter signup.
 
+`date:` is required for a ready essay. A future date schedules it: the essay is left out of pages, the sitemap and the
+RSS feed until that day, and the running server checks every 15 minutes and rebuilds itself when the date arrives
+(no redeploy needed). The feed is at `/journal/feed.xml`. Social images fall back to `assets/img/journal/og/<slug>.jpg`,
+then the book cover.
+
 ## Newsletter (Kit)
 
 `POST /api/subscribe` validates the request (types, consent, allowed interests), checks Turnstile, then:
 
 1. looks the address up in Kit;
 2. **bounced/complained** → refused politely, nothing created or emailed;
-3. **active** → only updates topics (tags + `interests` field); never re-added to the form, so no duplicate welcome email;
-4. **new / pending / unsubscribed** → stored as inactive and added to form `10250837`, which sends the double opt-in email;
-5. applies one Kit tag per topic. Failed tags are retried in the background (1→32 min), and every 6 hours a sweep compares
-   each recent subscriber's `interests` field with tag membership and adds anything missing.
+3. **already on the list (active or pending)** → nothing in Kit changes from the form. If new topics were chosen, the
+   address is emailed a signed link (valid 3 days); topics are added only when that link is clicked, so nobody can
+   change someone else's preferences by typing their email. Pending addresses are re-sent the Kit confirmation;
+4. **new / unsubscribed** → stored as inactive, `interests` field written, added to form `10250837` (double opt-in email);
+5. applies one Kit tag per topic.
+
+The response is identical in every case, so the form does not reveal who is subscribed. Requests for the same email are
+processed one at a time. Failed tag or field writes are queued and retried (1→32 min); after 7 failures the author is
+emailed with the details. Every 6 hours a sweep pages through **all** subscribers (cursor pagination) and adds any tag
+missing from the `interests` field; the retry queue and the sweep never run at the same time.
+`/subscribed` records only a page view (`confirm_page_view`); confirmation itself is tracked in Kit.
 
 All Kit calls have an 8 s timeout and up to 2 retries with exponential backoff (honouring `Retry-After` on 429).
 Repeat submissions of the same email + topics within 10 minutes are answered from memory (idempotent).
 The response says `partial: true` if some topics could not be saved yet.
 
 Railway variables: `KIT_API_KEY` (required, server-side only), optional `KIT_FORM_ID`, `KIT_TAGS` (JSON map),
-`KIT_INTERESTS_FIELD` (default `interests`; create a custom field with that key in Kit so interests are stored durably).
+`KIT_INTERESTS_FIELD` (default `interests`; the "Interests" custom field exists in Kit), optional `PREFS_SECRET`
+(signs preference links; falls back to a key derived from `KIT_API_KEY`), `KIT_RECONCILE_INTERVAL_MS`.
 
 ## Contact form (Resend)
 
 `POST /api/contact` → Resend → `author@aakashpriyadarshi.com` (Cloudflare Email Routing → Gmail). Each email carries an
-idempotency key so retries never send twice. Variables: `RESEND_API_KEY` or `RESEND_API`, optional `CONTACT_TO`, `RESEND_FROM`.
+idempotency key so retries never send twice. Spam protection is Turnstile plus a honeypot; quick submissions
+are logged as a soft signal but still delivered. Variables: `RESEND_API_KEY` or `RESEND_API`, optional `CONTACT_TO`, `RESEND_FROM`.
 
 ## Security
 
@@ -83,8 +97,12 @@ Campaign link example: `https://aakashpriyadarshi.com/book?utm_source=instagram&
 ```bash
 node src/build.mjs && node src/server.mjs   # http://localhost:8080
 npm install                                 # dev tools only (Playwright, axe-core, Lighthouse)
-npm test                                    # 56 tests: build/SEO, API (mocked Kit/Resend/Turnstile), browser
-npm run qa                                  # screenshots at 360/390/768/1024/1440 + overflow/axe checks → qa/
+npm test                                    # 87 tests: build/SEO, API (mocked Kit/Resend/Turnstile), browser, CSP
+npm run test:csp                            # production server (NODE_ENV=production), CSP enforced, not bypassed
+npm run qa                                  # screenshots at 360/390/768/1024/1440 + overflow, overlapping text,
+                                            # tap targets and axe-core → qa/ (exits non-zero on any finding)
 ```
+
+GitHub Actions (`.github/workflows/ci.yml`) runs the build, all tests and QA on every push and pull request.
 
 Tests never call the real Kit, Resend or Turnstile, so they cannot email anyone or change real subscribers.

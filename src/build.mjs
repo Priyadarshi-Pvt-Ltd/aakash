@@ -4,7 +4,7 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 
 const ROOT = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..');
-const OUT = path.join(ROOT, 'dist');
+const OUT = path.resolve(process.env.DIST_DIR || path.join(ROOT, 'dist'));
 const site = JSON.parse(fs.readFileSync(path.join(ROOT, 'content/site.json'), 'utf8'));
 const pj = JSON.parse(fs.readFileSync(path.join(ROOT, 'content/projects.json'), 'utf8'));
 const QJ = JSON.parse(fs.readFileSync(path.join(ROOT, 'content/quotes.json'), 'utf8'));
@@ -359,14 +359,19 @@ const readMins = t => Math.max(1, Math.round(t.replace(/<!--[\s\S]*?-->/g, '').s
 const fmtDate = iso => { const d = new Date(iso + 'T00:00:00Z'); return isNaN(d) ? iso : d.toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' }); };
 const jdir = path.join(ROOT, 'content/journal');
 const readPosts = (dir, draft) => fs.existsSync(dir) ? fs.readdirSync(dir).filter(f => f.endsWith('.md')).map(f => { const fm = frontmatter(fs.readFileSync(path.join(dir, f), 'utf8')); return { f, draft, ...fm, mins: readMins(fm.body), tags: (fm.meta.tags || '').split(',').map(t => t.trim()).filter(Boolean) }; }) : [];
-const posts = [...readPosts(jdir, false).filter(p => p.meta.status === 'ready' && p.meta.slug), ...(PREVIEW_DRAFTS ? readPosts(path.join(jdir, 'drafts'), true).filter(p => p.meta.slug) : [])]
+const NOW_DAY = process.env.BUILD_DATE || new Date().toISOString().slice(0, 10);
+const readyPosts = readPosts(jdir, false).filter(p => p.meta.status === 'ready' && p.meta.slug && /^\d{4}-\d{2}-\d{2}$/.test(p.meta.date || ''));
+const scheduled = readyPosts.filter(p => p.meta.date > NOW_DAY).map(p => p.meta.date).sort();
+const posts = [...readyPosts.filter(p => p.meta.date <= NOW_DAY), ...(PREVIEW_DRAFTS ? readPosts(path.join(jdir, 'drafts'), true).filter(p => p.meta.slug) : [])]
   .sort((a, b) => (b.meta.date || '').localeCompare(a.meta.date || '') || (a.meta.order || 99) - (b.meta.order || 99));
 const coverOf = p => p.meta.cover ? (p.meta.cover.startsWith('/') ? p.meta.cover : '/assets/img/journal/' + p.meta.cover) : '';
+const articleOg = p => coverOf(p) || (fs.existsSync(path.join(ROOT, 'assets/img/journal/og', p.meta.slug + '.jpg')) ? `/assets/img/journal/og/${p.meta.slug}.jpg?v=${iv('journal/og/' + p.meta.slug + '.jpg')}` : 'og-book.jpg');
 const shareRow = (url, title, slug) => `<div class="share" aria-label="Share">
 <span class="faint" style="font-size:14px">Share</span>
 <button type="button" class="chip share-btn" data-share data-url="${esc(url)}" data-title="${esc(title)}" data-slug="${esc(slug)}">Copy link</button>
 <a class="chip" href="https://wa.me/?text=${encodeURIComponent(title + ' ' + url)}" rel="noopener" target="_blank" data-track="share" data-label="whatsapp">WhatsApp</a>
 <a class="chip" href="https://www.linkedin.com/sharing/share-offsite/?url=${encodeURIComponent(url)}" rel="noopener" target="_blank" data-track="share" data-label="linkedin">LinkedIn</a>
+<a class="chip" href="https://www.facebook.com/sharer/sharer.php?u=${encodeURIComponent(url)}" rel="noopener" target="_blank" data-track="share" data-label="facebook">Facebook</a>
 <a class="chip" href="https://x.com/intent/post?text=${encodeURIComponent(title)}&url=${encodeURIComponent(url)}" rel="noopener" target="_blank" data-track="share" data-label="x">X</a>
 <span class="share-note faint" role="status" aria-live="polite" style="font-size:13px"></span></div>`;
 const postCard = (p, i) => `<a class="card fly post-card" style="--x:${[-80, 60, 100][i % 3]}px;--y:120px;--r:${[-6, 5, -4][i % 3]}deg" href="/journal/${esc(p.meta.slug)}">
@@ -374,7 +379,7 @@ ${coverOf(p) ? `<img class="post-cover" src="${esc(coverOf(p))}" alt="" loading=
 <span class="chip">${esc(p.meta.category || 'Essay')}${p.draft ? ' · draft' : ''}</span><h2 class="h3">${esc(p.meta.title)}</h2><p class="muted">${esc(p.meta.summary || '')}</p>
 <span class="faint" style="font-size:13px">${p.meta.date ? esc(fmtDate(p.meta.date)) + ' · ' : ''}${p.mins} min read</span><span class="link-arrow">Read</span></a>`;
 const journalPage = page({
-  route: '/journal', current: '/journal', title: 'Journal — Aakash Priyadarshi',
+  route: '/journal', current: '/journal', title: 'Journal — Aakash Priyadarshi', head: posts.some(p => !p.draft) ? '<link rel="alternate" type="application/rss+xml" title="Aakash Priyadarshi — Journal" href="/journal/feed.xml">' : '',
   desc: 'Essays on writing, feeling, kindness, and building things, by Aakash Priyadarshi.',
   noindex: !posts.some(p => !p.draft),
   jsonld: [websiteLD, personLD, { ...webPage('/journal', 'Journal — Aakash Priyadarshi'), '@type': 'CollectionPage' }],
@@ -393,9 +398,9 @@ const postPages = posts.map(p => {
   const route = `/journal/${p.meta.slug}`, url = URL0 + route, cover = coverOf(p);
   const related = posts.filter(o => o !== p && !o.draft === !p.draft).map(o => ({ o, score: (o.meta.category === p.meta.category ? 2 : 0) + o.tags.filter(t => p.tags.includes(t)).length })).sort((a, b) => b.score - a.score).slice(0, 3).map(x => x.o);
   return [route, page({
-    route, current: '/journal', title: `${p.meta.title} — Aakash Priyadarshi`, desc: p.meta.summary || p.meta.title, og: cover || 'og-book.jpg', ogType: 'article', noindex: p.draft,
-    head: `${p.meta.date ? `<meta property="article:published_time" content="${esc(p.meta.date)}">` : ''}<meta property="article:author" content="${URL0}/about">${p.tags.map(t => `<meta property="article:tag" content="${esc(t)}">`).join('')}`,
-    jsonld: [websiteLD, personLD, webPage(route, p.meta.title), { '@type': 'Article', '@id': url + '#article', headline: p.meta.title, description: p.meta.summary, author: { '@id': PERSON_ID }, publisher: { '@id': PERSON_ID }, isPartOf: { '@id': SITE_ID }, mainEntityOfPage: { '@id': url + '#page' }, inLanguage: 'en', wordCount: p.body.split(/\s+/).filter(Boolean).length, ...(p.meta.date ? { datePublished: p.meta.date, dateModified: p.meta.updated || p.meta.date } : {}), image: cover ? URL0 + cover : URL0 + '/assets/img/og-book.jpg', ...(p.tags.includes('book') ? { about: { '@id': BOOK_ID } } : {}), keywords: p.tags.join(', ') }],
+    route, current: '/journal', title: `${p.meta.title} — Aakash Priyadarshi`, desc: p.meta.summary || p.meta.title, og: articleOg(p), ogType: 'article', noindex: p.draft,
+    head: `<link rel="alternate" type="application/rss+xml" title="Aakash Priyadarshi — Journal" href="/journal/feed.xml">${p.meta.date ? `<meta property="article:published_time" content="${esc(p.meta.date)}">` : ''}${p.meta.updated ? `<meta property="article:modified_time" content="${esc(p.meta.updated)}">` : ''}${p.meta.category ? `<meta property="article:section" content="${esc(p.meta.category)}">` : ''}<meta property="article:author" content="${URL0}/about">${p.tags.map(t => `<meta property="article:tag" content="${esc(t)}">`).join('')}`,
+    jsonld: [websiteLD, personLD, webPage(route, p.meta.title), { '@type': 'Article', '@id': url + '#article', headline: p.meta.title, description: p.meta.summary, author: { '@id': PERSON_ID }, publisher: { '@id': PERSON_ID }, isPartOf: { '@id': SITE_ID }, mainEntityOfPage: { '@id': url + '#page' }, inLanguage: 'en', wordCount: p.body.split(/\s+/).filter(Boolean).length, ...(p.meta.date ? { datePublished: p.meta.date, dateModified: p.meta.updated || p.meta.date } : {}), image: /^https?:/.test(articleOg(p)) ? articleOg(p) : articleOg(p).startsWith('/') ? URL0 + articleOg(p) : URL0 + '/assets/img/' + articleOg(p), ...(p.tags.includes('book') ? { about: { '@id': BOOK_ID } } : {}), keywords: p.tags.join(', ') }],
     body: `<article class="narrow section" data-view-event="article_view" data-slug="${esc(p.meta.slug)}">
 ${p.draft ? `<p class="draft-banner">Draft for review · not published · ${esc(p.meta.review || '')}</p>` : ''}
 <p class="eyebrow in">${esc(p.meta.category || 'Essay')}${p.meta.date ? ' · ' + esc(fmtDate(p.meta.date)) : ''} · ${p.mins} min read</p>
@@ -413,6 +418,10 @@ ${related.length ? `<section class="related"><h2 class="h3" style="margin:0 0 16
 const quotes = QJ.quotes.filter(q => q.published).sort((a, b) => a.date.localeCompare(b.date));
 const quoteOg = q => fs.existsSync(path.join(ROOT, 'assets/img/quotes', q.slug + '.jpg')) ? `/assets/img/quotes/${q.slug}.jpg?v=${iv('quotes/' + q.slug + '.jpg')}` : 'og-book.jpg';
 const quoteText = q => q.lines.join(' ') + (q.emphasis ? ' ' + q.emphasis : '');
+const IG = P.links.instagram;
+const quoteSource = q => q.source ? `<a href="${esc(q.source)}" rel="noopener">Original post</a>` : (IG && q.platform ? `Originally shared on <a href="${esc(IG)}" rel="noopener">Instagram</a>${/YourQuote/.test(q.platform) ? ' via YourQuote' : ''}` : '');
+const quoteRelated = q => (q.related || []).map(sl => posts.find(p => p.meta.slug === sl && !p.draft)).filter(Boolean);
+const quoteReflection = q => q.reflection ? `<aside class="q-reflect"><p class="q-reflect-k">Looking back${q.reflectionDate ? ` · ${esc(fmtDate(q.reflectionDate))}` : ''}</p>${md(q.reflection)}</aside>` : '';
 const quoteBlock = (q, big = false) => `<blockquote class="q${big ? ' q-big' : ''}${q.dialogue ? ' q-dialogue' : ''}">${q.lines.map(l => `<p>${esc(l)}</p>`).join('')}${q.emphasis ? `<p class="q-em">${esc(q.emphasis)}</p>` : ''}</blockquote>`;
 const quotesPage = page({
   route: '/quotes', current: '/about', title: 'Thoughts Across the Years — Aakash Priyadarshi',
@@ -425,9 +434,9 @@ const quotesPage = page({
 <p class="lead in d4">Short reflections I shared online between 2018 and 2023, kept exactly as I wrote them at the time, imperfections included. Read in order, they show how my thinking moved from ambition towards compassion, and from blind positivity towards something more honest.</p>
 </div></section>
 <section class="section" style="padding-top:24px"><div class="narrow"><ol class="qline">
-${quotes.map(q => `<li class="rv" id="${esc(q.slug)}"><p class="q-meta"><time datetime="${q.date}">${esc(fmtDate(q.date))}</time> · ${esc(q.theme)}</p>${quoteBlock(q)}<p class="q-links"><a class="link-arrow" href="/quotes/${esc(q.slug)}">Share this thought</a>${q.source ? ` · <a href="${esc(q.source)}" rel="noopener">Original post</a>` : ''}</p></li>`).join('\n')}
+${quotes.map(q => `<li class="rv" id="${esc(q.slug)}"><p class="q-meta"><time datetime="${q.date}">${esc(fmtDate(q.date))}</time> · ${esc(q.theme)}</p>${quoteBlock(q)}<p class="q-links"><a class="link-arrow" href="/quotes/${esc(q.slug)}">${q.reflection ? 'Read my reflection' : 'Share this thought'}</a>${quoteSource(q) ? ` <span class="faint">· ${quoteSource(q)}</span>` : ''}</p></li>`).join('\n')}
 </ol>
-<p class="faint" style="font-size:14px;margin-top:40px">These are my own words from the dates shown. Where a link to the original post exists, it is included.${P.links.yourquote ? ` More on <a href="${P.links.yourquote}">YourQuote</a>.` : ''}</p>
+<p class="faint" style="font-size:14px;margin-top:40px">These are my own words from the dates shown, created on YourQuote and shared on <a href="${esc(IG)}" rel="noopener">Instagram</a>.${P.links.yourquote ? ` More on <a href="${esc(P.links.yourquote)}" rel="noopener">YourQuote</a>.` : ''}</p>
 </div></section>
 ${newsletterBand('quotes')}`
 });
@@ -441,7 +450,9 @@ const quotePages = quotes.map((q, i) => {
 <p class="breadcrumb in"><a href="/quotes">Thoughts across the years</a> / ${esc(fmtDate(q.date))}</p>
 <p class="eyebrow in" style="margin-top:20px">${esc(q.theme)}</p>
 <div class="in d2">${quoteBlock(q, true)}</div>
-<p class="muted in d3" style="margin:0">— Aakash Priyadarshi, <time datetime="${q.date}">${esc(fmtDate(q.date))}</time>${q.source ? ` · <a href="${esc(q.source)}" rel="noopener">original post</a>` : ''}</p>
+<p class="muted in d3" style="margin:0">— Aakash Priyadarshi, <time datetime="${q.date}">${esc(fmtDate(q.date))}</time>${quoteSource(q) ? ` · ${quoteSource(q)}` : ''}</p>
+${quoteReflection(q)}
+${quoteRelated(q).length ? `<section class="related" style="margin-top:32px"><h2 class="h3" style="margin:0 0 16px">Related essays</h2><div class="grid">${quoteRelated(q).map(postCard).join('')}</div></section>` : ''}
 ${shareRow(url, `“${quoteText(q).slice(0, 120)}” — Aakash Priyadarshi`, q.slug)}
 <nav class="row q-nav" aria-label="More thoughts">${prev ? `<a class="btn btn-ghost" href="/quotes/${esc(prev.slug)}">← ${esc(fmtDate(prev.date))}</a>` : ''}<a class="btn btn-ghost" href="/quotes">All thoughts</a>${next ? `<a class="btn btn-ghost" href="/quotes/${esc(next.slug)}">${esc(fmtDate(next.date))} →</a>` : ''}</nav>
 </section>`
@@ -531,13 +542,13 @@ ${h2p('1. The contact form')}
 ${h2p('2. The mailing list')}
 <p><strong>What is collected:</strong> your email address, your first name if you give it, the topics you choose (for example book launches, author updates, events, signed copies or technical articles), the page you signed up on and any campaign tags in the link you followed.</p>
 <p><strong>Why:</strong> to send you the emails you asked for, about the topics you chose. The legal basis is your consent.</p>
-<p><strong>How it is processed:</strong> your sign-up is sent from the website server to <strong>Kit</strong> (ConvertKit LLC), which stores the list and sends the emails. Your topics are saved in Kit as tags and in a field that records your choices, so they can be restored automatically if saving a tag fails. The list uses <strong>double opt-in</strong>: Kit emails you a confirmation link first, and you are only subscribed once you click it. If you sign up when you are already subscribed, your topics are updated and you are not sent the welcome email again.</p>
+<p><strong>How it is processed:</strong> your sign-up is sent from the website server to <strong>Kit</strong> (ConvertKit LLC), which stores the list and sends the emails. Your topics are saved in Kit as tags and in a field that records your choices, so they can be restored automatically if saving a tag fails. The list uses <strong>double opt-in</strong>: Kit emails you a confirmation link first, and you are only subscribed once you click it. If you sign up with an address that is already on the list, nothing is changed straight away: any new topics are sent to that address as a confirmation link (delivered by Resend), and they are only added if the link is clicked within three days. You are not sent the welcome email again.</p>
 <p>If you ask about <strong>signed copies</strong> or <strong>events</strong>, Resend also sends me a short private notification with your name, email address and chosen topics, so I can reply personally.</p>
 <p><strong>How long it is kept:</strong> until you unsubscribe or ask me to delete it. If you never confirm your subscription, you will not receive any newsletters. After you unsubscribe, Kit keeps a record that the address unsubscribed, so that you are not emailed again by mistake. If you ask me to delete your data completely, I will remove you from Kit.</p>
 
 ${h2p('3. Spam protection: Cloudflare Turnstile')}
 <p>The forms use <strong>Cloudflare Turnstile</strong> to check that a real person is submitting them. Turnstile runs in your browser and may process technical signals such as your IP address and browser characteristics. When you submit a form, the website server sends the one-time Turnstile token, and your IP address, to Cloudflare to confirm the check. Turnstile is used only for this purpose. See <a href="https://www.cloudflare.com/turnstile-privacy-policy/">Cloudflare's Turnstile privacy addendum</a>.</p>
-<p>The forms also include a hidden field that people cannot see and a minimum completion time, which catch simple bots without involving any third party.</p>
+<p>The forms also include a hidden field that people cannot see, which catches simple bots without involving any third party.</p>
 
 ${h2p('4. Visit statistics')}
 <p><strong>Cloudflare Web Analytics</strong> counts page views without cookies and without tracking you across other websites.</p>
@@ -577,10 +588,10 @@ ${h2p('9. Service providers')}
 
 const subscribedPage = page({
   route: '/subscribed', title: 'You’re subscribed — Aakash Priyadarshi', desc: 'Thank you for confirming your subscription.', noindex: true,
-  body: `<section class="narrow section stack" data-view-event="signup_confirmed" style="text-align:center;align-items:center">
+  body: `<section class="narrow section stack" data-view-event="confirm_page_view" style="text-align:center;align-items:center">
 <button type="button" class="yay" data-yay aria-label="Celebrate again"><span class="yay-ring" aria-hidden="true"></span><span class="yay-ring r2" aria-hidden="true"></span><svg class="yay-badge" viewBox="0 0 96 96" aria-hidden="true"><circle class="yay-disc" cx="48" cy="48" r="44"/><path class="yay-check" d="M29 49.5l12.5 12.5L68 35.5" fill="none" stroke-width="7" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
 <p class="eyebrow in">Confirmed</p><h1 class="h1">${words('Thank you for being here.', { load: true, hi: [4], italic: true })}</h1>
-<p class="lead in d4">Your subscription is confirmed. A short welcome note is on its way to your inbox.</p>
+<p class="lead in d4" data-prefs-msg>Your subscription is confirmed. A short welcome note is on its way to your inbox.</p>
 <div class="row in d5" style="justify-content:center"><a class="btn btn-primary" href="/book">About the book</a><a class="btn btn-ghost" href="/about">About me</a></div>
 </section>`
 });
@@ -621,15 +632,18 @@ if (hasMedia) NAV.developer.splice(hasResearch ? 4 : 3, 0, ['/developer/media', 
 const cvBlock = () => P.cvFile
   ? `<a class="btn btn-primary" href="${esc(P.cvFile)}" download data-track="cv_download" data-label="cv">Download CV (PDF)</a>${P.cvUpdated ? `<span class="faint" style="font-size:13px">Updated ${esc(P.cvUpdated)}</span>` : ''}`
   : `<a class="btn btn-ghost" href="mailto:${P.email}?subject=CV%20request" data-track="cv_request">Request my CV</a><span class="faint" style="font-size:13px">A downloadable CV is being updated.</span>`;
+const FOUNDER = (CAREER.founder || []).filter(f => f.verified).map(f => ({ ...f, project: pj.projects.find(x => x.slug === f.slug) })).filter(f => f.project);
+const CERTS = (CAREER.certifications || []).filter(c => c.verified);
 const experienceSection = () => `<section id="experience" class="container section" style="padding-top:24px">
-<div class="head-row rv"><h2 class="h2">Experience &amp; education</h2><div class="row" style="gap:12px;align-items:center">${cvBlock()}</div></div>
-${XP.length ? `<ol class="xp-line">${XP.map(x => `<li class="rv"><p class="when">${esc(ym(x.start))} – ${esc(ym(x.end))}</p><h3 class="h3">${esc(x.role)} · ${esc(x.org)}</h3>${x.summary ? `<p class="muted">${esc(x.summary)}</p>` : ''}</li>`).join('')}</ol>`
-    : `<div class="xp">
-<div class="card rv"><span class="chip">AI training &amp; evaluation</span><h3 class="h3">Mercor</h3><p class="muted">Model training and evaluation projects, including reviewer responsibilities: simulated software environments where models interact with MCP tools, evaluation datasets, reviewing model behaviour and validating outcomes. Also worked with JAX on Google Cloud.</p></div>
-<div class="card rv"><span class="chip">Founder</span><h3 class="h3">Wevory · Orivraa</h3><p class="muted">Founder-led products: shared memory infrastructure for AI assistants, and a platform for jewellery businesses.</p></div>
-<div class="card rv"><span class="chip">Teaching</span><h3 class="h3">Computer science, United Kingdom</h3><p class="muted">Teaching experience with T-Level students in the UK.</p></div>
-</div>`}
-<div class="xp" style="margin-top:20px">${EDU.map(e => `<div class="card rv"><span class="chip">Education</span><h3 class="h3">${esc(e.award)}</h3><p class="muted">${esc(e.org)}, ${esc(e.years)}${e.distinctionVerified && e.distinction ? ` · ${esc(e.distinction)}` : ''}${e.note ? `. ${esc(e.note)}.` : ''}</p></div>`).join('')}</div>
+<div class="head-row rv"><h2 class="h2">Experience</h2><div class="row" style="gap:12px;align-items:center">${cvBlock()}</div></div>
+${FOUNDER.length ? `<h3 class="sub-h rv">Founder</h3><div class="xp">${FOUNDER.map(f => `<a class="card rv" href="/developer/projects/${esc(f.slug)}"><span class="chip">${esc(f.role)}</span><h3 class="h3">${esc(f.name)}</h3><p class="muted">${esc(f.project.summary)}</p><span class="link-arrow">Case study</span></a>`).join('')}</div>` : ''}
+<h3 class="sub-h rv">Employment</h3>
+${XP.length ? `<ol class="xp-line">${XP.map(x => `<li class="rv"><p class="when">${esc(ym(x.start))} – ${esc(ym(x.end))}${x.location ? ` · ${esc(x.location)}` : ''}</p><h3 class="h3">${esc(x.role)} · ${esc(x.org)}</h3>${x.summary ? `<p class="muted">${esc(x.summary)}</p>` : ''}</li>`).join('')}</ol>`
+    : `<div class="xp"><div class="card rv"><span class="chip">AI training &amp; evaluation</span><h3 class="h3">Mercor</h3><p class="muted">Model training and evaluation projects: simulated software environments, evaluation datasets, reviewing model behaviour and validating outcomes.</p></div></div>`}
+<h3 class="sub-h rv">Education</h3>
+<div class="xp">${EDU.map(e => `<div class="card rv"><span class="chip">${esc(e.years)}</span><h3 class="h3">${esc(e.award)}${e.distinctionVerified && e.distinction ? ` <span class="accent">· ${esc(e.distinction)}</span>` : ''}</h3><p class="muted">${esc(e.org)}${e.note ? `. ${esc(e.note)}.` : ''}</p></div>`).join('')}</div>
+${CERTS.length ? `<h3 class="sub-h rv">Certifications</h3><ul class="cert-list rv">${CERTS.map(c => `<li>${esc(c.title)}${c.by ? ` <span class="faint">· ${esc(c.by)}</span>` : ''}</li>`).join('')}</ul>` : ''}
+${hasResearch || hasMedia ? `<p class="rv" style="margin-top:28px">${hasResearch ? `<a class="link-arrow" href="/developer/research">Research, patents &amp; awards</a>` : ''}${hasResearch && hasMedia ? ' &nbsp; ' : ''}${hasMedia ? `<a class="link-arrow" href="/developer/media">In the media</a>` : ''}</p>` : ''}
 </section>`;
 const researchPage = hasResearch ? page({
   mode: 'developer', route: '/developer/research', current: '/developer/research', title: 'Research, patents & awards — Aakash Priyadarshi',
@@ -637,9 +651,9 @@ const researchPage = hasResearch ? page({
   jsonld: [websiteLD, personLD, webPage('/developer/research', 'Research, patents & awards'), ...PUBS.map((x, i) => ({ '@type': 'ScholarlyArticle', '@id': `${URL0}/developer/research#pub-${i}`, headline: x.title, author: { '@id': PERSON_ID }, ...(x.year ? { datePublished: x.year } : {}), ...(x.url ? { url: x.url } : {}), ...(x.doi ? { identifier: { '@type': 'PropertyValue', propertyID: 'DOI', value: x.doi } } : {}) }))],
   body: `<div class="dev-grid-bg"><section class="container" style="padding-top:96px;padding-bottom:96px"><div class="stack" style="max-width:820px">
 <p class="eyebrow in">// research</p><h1 class="h1">${words('Research, patents and awards.', { load: true, hi: [0] })}</h1>
-<p class="lead in d3">Only items checked against a primary source are listed. Full list on <a href="${P.links.scholar}">Google Scholar</a>.</p></div>
-${PUBS.length ? `<h2 class="h2 rv" style="margin:56px 0 20px">Publications</h2><div class="stack">${PUBS.map(x => `<div class="card rv"><h3 class="h3">${x.url ? `<a href="${esc(x.url)}">${esc(x.title)}</a>` : esc(x.title)}</h3><p class="muted">${[x.authors, x.venue, x.year].filter(Boolean).map(esc).join(' · ')}</p>${x.doi ? `<p class="faint" style="font-family:var(--font-mono);font-size:13px">DOI: <a href="https://doi.org/${esc(x.doi)}">${esc(x.doi)}</a></p>` : ''}</div>`).join('')}</div>` : ''}
-${PATENTS.length ? `<h2 class="h2 rv" style="margin:56px 0 20px">Patents &amp; inventions</h2><div class="stack">${PATENTS.map(x => `<div class="card rv"><h3 class="h3">${esc(x.title)}</h3><p class="muted">${[x.area, x.office, x.number, x.status].filter(Boolean).map(esc).join(' · ')}</p></div>`).join('')}</div>` : ''}
+<p class="lead in d3">Research, inventions and the awards that started it all, from school science exhibitions and taekwondo to machine learning papers.</p></div>
+${PUBS.length ? `<h2 class="h2 rv" style="margin:56px 0 12px">Publications</h2><p class="muted rv" style="margin:0 0 20px">Venues, co-authors and DOIs are listed on <a href="${P.links.scholar}">Google Scholar</a>.</p><div class="stack">${PUBS.map(x => `<div class="card rv"><h3 class="h3">${x.url ? `<a href="${esc(x.url)}">${esc(x.title)}</a>` : esc(x.title)}</h3><p class="muted">${[x.authors, x.venue, x.year].filter(Boolean).map(esc).join(' · ')}</p>${x.doi ? `<p class="faint" style="font-family:var(--font-mono);font-size:13px">DOI: <a href="https://doi.org/${esc(x.doi)}">${esc(x.doi)}</a></p>` : ''}</div>`).join('')}</div>` : ''}
+${PATENTS.length ? `<h2 class="h2 rv" style="margin:56px 0 12px">Patents &amp; inventions</h2><p class="muted rv" style="margin:0 0 20px">Inventions I have filed as an inventor. Application numbers and status will be added here once confirmed from the official records.</p><div class="stack">${PATENTS.map(x => `<div class="card rv"><h3 class="h3">${esc(x.title)}</h3><p class="muted">${[x.area, x.office, x.number, x.status].filter(Boolean).map(esc).join(' · ')}</p></div>`).join('')}</div>` : ''}
 ${AWARDS.length ? `<h2 class="h2 rv" style="margin:56px 0 20px">Awards</h2><ol class="xp-line">${AWARDS.map(x => `<li class="rv"><p class="when">${esc(x.year)}</p><h3 class="h3">${esc(x.title)}</h3><p class="muted">${esc(x.by)}</p></li>`).join('')}</ol>` : ''}
 </section></div>`
 }) : null;
@@ -649,7 +663,7 @@ const mediaPage = hasMedia ? page({
   jsonld: [websiteLD, personLD, webPage('/developer/media', 'Engineering in the media')],
   body: `<div class="dev-grid-bg"><section class="container" style="padding-top:96px;padding-bottom:96px"><div class="stack" style="max-width:820px">
 <p class="eyebrow in">// media</p><h1 class="h1">${words('Engineering in the media.', { load: true, hi: [2] })}</h1>
-<p class="lead in d3">Coverage of earlier engineering projects. For book-related press, see the <a href="/press">author press page</a>.</p></div>
+<p class="lead in d3">Newspaper and video coverage of earlier engineering projects, most of them built with student teams. For book-related press, see the <a href="/press">author press page</a>.</p></div>
 <div class="grid" style="margin-top:48px">${MEDIA.map(x => `<${x.url ? `a href="${esc(x.url)}" rel="noopener"` : 'div'} class="card rv"><span class="chip">${esc(x.kind)}</span><h3 class="h3">${esc(x.project)}</h3><p class="muted">${esc(x.summary)}</p><p class="faint" style="font-size:13px">${[x.outlet, x.date && ym(x.date)].filter(Boolean).map(esc).join(' · ')}</p></${x.url ? 'a' : 'div'}>`).join('')}</div>
 </section></div>`
 }) : null;
@@ -743,6 +757,8 @@ ${(p.detail.media || []).length ? `<h2 class="rv">${(p.detail.media || []).some(
     ? `<figure class="rv"><div class="video"><iframe src="https://www.youtube-nocookie.com/embed/${esc(m.id)}" title="${esc(m.caption || p.name + ' demo')}" loading="lazy" allow="encrypted-media; picture-in-picture" allowfullscreen></iframe></div>${m.caption ? `<figcaption>${esc(m.caption)}</figcaption>` : ''}</figure>`
     : m.type === 'video'
     ? `<figure class="rv"><video src="${esc(m.src)}" controls preload="none"${m.poster ? ` poster="${esc(m.poster)}"` : ''} playsinline></video>${m.caption ? `<figcaption>${esc(m.caption)}</figcaption>` : ''}</figure>`
+    : m.type === 'code'
+    ? `<figure class="rv diagram code-diagram"><pre role="img" aria-label="${esc(m.alt || m.caption || 'Architecture diagram')}">${esc(m.text)}</pre>${m.caption ? `<figcaption>${esc(m.caption)}</figcaption>` : ''}</figure>`
     : `<figure class="rv${m.type === 'diagram' ? ' diagram' : ''}"><img src="${esc(m.src)}" alt="${esc(m.alt || '')}" loading="lazy" decoding="async">${m.caption ? `<figcaption>${esc(m.caption)}</figcaption>` : ''}</figure>`).join('')}</div>` : ''}
 ${p.repoNote ? `<p class="faint rv" style="font-size:14px">${esc(p.repoNote)}</p>` : ''}
 <div class="row rv" style="margin-top:36px">${p.repo ? `<a class="btn btn-primary" href="${esc(p.repo)}">View on GitHub</a>` : '<span class="chip">Private · no public repository</span>'}<a class="btn btn-ghost" href="/developer#projects">All projects</a></div>
@@ -887,6 +903,33 @@ ${posts.some(p => !p.draft) ? `- [Journal](${URL0}/journal)\n` : ''}
   }
   fs.writeFileSync(path.join(OUT, 'robots.txt'), `User-agent: *\nAllow: /\nDisallow: /api/\nDisallow: /subscribed\n\nSitemap: ${URL0}/sitemap.xml\n`);
   if (PREVIEW_DRAFTS) console.log('DRAFT PREVIEW BUILD: never deploy this dist');
+  // RSS 2.0 feed of published essays (drafts and scheduled essays are never included)
+  const pub = posts.filter(p => !p.draft);
+  const x = s => String(s).replace(/[<>&'"]/g, c => ({ '<': '&lt;', '>': '&gt;', '&': '&amp;', "'": '&apos;', '"': '&quot;' }[c]));
+  fs.mkdirSync(path.join(OUT, 'journal'), { recursive: true });
+  fs.writeFileSync(path.join(OUT, 'journal', 'feed.xml'), `<?xml version="1.0" encoding="UTF-8"?>
+<rss version="2.0" xmlns:atom="http://www.w3.org/2005/Atom" xmlns:content="http://purl.org/rss/1.0/modules/content/">
+<channel>
+<title>Aakash Priyadarshi — Journal</title>
+<link>${URL0}/journal</link>
+<atom:link href="${URL0}/journal/feed.xml" rel="self" type="application/rss+xml"/>
+<description>Essays on writing, feeling, kindness and building things.</description>
+<language>en-gb</language>
+${pub.length ? `<lastBuildDate>${new Date(pub[0].meta.updated || pub[0].meta.date).toUTCString()}</lastBuildDate>` : ''}
+${pub.map(p => `<item>
+<title>${x(p.meta.title)}</title>
+<link>${URL0}/journal/${p.meta.slug}</link>
+<guid isPermaLink="true">${URL0}/journal/${p.meta.slug}</guid>
+<pubDate>${new Date(p.meta.date + 'T06:00:00Z').toUTCString()}</pubDate>
+<description>${x(p.meta.summary || '')}</description>
+${p.meta.category ? `<category>${x(p.meta.category)}</category>` : ''}
+<content:encoded><![CDATA[${md(p.body).replace(/]]>/g, ']]]]><![CDATA[>')}]]></content:encoded>
+</item>`).join('\n')}
+</channel>
+</rss>
+`);
+  // Next scheduled publication date: the server rebuilds the site on that day (dotfile: never served)
+  fs.writeFileSync(path.join(OUT, '.schedule.json'), JSON.stringify({ builtFor: NOW_DAY, next: PREVIEW_DRAFTS ? null : scheduled[0] || null }));
   fs.writeFileSync(path.join(OUT, 'site.webmanifest'), JSON.stringify({ name: 'Aakash Priyadarshi', short_name: 'Aakash P.', start_url: '/', display: 'browser', background_color: '#12141C', theme_color: '#12141C', icons: [{ src: '/assets/img/icon-180.png', sizes: '180x180', type: 'image/png' }, { src: '/assets/img/icon-512.png', sizes: '512x512', type: 'image/png' }] }));
   console.log(`built ${routes.length} pages + 404 → ${path.relative(process.cwd(), OUT) || OUT}`);
 }

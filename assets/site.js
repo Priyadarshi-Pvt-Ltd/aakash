@@ -25,7 +25,7 @@
     try { if (window.gtag) gtag('event', name, props); } catch (e) {}
   }
   window.apTrack = track;
-  // one view event per page; pages can name a more specific one (project_view, article_view, quote_view, signup_confirmed)
+  // one view event per page; pages can name a more specific one (project_view, article_view, quote_view, confirm_page_view)
   (function () {
     var v = doc.querySelector('[data-view-event]');
     track('pageview', {});
@@ -166,6 +166,15 @@
     });
   });
 
+
+  /* ---------- preference confirmation results on /subscribed ---------- */
+  (function () {
+    var m = doc.querySelector('[data-prefs-msg]'), q = new URLSearchParams(location.search).get('prefs');
+    if (!m || !q) return;
+    var text = { updated: 'Your email preferences are updated. Thank you!', expired: 'That link has expired or is not valid. Please sign up again to receive a new one.', error: 'Something went wrong while updating your preferences. Please try again later.' }[q];
+    if (text) { m.textContent = text; track('prefs_page_view', { state: q }); }
+    if (q !== 'updated') { var y = doc.querySelector('[data-yay]'); if (y) y.remove(); var e = doc.querySelector('.eyebrow'); if (e) e.textContent = 'Preferences'; }
+  })();
 
   /* ---------- confirmed page: a happy little celebration ---------- */
   var yay = doc.querySelector('[data-yay]');

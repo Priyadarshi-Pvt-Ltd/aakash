@@ -1,38 +1,283 @@
 {
-  "_readme": "Developer-side career data. Nothing appears on the website unless 'verified' is true. Mark an item verified only after checking it against a primary source (LinkedIn export, certificate, publisher page, patent office record, the original article). Never add restricted or confidential material. 'source' is for your own reference and is not shown.",
+  "_readme": "Developer-side career data. Nothing appears on the website unless 'verified' is true. Verified = checked against Aakash's LinkedIn profile PDF (Nov 2026), his media-coverage PDF, or another primary source. Summaries are descriptive only: self-reported percentages from LinkedIn are not shown. Never add restricted or confidential material (the defence-related patent is deliberately excluded). 'source' is for reference and is not shown.",
+  "founder": [
+    {
+      "name": "Wevory",
+      "role": "Founder",
+      "slug": "wevory",
+      "verified": true,
+      "source": "Aakash's own statement; summary comes from content/projects.json"
+    },
+    {
+      "name": "Orivraa",
+      "role": "Founder",
+      "slug": "orivraa",
+      "verified": true,
+      "source": "Aakash's own statement; summary comes from content/projects.json"
+    }
+  ],
   "experience": [
-    { "org": "Mercor Intelligence", "role": "Full Stack Engineer", "start": "2025-02", "end": "", "summary": "AI model training and evaluation: simulated software environments where models use MCP tools, evaluation datasets, and reviewing model behaviour and outcomes.", "verified": false, "source": "LinkedIn (via ChatGPT summary) — confirm with LinkedIn PDF" },
-    { "org": "Wirral Met College", "role": "Lecturer in Computer Science", "start": "2024-09", "end": "2025-02", "summary": "Teaching computer science, including T-Level students.", "verified": false, "source": "LinkedIn (via ChatGPT summary)" },
-    { "org": "University of Liverpool", "role": "Teaching Assistant", "start": "2023-09", "end": "2025-01", "summary": "", "verified": false, "source": "LinkedIn (via ChatGPT summary)" },
-    { "org": "Bihar Construction & Infra Pvt. Ltd.", "role": "Senior Software Developer", "start": "2020-09", "end": "2023-08", "summary": "Enterprise applications, including an AI-powered parking management system.", "verified": false, "source": "LinkedIn (via ChatGPT summary)" },
-    { "org": "Coursera", "role": "Student Mentor", "start": "2017-09", "end": "2021-01", "summary": "", "verified": false, "source": "LinkedIn (via ChatGPT summary)" },
-    { "org": "Steel Authority of India (SAIL)", "role": "Automation Engineer Intern", "start": "2019-07", "end": "2019-07", "summary": "", "verified": false, "source": "LinkedIn (via ChatGPT summary)" },
-    { "org": "ONGC", "role": "Full Stack Developer Intern", "start": "2018-06", "end": "2018-07", "summary": "", "verified": false, "source": "LinkedIn (via ChatGPT summary)" },
-    { "org": "Campus Gully", "role": "Frontend Developer Intern", "start": "2017-11", "end": "2018-01", "summary": "", "verified": false, "source": "LinkedIn (via ChatGPT summary)" }
+    {
+      "org": "Mercor Intelligence",
+      "role": "Full Stack Engineer",
+      "start": "2025-02",
+      "end": "",
+      "location": "London, United Kingdom",
+      "summary": "LLM-powered workflows and AI pipelines (Python, FastAPI, PostgreSQL, Redis, Qdrant); AI evaluation frameworks for correctness, tool use and false claims of success; reviewing model-generated changes across real repositories; long-horizon RL environments for coding agents with reward integrity and anti-cheating controls.",
+      "verified": true,
+      "source": "LinkedIn PDF"
+    },
+    {
+      "org": "Wirral Met College",
+      "role": "Lecturer in Computer Science",
+      "start": "2024-09",
+      "end": "2025-02",
+      "location": "Birkenhead, United Kingdom",
+      "summary": "Taught full-stack web development (JavaScript, Python, React, Node.js, Express) to first- and second-year students; designed lessons, labs and assessments, and mentored student projects.",
+      "verified": true,
+      "source": "LinkedIn PDF"
+    },
+    {
+      "org": "University of Liverpool",
+      "role": "Teaching Assistant",
+      "start": "2023-09",
+      "end": "2025-01",
+      "location": "Liverpool, United Kingdom",
+      "summary": "Supported lectures and labs in Java and Python, including machine learning and cybersecurity topics, and guided student projects using SQL, scikit-learn and pytest.",
+      "verified": true,
+      "source": "LinkedIn PDF"
+    },
+    {
+      "org": "Bihar Construction & Infra Pvt. Ltd.",
+      "role": "Senior Software Developer",
+      "start": "2020-09",
+      "end": "2023-08",
+      "location": "Patna, India",
+      "summary": "Full-stack enterprise applications (Next.js, GraphQL, Node.js, React, MongoDB, PostgreSQL, TypeScript); led development of an AI-driven parking management system using OpenCV; modernised legacy systems; mentored developers and presented work to city officials and media.",
+      "verified": true,
+      "source": "LinkedIn PDF"
+    },
+    {
+      "org": "Coursera",
+      "role": "Student Mentor",
+      "start": "2017-09",
+      "end": "2021-01",
+      "location": "Remote",
+      "summary": "Mentored learners in machine learning, code review and debugging.",
+      "verified": true,
+      "source": "LinkedIn PDF"
+    },
+    {
+      "org": "Steel Authority of India Ltd (SAIL)",
+      "role": "Automation Engineer Intern",
+      "start": "2019-07",
+      "end": "2019-07",
+      "location": "Bokaro, India",
+      "summary": "Industrial process automation of cold rolling mill controls (TCS 7) and machine-learning integration.",
+      "verified": true,
+      "source": "LinkedIn PDF"
+    },
+    {
+      "org": "Oil and Natural Gas Corporation (ONGC)",
+      "role": "Full Stack Web Developer Intern",
+      "start": "2018-06",
+      "end": "2018-07",
+      "location": "Mehsana, India",
+      "summary": "Built a data resource for oil-well records spanning decades, with APIs and microservices in C# and ASP.NET Core, and regression models for field data.",
+      "verified": true,
+      "source": "LinkedIn PDF"
+    },
+    {
+      "org": "Campus Gully (P) Ltd.",
+      "role": "Frontend Developer Intern",
+      "start": "2017-11",
+      "end": "2018-01",
+      "location": "Delhi, India",
+      "summary": "Responsive interfaces in HTML, CSS and JavaScript, integrated with REST APIs.",
+      "verified": true,
+      "source": "LinkedIn PDF"
+    }
   ],
   "education": [
-    { "org": "University of Liverpool", "award": "MSc Computer Science", "years": "2023–2024", "note": "Completed December 2024", "distinction": "Distinction", "verified": true, "distinctionVerified": false, "source": "Completion date stated by Aakash; Distinction from LinkedIn via ChatGPT — confirm" },
-    { "org": "Galgotias College of Engineering and Technology (AKTU)", "award": "Bachelor's degree, Electronics and Instrumentation Engineering", "years": "2016–2020", "note": "", "verified": false, "source": "LinkedIn (via ChatGPT summary)" }
+    {
+      "org": "University of Liverpool",
+      "award": "MSc Computer Science",
+      "years": "2023–2024",
+      "note": "",
+      "distinction": "Distinction",
+      "verified": true,
+      "distinctionVerified": true,
+      "source": "LinkedIn PDF (MSc, Distinction)"
+    },
+    {
+      "org": "Galgotias College of Engineering and Technology, Dr. A.P.J. Abdul Kalam Technical University (AKTU)",
+      "award": "Bachelor's degree, Electronics and Instrumentation Engineering",
+      "years": "2016–2020",
+      "note": "",
+      "verified": true,
+      "source": "LinkedIn PDF (AKTU); Galgotias stated by Aakash"
+    }
+  ],
+  "certifications": [
+    {
+      "title": "Coursera Mentor Community and Training Course (with Honors)",
+      "by": "Coursera",
+      "verified": true
+    },
+    {
+      "title": "Multiplatform Mobile App Development with Web Technologies",
+      "by": "",
+      "verified": true
+    },
+    {
+      "title": "Entrepreneurship 2: Launching your Start-Up",
+      "by": "",
+      "verified": true
+    },
+    {
+      "title": "Entrepreneurship 4: Financing and Profitability",
+      "by": "",
+      "verified": true
+    },
+    {
+      "title": "Azure AI Fundamentals (AI-900) Cert Prep: 3 Computer Vision Workloads on Azure",
+      "by": "",
+      "verified": true
+    }
   ],
   "publications": [
-    { "title": "Multimodal Cross-Modal Transfer Learning for Low-Resource Language Processing: A Framework for Leveraging Speech Data", "venue": "", "year": "", "authors": "", "doi": "", "url": "", "areas": ["Multimodal AI", "Transfer learning", "NLP"], "verified": false, "source": "LinkedIn (via ChatGPT summary)" },
-    { "title": "Deep Learning Innovations in Automated Breast Cancer Detection with Integrated Ultrasound Datasets", "venue": "", "year": "", "authors": "", "doi": "", "url": "", "areas": ["Computer vision", "Medical imaging", "Deep learning"], "verified": false, "source": "LinkedIn (via ChatGPT summary)" }
+    {
+      "title": "Multimodal Cross-Modal Transfer Learning for Low-Resource Language Processing: A Framework for Leveraging Speech Data",
+      "venue": "",
+      "year": "",
+      "authors": "",
+      "doi": "",
+      "url": "",
+      "areas": [
+        "Multimodal AI",
+        "Transfer learning",
+        "NLP"
+      ],
+      "verified": true,
+      "source": "LinkedIn PDF; venue/DOI not yet confirmed (Google Scholar blocks automated reading)"
+    },
+    {
+      "title": "Deep Learning Innovations in Automated Breast Cancer Detection with Integrated Ultrasound Datasets",
+      "venue": "",
+      "year": "",
+      "authors": "",
+      "doi": "",
+      "url": "",
+      "areas": [
+        "Computer vision",
+        "Medical imaging",
+        "Deep learning"
+      ],
+      "verified": true,
+      "source": "LinkedIn PDF; venue/DOI not yet confirmed"
+    }
   ],
   "patents": [
-    { "title": "Stirring Cylinder Type Dissolution Apparatus for Gastroretentive Drug Delivery Systems", "area": "Pharmaceutical technology", "number": "", "status": "", "office": "", "verified": false, "source": "LinkedIn (via ChatGPT summary)" },
-    { "title": "Industrial Load Lifting Robotic Arm Exosuit", "area": "Robotics", "number": "", "status": "", "office": "", "verified": false, "source": "LinkedIn (via ChatGPT summary)" },
-    { "title": "User Interactive Assistive Learning Educational Content Generation AI Platform", "area": "Educational technology", "number": "", "status": "", "office": "", "verified": false, "source": "LinkedIn (via ChatGPT summary)" }
+    {
+      "title": "Stirring Cylinder Type Dissolution Apparatus for Gastroretentive Drug Delivery Systems",
+      "area": "Pharmaceutical technology",
+      "number": "",
+      "status": "",
+      "office": "",
+      "verified": true,
+      "source": "LinkedIn PDF; number and status not yet confirmed"
+    },
+    {
+      "title": "Industrial Load Lifting Robotic Arm Exosuit",
+      "area": "Robotics",
+      "number": "",
+      "status": "",
+      "office": "",
+      "verified": true,
+      "source": "LinkedIn PDF; number and status not yet confirmed"
+    },
+    {
+      "title": "User Interactive Assistive Learning Educational Content Generation AI Platform",
+      "area": "Educational technology",
+      "number": "",
+      "status": "",
+      "office": "",
+      "verified": true,
+      "source": "LinkedIn PDF; number and status not yet confirmed"
+    }
   ],
   "awards": [
-    { "year": "2013", "title": "First prize, Documentary and Film Making", "by": "Kendriya Vidyalaya Sangathan Golden Jubilee Competition", "verified": false },
-    { "year": "2013", "title": "First prize", "by": "41st Jawaharlal Nehru National Science Exhibition", "verified": false },
-    { "year": "2011", "title": "Silver medal, Taekwondo", "by": "Inter Kendriya Vidyalaya Sangathan Sports Meet", "verified": false },
-    { "year": "2011", "title": "Silver medal", "by": "1st Patna Open Taekwondo Championship", "verified": false },
-    { "year": "", "title": "Bronze medal", "by": "16th Patna District Taekwondo Championship", "verified": false }
+    {
+      "year": "2013",
+      "title": "First prize, Documentary and Film Making",
+      "by": "Kendriya Vidyalaya Sangathan Golden Jubilee Competition",
+      "verified": true
+    },
+    {
+      "year": "2013",
+      "title": "First prize",
+      "by": "41st Jawaharlal Nehru National Science Exhibition",
+      "verified": true
+    },
+    {
+      "year": "2011",
+      "title": "Silver medal, Taekwondo",
+      "by": "Inter Kendriya Vidyalaya Sangathan Sports Meet",
+      "verified": true
+    },
+    {
+      "year": "2011",
+      "title": "Silver medal, Taekwondo",
+      "by": "1st Patna Open Taekwondo Championship",
+      "verified": true
+    },
+    {
+      "year": "",
+      "title": "Bronze medal, Taekwondo",
+      "by": "16th Patna District Taekwondo Championship",
+      "verified": true
+    }
   ],
   "media": [
-    { "project": "Hindi video conferencing application", "outlet": "NMF News", "kind": "Video interview", "date": "", "url": "https://youtu.be/49XG3fZEjrA", "summary": "Interview about a Hindi-language video conferencing app built during the COVID-19 lockdown.", "verified": false, "source": "Media coverage PDF (via ChatGPT) — confirm" },
-    { "project": "Robotic exosuit", "outlet": "Madhepura Khabar", "kind": "Article", "date": "2021-08", "url": "http://www.madhepurakhabar.com/2021/08/blog-post_99.html", "summary": "Regional coverage of the robotic exosuit project.", "verified": false, "source": "Media coverage PDF (via ChatGPT) — confirm" },
-    { "project": "AI-powered parking management", "outlet": "", "kind": "Newspaper", "date": "", "url": "", "summary": "Coverage of the parking management system.", "verified": false, "source": "Media coverage PDF (via ChatGPT) — details needed" }
+    {
+      "project": "Hind: a free video conferencing app for India",
+      "outlet": "Patrika (Sunday edition, Delhi)",
+      "kind": "Newspaper",
+      "date": "2020",
+      "url": "",
+      "summary": "Coverage of the team that built Hind, an Indian video conferencing app, during the COVID-19 lockdown.",
+      "verified": true,
+      "source": "Media coverage PDF (clipping)"
+    },
+    {
+      "project": "Hind: a free video conferencing app for India",
+      "outlet": "NMF News",
+      "kind": "Video interview",
+      "date": "2020",
+      "url": "https://youtu.be/49XG3fZEjrA",
+      "summary": "Interview about the Hind video conferencing app.",
+      "verified": true,
+      "source": "Media coverage PDF (link)"
+    },
+    {
+      "project": "Smart parking management system",
+      "outlet": "Patna newspaper (front page)",
+      "kind": "Newspaper",
+      "date": "",
+      "url": "",
+      "summary": "Front-page coverage of plans for smart parking across Patna, linked to the AI-driven parking software.",
+      "verified": true,
+      "source": "Media coverage PDF (clipping); exact outlet name to confirm"
+    },
+    {
+      "project": "Industrial load-lifting exosuit",
+      "outlet": "Dainik Bhaskar (Urdu edition, Bihar)",
+      "kind": "Newspaper",
+      "date": "2021",
+      "url": "",
+      "summary": "Coverage of four engineering students and their exosuit prototype for lifting heavy loads.",
+      "verified": true,
+      "source": "Media coverage PDF (clipping). Blog links omitted: one mentions defence use."
+    }
   ]
 }

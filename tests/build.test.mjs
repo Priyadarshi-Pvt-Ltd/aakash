@@ -133,6 +133,9 @@ test('quotes keep the original wording and dates exactly', () => {
   const q = html['/quotes'];
   for (const s of ["I am gonna win every race of my life. Because I know where&#39;s the finishing line is.", 'suffers the same faith as they did', 'Rise up in a good way.', 'Living is easy when you smile everyday. Dying is easy when you cry everyday.', '(Is a wise person speaking with confidence)']) assert.ok(q.includes(s), s);
   assert.doesNotMatch(q, /You then explained/);
+  assert.ok(q.includes('Here the 2nd person accepts his weakness and is ready to improve them and become better. But the 1st person is only concentrated on his strength and ignores his weaknesses. The reason why the 2nd person will win any battle of his life.'));
+  assert.ok(q.includes('1. You teach the people how to treat you.') && q.includes('2. I know I&#39;ll win because I&#39;m weak.'));
+  assert.match(q, /Originally shared on <a href="https:\/\/www\.instagram\.com\/aakash_the_wise/);
   assert.match(q, /datetime="2018-02-03"[^<]*>3 February 2018/);
 });
 
@@ -143,12 +146,14 @@ test('analytics: every event the frontend can send is on the server allowlist, a
   const sent = new Set([...attr(js, /track\('([a-z_]+)'/g), ...Object.values(html).flatMap(h => attr(h, /data-track="([a-z_]+)"/g)), ...Object.values(html).flatMap(h => attr(h, /data-view-event="([a-z_]+)"/g))]);
   const missing = [...sent].filter(e => !allow.has(e));
   assert.deepEqual(missing, [], 'frontend events missing from the server allowlist');
-  for (const must of ['book_turn', 'mode_switch', 'signup_start', 'signup_success', 'signup_error', 'signup_confirmed', 'excerpt_progress', 'retailer_click', 'signed_copy_request', 'contact_success', 'project_view', 'cv_download', 'yay_click', 'pageview']) assert.ok(allow.has(must), must);
+  for (const must of ['book_turn', 'mode_switch', 'signup_start', 'signup_success', 'signup_error', 'confirm_page_view', 'excerpt_progress', 'retailer_click', 'signed_copy_request', 'contact_success', 'project_view', 'cv_download', 'yay_click', 'pageview']) assert.ok(allow.has(must), must);
   assert.ok(sent.has('book_turn') && sent.has('yay_click') && sent.has('project_view'));
 });
 
-test('signup confirmation is measurable from the /subscribed page', () => {
-  assert.match(html['/subscribed'], /data-view-event="signup_confirmed"/);
+test('[review #6] the public /subscribed page does not claim a verified confirmation', () => {
+  assert.match(html['/subscribed'], /data-view-event="confirm_page_view"/);
+  const server = fs.readFileSync(path.join(ROOT, 'src/server.mjs'), 'utf8');
+  assert.doesNotMatch(server, /'signup_confirmed'/);
 });
 
 test('privacy policy describes the real services and the contact form', () => {
@@ -159,4 +164,67 @@ test('privacy policy describes the real services and the contact form', () => {
 test('self-hosted fonts only: no Google Fonts requests', () => {
   for (const h of Object.values(html)) assert.doesNotMatch(h, /fonts\.(googleapis|gstatic)\.com/);
   assert.ok(fs.existsSync(path.join(DIST, 'assets/fonts/fraunces.woff2')));
+});
+
+test('career: founder roles stay separate from employment; verified history, education, research and media are visible', () => {
+  const d = html['/developer'];
+  assert.match(d, /class="sub-h rv">Founder<\/h3>[\s\S]*Wevory[\s\S]*Orivraa[\s\S]*class="sub-h rv">Employment<\/h3>/);
+  for (const s of ['Full Stack Engineer · Mercor Intelligence', 'Lecturer in Computer Science · Wirral Met College', 'Senior Software Developer · Bihar Construction', 'Automation Engineer Intern', 'MSc Computer Science', 'Distinction', 'Electronics and Instrumentation Engineering', 'Certifications']) assert.ok(d.includes(s), s);
+  const r = html['/developer/research'];
+  for (const s of ['Multimodal Cross-Modal Transfer Learning', 'Industrial Load Lifting Robotic Arm Exosuit', '41st Jawaharlal Nehru National Science Exhibition', 'Patna Open Taekwondo']) assert.ok(r.includes(s), s);
+  assert.doesNotMatch(r, /MILITARY|Military/);
+  const m = html['/developer/media'];
+  assert.ok(m.includes('NMF News') && m.includes('Dainik Bhaskar')); assert.doesNotMatch(m, /niteeshsherpuri|Army/);
+  assert.doesNotMatch(d + r, /65%|88%|40% reduction/, 'no self-reported percentages');
+});
+
+test('journal: RSS feed is valid and lists only published essays; Facebook share is offered', () => {
+  const feed = fs.readFileSync(path.join(DIST, 'journal/feed.xml'), 'utf8');
+  assert.match(feed, /^<\?xml version="1.0" encoding="UTF-8"\?>\n<rss version="2.0"/);
+  assert.match(feed, /<atom:link href="https:\/\/aakashpriyadarshi\.com\/journal\/feed\.xml" rel="self"/);
+  for (const d of fs.readdirSync(path.join(ROOT, 'content/journal/drafts'))) {
+    const slug = fs.readFileSync(path.join(ROOT, 'content/journal/drafts', d), 'utf8').match(/^slug: (.+)$/m)[1];
+    assert.ok(!feed.includes(slug), 'draft in feed: ' + slug);
+  }
+  const src = fs.readFileSync(path.join(ROOT, 'src/build.mjs'), 'utf8');
+  assert.match(src, /facebook\.com\/sharer\/sharer\.php/);
+});
+
+test('journal: scheduled essays stay unpublished until their date, then appear in pages, sitemap and RSS', async () => {
+  const { execFileSync } = await import('node:child_process');
+  const f = path.join(ROOT, 'content/journal/zz-test-scheduled.md');
+  fs.writeFileSync(f, '---\ntitle: A scheduled test essay\nslug: zz-scheduled-test\ncategory: Test\nstatus: ready\ndate: 2099-01-01\nsummary: Test only.\n---\n\nBody text for the scheduled essay.\n');
+  const out = path.join(ROOT, '.build/dist-sched');
+  try {
+    execFileSync(process.execPath, ['src/build.mjs'], { cwd: ROOT, env: { ...process.env, DIST_DIR: out, BUILD_DATE: '2098-12-31' } });
+    assert.ok(!fs.existsSync(path.join(out, 'journal/zz-scheduled-test')));
+    assert.equal(JSON.parse(fs.readFileSync(path.join(out, '.schedule.json'), 'utf8')).next, '2099-01-01');
+    execFileSync(process.execPath, ['src/build.mjs'], { cwd: ROOT, env: { ...process.env, DIST_DIR: out, BUILD_DATE: '2099-01-01' } });
+    assert.ok(fs.existsSync(path.join(out, 'journal/zz-scheduled-test/index.html')));
+    assert.match(fs.readFileSync(path.join(out, 'journal/feed.xml'), 'utf8'), /zz-scheduled-test/);
+    assert.match(fs.readFileSync(path.join(out, 'sitemap.xml'), 'utf8'), /journal\/zz-scheduled-test/);
+    const page = fs.readFileSync(path.join(out, 'journal/zz-scheduled-test/index.html'), 'utf8');
+    assert.match(page, /article:published_time" content="2099-01-01"/); assert.match(page, /application\/rss\+xml/);
+  } finally { fs.rmSync(f, { force: true }); fs.rmSync(out, { recursive: true, force: true }); build(); }
+});
+
+test('case studies: every shown metric is verified and links to a repository evidence file; diagrams are real files', () => {
+  const projects = JSON.parse(fs.readFileSync(path.join(ROOT, 'content/projects.json'), 'utf8'));
+  const list = projects.projects || projects;
+  for (const p of list) {
+    for (const m of (p.detail?.metrics || []).filter(m => m.verified)) {
+      assert.match(m.source || '', /^https:\/\/github\.com\/aakash-priyadarshi\/[^/]+\/blob\/[^/]+\/evidence\//, `${p.slug}: ${m.label} lacks an evidence source`);
+      assert.ok(m.source.startsWith(p.repo + '/'), `${p.slug}: source is not in the project's own repo`);
+    }
+    for (const m of p.detail?.media || []) {
+      if (m.src && m.src.startsWith('/assets/')) assert.ok(fs.existsSync(path.join(ROOT, m.src)), 'missing media ' + m.src);
+      if (m.type === 'code') assert.ok(m.text && m.text.length > 20);
+    }
+  }
+  const sg = fs.readFileSync(path.join(DIST, 'developer/projects/skyguard-ai/index.html'), 'utf8');
+  assert.match(sg, /Verified results/); assert.match(sg, /116 passed/); assert.match(sg, /architecture\.svg/);
+  const svg = fs.readFileSync(path.join(ROOT, 'assets/img/projects/skyguard-ai/architecture.svg'), 'utf8');
+  assert.ok(!/<script|<foreignObject/i.test(svg), 'diagram SVG must be static text, no script or HTML');
+  const bs = fs.readFileSync(path.join(DIST, 'developer/projects/browser-studio/index.html'), 'utf8');
+  assert.match(bs, /code-diagram/); assert.match(bs, /Playwright executor/);
 });
