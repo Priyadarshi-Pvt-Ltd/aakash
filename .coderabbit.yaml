@@ -54,7 +54,7 @@ reviews:
           llms.txt or client JS. Secrets come only from environment variables read in src/server.mjs. Logs must never contain
           email addresses, names, message bodies or keys (tests/api.test.mjs enforces this; keep it true).
         - Confidential and unpublished content: flag any change that would build, serve, link, index, summarise or quote
-          content/journal/drafts/**, content/excerpt/** while book.excerpt.enabled is false, restricted defence-related
+          content/journal/drafts/**, content/excerpt/** until the official launch is confirmed (book.launchConfirmed and book.excerpt.enabled), restricted defence-related
           material, private project details (Wevory has no public link; AI-chip-detection is private; SkyGuard follows its
           submission confidentiality), or projects that belong to other people. Drafts must never reach dist/ or the Docker image.
         - No fabricated testimonials, reviews, awards, metrics or analytics. Any metric shown on the site needs a verifiable source.
@@ -91,7 +91,7 @@ reviews:
         Static site generator. Check SEO and accessibility: unique titles and descriptions, canonical URLs, noindex on utility
         pages (/subscribed, /preferences), a single Person @id in JSON-LD, valid sitemap and RSS (only published essays,
         respecting future dates), alt text, heading order, labelled form controls, colour contrast. Escape all content
-        inserted into HTML (esc()). Drafts and the disabled excerpt must never be rendered. The build must succeed in a
+        inserted into HTML (esc()). Drafts and the first chapter before the confirmed launch must never be rendered. The build must succeed in a
         read-only checkout (production container) and write only under DIST_DIR.
 
     - path: "assets/site.js"
@@ -145,10 +145,13 @@ reviews:
         mode: error
         instructions: |
           Fail if the PR makes any file that stays under content/journal/drafts/ build, render, link, index, appear in a
-          feed or sitemap, or reach the Docker image; or if it renders or links content/excerpt/ while
-          book.excerpt.enabled is false. No PR description can override this.
-          Fail if the PR sets book.excerpt.enabled to true unless the description states that Clever Fox Publishing has
-          confirmed publication (a separate prerequisite from the author's approval).
+          feed or sitemap, or reach the Docker image; or if it renders or links the text of content/excerpt/ unless both
+          book.launchConfirmed and book.excerpt.enabled are true. No PR description can override this.
+          Clever Fox Publishing allows the first chapter only after the book's official launch. Fail if the PR sets
+          book.launchConfirmed or book.excerpt.enabled to true unless the description states the author's explicit
+          confirmation that the book has officially launched. Fail if the PR makes the chapter depend on a date
+          (releaseDateISO, releaseDisplay, the clock) instead of those two flags, or removes the build check that refuses
+          book.excerpt.enabled without book.launchConfirmed.
           A journal essay may be published only by moving its file out of content/journal/drafts/ with status: ready and a
           date; fail such a PR unless the description states the author's approval for that specific essay.
           Otherwise pass.

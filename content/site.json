@@ -55,7 +55,8 @@
     "bookClubGuide": "",
     "mediaKit": "",
     "pressRelease": "",
-    "releaseConfirmed": false
+    "releaseConfirmed": false,
+    "launchConfirmed": false
   },
   "events": [
     {

@@ -1,0 +1,160 @@
+# Operations guide
+
+How aakashpriyadarshi.com is built, changed, deployed, tested and recovered. For editing content, see the
+[README](../README.md). For the rules every contributor and coding agent follows, see [AGENTS.md](../AGENTS.md).
+
+## 1. Architecture
+
+```
+Visitor ──► Cloudflare (DNS, proxy, WAF/bot features, edge rate-limit rule, Email Routing)
+              │
+              ▼
+           Railway service "website" (Docker, one replica, region asia-southeast1)
+              │  node src/server.mjs  — no runtime dependencies
+              │   ├─ serves the static pages in DIST_DIR (/app/site/dist) with security headers and real 404s
+              │   ├─ POST /api/subscribe        → Kit v4 (subscribers, form 10250837 double opt-in, tags)
+              │   ├─ GET  /api/preferences/status, POST /api/preferences → signed preference links (read-only page + explicit Confirm)
+              │   ├─ POST /api/contact          → Resend → author@aakashpriyadarshi.com (Cloudflare Email Routing → Gmail)
+              │   ├─ POST /api/event            → allowlisted analytics events in the Railway logs
+              │   └─ GET  /healthz              → Railway health check
+              │
+              └─ Turnstile siteverify (every form), Kit and Resend APIs (server-side keys only)
+```
+
+- **Static generator:** `src/build.mjs` turns `content/` + `assets/` into `dist/` (pages, sitemap, robots, RSS,
+  llms.txt, manifest). No framework.
+- **Server:** `src/server.mjs`. Scheduled journal essays are published by the running server: every 15 minutes it
+  checks for essays whose date has arrived, builds into a fresh `dist-build-<timestamp>` directory beside `DIST_DIR`
+  and switches to it (no rename, so it works on overlay filesystems as the `node` user).
+- **State:** none on disk that matters. The Kit `interests` custom field is the durable record of subscriber topics
+  and any unfinished tag work (`a,b;pending:b`). In-memory state (rate limits, idempotency cache, retry queue) may be
+  lost on restart by design.
+- **Client:** `assets/site.js` and `assets/site.css`, self-hosted fonts, strict CSP.
+- **Visual identity:** the author / developer dual design, typography, palette, 3D book, reader themes. Preserve it;
+  changes to the look need the author's request.
+
+### Content gates
+
+| Content | Stays hidden until | Mechanism |
+| --- | --- | --- |
+| Journal drafts (`content/journal/drafts/`) | The author approves each essay individually | Never built; the Dockerfile deletes the folder. Publishing = move the file to `content/journal/` with `status: ready` and a `date:` in a PR that states the approval. |
+| First chapter (`content/excerpt/excerpt.md`) | The author confirms the official book launch (Clever Fox permission) | Live only when `book.launchConfirmed` **and** `book.excerpt.enabled` are `true`. The build fails if `excerpt.enabled` is on without `launchConfirmed`. Dates never enable it. |
+| SkyGuard AI submission material | Never (confidential submission) | No repository link, results, diagrams or evidence in `content/projects.json` or `assets/`. |
+
+## 2. Development workflow
+
+`main` is production: Railway deploys every commit on `main`.
+
+1. Branch from the latest `main`: `feature/…`, `fix/…`, `content/…`, `chore/…`. Never push to `main` directly.
+2. Make the change with regression tests (every bug fix gets one). Run `npm test` locally, plus `npm run test:docker`
+   if the Dockerfile, start-up or publishing changed, and `npm run qa` if pages or styles changed.
+3. Open a pull request using the template. CI (GitHub Actions) and CodeRabbit (`.coderabbit.yaml`) run automatically.
+   CodeRabbit pauses after several pushes; comment `@coderabbitai review` to resume.
+4. Address every CodeRabbit finding: fix it, or reply with the reason. Resolve the threads once addressed.
+5. The PR is ready when CI is green, CodeRabbit's pre-merge checks pass and no review thread is unresolved.
+6. **The author approves and merges** (squash merge). No automatic merging; agents never merge without the author's
+   explicit approval for that PR.
+7. After merging, check the deploy (section 3).
+
+GitHub plan note: the `Protect main` ruleset exists but GitHub enforces rulesets on private repositories only on paid
+plans, so this workflow is followed by convention, by CodeRabbit's checks and by the agent instructions.
+
+## 3. Deployment
+
+- **Trigger:** a merge to `main` on `Priyadarshi-Pvt-Ltd/aakash`. Railway builds the `Dockerfile` and replaces the
+  running deployment once `/healthz` answers (60 s timeout). Enable **Wait for CI** (Railway service → Settings →
+  Source) so a commit deploys only after GitHub Actions passes.
+- **Image:** `node:22-alpine`, `NODE_ENV=production`, the site built at image build time into `/app/site/dist`,
+  journal drafts deleted, runs as `USER node`; only `/app/site` is writable.
+- **Domain:** `aakashpriyadarshi.com` and `www` → Railway (port 8080) through Cloudflare. Other hostnames redirect to
+  the canonical domain.
+- **Verify after deploy:**
+  1. Railway → Deployments: the new deployment is `SUCCESS` and the previous one `REMOVED`.
+  2. Deploy logs show `start` with no `server_error`, `turnstile_blocked_config` or `scheduled_publish_failed`.
+  3. Open the changed pages on the live site (and `/healthz`).
+
+## 4. Testing
+
+| Command | What it covers |
+| --- | --- |
+| `npm test` | Build/SEO/privacy of the output, the first-chapter launch gate, APIs against mocked Kit/Resend/Turnstile, Playwright browser tests (development server), CSP-enforced production server |
+| `npm run test:unit` | Build, chapter gate and API tests only |
+| `npm run test:ui` / `npm run test:csp` | Browser tests (development / production server) |
+| `npm run test:docker` | Builds the real Dockerfile, checks the initial build, publishes a scheduled essay as `USER node`, checks it survives a restart |
+| `npm run qa` | Screenshots at 360–1440 px plus overflow, overlapping text, tap-target and axe-core checks → `qa/` |
+
+CI runs all of them on every pull request and push to `main`. Tests never contact the real Kit, Resend or
+Turnstile, so they cannot email anyone or change real subscribers. Live checks on production use only the dedicated
+test address, and the test subscriber is unsubscribed afterwards.
+
+Needs: Node 22, `npm ci`, `npx playwright install chromium`, Docker for `test:docker`.
+
+## 5. Environment variables (names only)
+
+Values live in Railway → service `website` → Variables. Never commit them or put them in client code.
+
+| Name | Required | Purpose |
+| --- | --- | --- |
+| `KIT_API_KEY` | yes | Kit v4 API key |
+| `RESEND_API_KEY` or `RESEND_API` | yes | Resend API key (either name) |
+| `TURNSTILE_SECRET` | yes (production) | Turnstile siteverify secret; forms fail closed without it |
+| `TURNSTILE_HOSTNAMES` | set | Hostnames accepted from siteverify (default the two site hostnames) |
+| `PORT` | set by Railway | Listen port (8080) |
+| `PREFS_SECRET` | optional | Signs preference links; defaults to a key derived from `KIT_API_KEY` |
+| `KIT_FORM_ID` | optional | Double opt-in form (default `10250837`) |
+| `KIT_TAGS` | optional | JSON map interest → tag id, overrides the built-in ids |
+| `KIT_INTERESTS_FIELD` | optional | Custom field holding interests (default `interests`) |
+| `KIT_RECONCILE`, `KIT_RECONCILE_DELAY_MS`, `KIT_RECONCILE_INTERVAL_MS` | optional | Recovery sweep on/off, first run (2 min) and interval (6 h) |
+| `KIT_RETRY_BASE_MS`, `KIT_RETRY_TICK_MS`, `MAIL_RETRY_BASE_MS` | optional | Retry backoff tuning |
+| `CONTACT_TO`, `RESEND_FROM`, `RESEND_DOMAIN` | optional | Contact email recipient and sender |
+| `ALLOWED_ORIGINS`, `EXTRA_HOSTS`, `TRUST_PROXY` | optional | Extra API origins, extra served hostnames, client-IP trust mode |
+| `DIST_DIR`, `NODE_ENV` | set in Dockerfile | Output directory, production mode |
+| `KIT_API_BASE`, `RESEND_API_BASE`, `TURNSTILE_VERIFY_URL` | tests only | Point the server at mocks |
+| `BUILD_DRAFTS`, `BUILD_DATE` | local/tests only | Private draft preview; fixed build date for tests |
+
+Public identifiers in the repository (Turnstile site key, Kit form and tag ids) are not secrets.
+
+## 6. Recovery procedures
+
+**Bad deploy.** Railway → Deployments → previous `SUCCESS` deployment → *Redeploy* (or *Rollback*). Then open a PR
+that reverts the faulty commit, so `main` matches what is running.
+
+**Site down / health check failing.** Check Railway deploy logs for `server_error`, then Cloudflare (DNS records
+proxied, SSL mode Full) and Railway domain status. Restarting the service is safe: it rebuilds nothing on start and
+republishes due scheduled essays within seconds.
+
+**Scheduled essay did not appear.** Look for `scheduled_publish_failed` in the logs. Restart the service; the start-up
+check republishes. If it still fails, run `npm run test:docker` locally to reproduce.
+
+**Kit outage or failed tags.** Nothing to do by hand in most cases. Unfinished work stays marked in the subscriber's
+`interests` field (`…;pending:…`); retries run in memory and the sweep finishes it after every start and every 6 h,
+re-reading each subscriber and never restoring a removed interest. Logs: `kit_write_queued`, `kit_write_recovered`,
+`reconcile`. To force a pass, restart the service. Records that cannot be fixed log `kit_retry_dropped` /
+`reconcile_failed`; fix those in Kit directly.
+
+**Resend outage.** Contact submissions return an error so the visitor can retry; preference emails retry with backoff
+(`prefs_mail_failed`, `prefs_mail_recovered`, `prefs_mail_gave_up`). Check the Resend dashboard and domain DNS.
+
+**Forms rejected (Turnstile).** `turnstile_blocked_config` means `TURNSTILE_SECRET` is missing or wrong; fix the
+Railway variable (the widget lives in the Cloudflare dashboard). `invalid_token` bursts usually come from bots or
+automated browsers.
+
+**Secret rotation.** Create the new key in the provider (Kit, Resend, Cloudflare Turnstile), update the Railway
+variable, let Railway redeploy, check the logs, then revoke the old key. Rotating `KIT_API_KEY` without `PREFS_SECRET`
+invalidates outstanding preference links (they expire within 3 days anyway).
+
+**Repository access lost.** The repository is `Priyadarshi-Pvt-Ltd/aakash` (private). Railway, CodeRabbit and CI are
+connected to it through their GitHub apps; reinstall the app for the organisation if a connection breaks.
+
+## 7. Launch-day procedure (first chapter)
+
+Only after the author confirms the official launch:
+
+1. Branch `content/launch`. In `content/site.json` set `book.launchConfirmed: true`, `book.excerpt.enabled: true`,
+   `releaseConfirmed: true`, `releaseDateISO`, `releaseStatus: "released"`, and the confirmed retailer URLs in
+   `book.retailers` (a retailer with an empty `url` shows no button).
+2. Run `npm test`: the pre-launch tests build their own fixtures and the reader tests adapt to the live chapter, so
+   no test needs changing. Open the PR, stating the author's launch confirmation. CI + CodeRabbit + the author's approval, then merge.
+3. Check `/read` (chapter, reader controls, retailer buttons at the end), `/book` and `/sitemap.xml` (`/read` listed).
+4. Only then may the author send the prepared Kit announcement (draft "Chapter One is free to read"). It is never
+   sent automatically.

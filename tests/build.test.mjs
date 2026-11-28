@@ -84,14 +84,14 @@ test('sitemap lists exactly the indexable pages; noindex pages are excluded and 
   assert.match(robots, /Sitemap: https:\/\/aakashpriyadarshi\.com\/sitemap\.xml/); assert.match(robots, /Disallow: \/api\//); assert.doesNotMatch(robots, /Disallow: \/\s*$/m);
 });
 
-test('the excerpt flag controls the chapter: off means no chapter text anywhere in the output', () => {
-  const on = site().book.excerpt.enabled;
+test('the launch gate controls the chapter: off means no chapter text anywhere in the output', () => {
+  const on = site().book.excerpt.enabled && site().book.launchConfirmed;
   const readHtml = html['/read'];
   if (!on) {
     assert.doesNotMatch(readHtml, /Aarav was eight years old/);
     assert.match(readHtml, /noindex/);
     assert.ok(!routes.find(r => r.route === '/read' && !r.noindex));
-    assert.match(html['/book'], /A free excerpt is coming/);
+    assert.match(html['/book'], /Read the first chapter for free on launch day\./);
     assert.doesNotMatch(fs.readFileSync(path.join(DIST, 'llms.txt'), 'utf8'), /\/read/);
   } else assert.match(readHtml, /class="story"/);
   assert.match(readHtml, /data-theme-btn="sepia"/); // reader interface stays intact either way
