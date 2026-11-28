@@ -1,14 +1,14 @@
 /* Concept 2: Thoughts Across the Years, a draggable stack of literary cards over a plain archive. */
-.q-page{max-width:1100px;margin:0 auto;padding:72px 32px 120px}
+.q-page{max-width:1200px;margin:0 auto;padding:88px 32px 112px}
 .q-head{max-width:720px}
-.q-title{font-weight:300;font-size:clamp(44px,6.4vw,84px);line-height:1;letter-spacing:-.03em;margin:14px 0 18px}
+.q-title{margin:14px 0 18px}
 .q-title em{color:var(--accent)}
 .q-lede{color:var(--muted);font-size:18px;max-width:58ch;margin:0}
 
 .q-filters{display:flex;flex-wrap:wrap;gap:12px;align-items:center;margin:44px 0 8px}
 .q-chips{display:flex;flex-wrap:wrap;gap:8px}
-.q-chips button,.q-theme select,.q-btn{font:inherit;font-size:14px;min-height:40px;padding:0 16px;border-radius:999px;border:1px solid var(--line-2);background:transparent;color:var(--muted);cursor:pointer;transition:color .25s,border-color .25s,background .25s}
-.q-chips button:hover,.q-btn:hover{color:var(--fg);border-color:var(--fg)}
+.q-chips button,.q-theme select{font:inherit;font-size:14px;min-height:40px;padding:0 16px;border-radius:var(--radius);border:1px solid var(--line-2);background:transparent;color:var(--muted);cursor:pointer;transition:color .3s,border-color .3s,background .3s}
+.q-chips button:hover{color:var(--fg);border-color:var(--accent)}
 .q-chips button[aria-pressed="true"]{background:var(--accent);border-color:var(--accent);color:var(--accent-ink)}
 .q-theme select{appearance:none;padding-right:36px;background:transparent url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8'%3E%3Cpath d='M1 1l5 5 5-5' fill='none' stroke='%23A9ADBB' stroke-width='1.5'/%3E%3C/svg%3E") no-repeat right 14px center}
 .q-theme select option{background:var(--bg);color:var(--fg)}
@@ -17,8 +17,8 @@
 .q-deck-wrap{display:flex;flex-direction:column;align-items:center;padding:56px 0 24px}
 .q-deck{position:relative;width:min(560px,100%);height:420px;outline:none;touch-action:pan-y}
 .q-deck:focus-visible{outline:2px solid var(--accent);outline-offset:12px;border-radius:24px}
-.q-card{position:absolute;inset:0;display:flex;flex-direction:column;padding:40px 44px 32px;border-radius:22px;text-align:left;font:inherit;color:var(--fg);cursor:grab;user-select:none;-webkit-user-select:none;
-  background:linear-gradient(165deg,#22252F,#1A1D27 60%);border:1px solid var(--line-2);box-shadow:0 30px 60px -20px rgba(0,0,0,.6),inset 0 1px 0 rgba(255,255,255,.04);
+.q-card{position:absolute;inset:0;display:flex;flex-direction:column;padding:clamp(26px,4vw,44px);border-radius:22px;text-align:left;font:inherit;color:var(--fg);cursor:grab;user-select:none;-webkit-user-select:none;
+  background:var(--surface);border:1px solid var(--line-2);box-shadow:0 30px 60px -20px rgba(0,0,0,.6),inset 0 1px 0 rgba(255,255,255,.04);
   transform-origin:50% 100%;transform:translateY(calc(var(--i) * 16px)) scale(calc(1 - var(--i) * .05)) rotate(calc(var(--r) * 1deg));opacity:calc(1 - var(--i) * .22);
   transition:transform .55s cubic-bezier(.34,1.4,.64,1),opacity .4s;z-index:calc(10 - var(--i))}
 .q-card[data-depth="hidden"]{opacity:0;pointer-events:none}
@@ -34,8 +34,7 @@
 .q-card .c-foot{display:flex;justify-content:space-between;font-size:12px;color:var(--faint);margin-top:14px}
 
 .q-controls{display:flex;gap:10px;align-items:center;margin-top:56px}
-.q-btn{min-width:44px;min-height:44px}
-.q-open{border-color:color-mix(in srgb,var(--accent) 60%,transparent);color:var(--accent)}
+.q-btn{min-width:48px;padding:0 18px}
 .q-pos{font-family:var(--font-mono);font-size:13px;color:var(--faint);min-width:64px;text-align:center}
 .q-help{font-size:13px;color:var(--faint);margin:14px 0 0;text-align:center}
 
@@ -57,7 +56,7 @@
   .q-count{margin-left:0;width:100%}
 }
 
-.q-dialog{width:min(720px,calc(100vw - 32px));max-height:calc(100dvh - 48px);padding:0;border:1px solid var(--line-2);border-radius:22px;background:linear-gradient(170deg,#20232D,var(--bg-2));color:var(--fg);box-shadow:0 40px 120px rgba(0,0,0,.7)}
+.q-dialog{width:min(720px,calc(100vw - 32px));max-height:calc(100dvh - 48px);padding:0;border:1px solid var(--line);border-radius:22px;background:var(--surface);color:var(--fg);box-shadow:0 40px 120px rgba(0,0,0,.7)}
 .q-dialog::backdrop{background:rgba(8,9,13,.72);backdrop-filter:blur(6px)}
 .q-d-close{position:absolute;top:14px;right:14px}
 .q-d-close button{width:44px;height:44px;border-radius:50%;border:1px solid var(--line-2);background:transparent;color:var(--fg);font-size:24px;cursor:pointer}

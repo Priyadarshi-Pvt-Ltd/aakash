@@ -1,9 +1,9 @@
 /* Concept 3: architecture demonstrations. Developer theme (dark + teal). */
-.ar-page{max-width:1240px;margin:0 auto;padding:72px 32px 120px}
+.ar-page{max-width:1200px;margin:0 auto;padding:88px 32px 112px}
 .ar-head{max-width:760px}
-.ar-title{font-weight:700;font-size:clamp(40px,5.6vw,72px);line-height:1.02;letter-spacing:-.035em;margin:12px 0 16px}
+.ar-title{margin:12px 0 16px}
 .ar-lede{color:var(--muted);font-size:18px;margin:0 0 18px}
-.ar-badge{display:inline-flex;gap:10px;align-items:flex-start;margin:0;padding:10px 14px;border-radius:10px;border:1px solid color-mix(in srgb,var(--accent) 35%,transparent);background:color-mix(in srgb,var(--accent) 6%,transparent);font-family:var(--font-mono);font-size:12.5px;color:var(--fg)}
+.ar-badge{display:inline-flex;gap:10px;align-items:flex-start;margin:0;padding:10px 14px;border-radius:var(--radius);border:1px solid color-mix(in srgb,var(--accent) 35%,transparent);background:color-mix(in srgb,var(--accent) 6%,transparent);font-family:var(--font-mono);font-size:12.5px;color:var(--fg)}
 .ar-badge span{color:var(--accent)}
 
 .ar-tabs{display:flex;gap:6px;margin:44px 0 0;border-bottom:1px solid var(--line)}
@@ -11,10 +11,11 @@
 .ar-tabs [role=tab][aria-selected=true]{color:var(--fg);border-bottom-color:var(--accent)}
 
 .ar-panel{display:grid;grid-template-columns:1fr;gap:20px;margin-top:28px}
-.ar-stage{min-width:0;border:1px solid var(--line);border-radius:16px;background:radial-gradient(120% 80% at 0% 0%,rgba(0,212,170,.05),transparent 60%),var(--bg-2);padding:16px}
+.ar-stage{min-width:0;border:1px solid var(--line);border-radius:var(--card-radius);background:radial-gradient(120% 80% at 0% 0%,rgba(0,212,170,.05),transparent 60%),var(--bg-2);padding:16px}
 .ar-toolbar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-bottom:8px}
-.ar-btn,.ar-extra button,.ar-extra select{font:inherit;font-family:var(--font-mono);font-size:13px;min-height:40px;min-width:40px;padding:0 14px;border-radius:8px;border:1px solid var(--line-2);background:var(--bg);color:var(--muted);cursor:pointer}
-.ar-btn:hover,.ar-extra button:hover{color:var(--fg);border-color:var(--fg)}
+.ar-btn{min-height:44px;padding:0 18px;font-size:14px}
+.ar-extra button{font:inherit;font-family:var(--font-mono);font-size:13px;min-height:40px;padding:0 14px;border-radius:var(--radius);border:1px solid var(--line-2);background:transparent;color:var(--muted);cursor:pointer;transition:color .3s,border-color .3s}
+.ar-extra button:hover{color:var(--fg);border-color:var(--accent)}
 .ar-btn[aria-pressed=true],.ar-extra button[aria-pressed=true]{color:var(--accent);border-color:var(--accent)}
 .ar-extra{display:flex;flex-wrap:wrap;gap:6px;margin-left:auto}
 .ar-extra .lbl{font-family:var(--font-mono);font-size:12px;color:var(--faint);align-self:center;margin-right:4px}
@@ -47,7 +48,7 @@
 .ar-svg .pt{fill:var(--accent);filter:drop-shadow(0 0 4px var(--accent))}
 .ar-svg .pt.soft{opacity:.55}
 
-.ar-detail{border:1px solid var(--line);border-radius:16px;padding:24px 28px;background:var(--surface);min-height:220px;display:grid;grid-template-columns:minmax(0,320px) minmax(0,1fr);gap:4px 40px;align-content:start}
+.ar-detail{border:1px solid var(--line);border-radius:var(--card-radius);padding:26px;background:var(--surface);min-height:220px;display:grid;grid-template-columns:minmax(0,320px) minmax(0,1fr);gap:4px 40px;align-content:start}
 .ar-detail>.ar-d-kicker,.ar-detail>.ar-d-title,.ar-detail>.ar-d-status{grid-column:1}
 .ar-detail>.ar-d-body{grid-column:2;grid-row:1 / span 4}
 .ar-detail>.ar-d-src{grid-column:1}

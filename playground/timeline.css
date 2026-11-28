@@ -3,14 +3,14 @@
 .tl-hero{min-height:88vh;display:grid;place-items:center;text-align:center;padding:96px 24px 64px;position:relative;overflow:hidden;
   background:radial-gradient(60% 50% at 50% 30%,color-mix(in srgb,var(--accent) 10%,transparent),transparent 70%)}
 .tl-hero-in{max-width:820px;display:flex;flex-direction:column;align-items:center;gap:22px}
-.tl-title{font-weight:300;font-size:clamp(48px,8vw,108px);line-height:.98;letter-spacing:-.03em}
+.tl-title{margin:0}
 .tl-title em{font-style:italic;color:var(--accent)}
 .tl-lede{font-size:clamp(17px,1.6vw,20px);color:var(--muted);max-width:56ch;margin:0}
 .tl-cue{margin:28px 0 0;font-size:12px;letter-spacing:.2em;text-transform:uppercase;color:var(--faint);display:flex;flex-direction:column;align-items:center;gap:12px}
 .tl-cue span{width:1px;height:56px;background:linear-gradient(var(--accent),transparent);transform-origin:top;animation:tl-cue 2.4s ease-in-out infinite}
 @keyframes tl-cue{0%{transform:scaleY(0)}50%{transform:scaleY(1)}100%{transform:scaleY(1);opacity:0}}
 
-.tl-wrap{position:relative;max-width:1240px;margin:0 auto;padding:40px 32px 120px;display:grid;grid-template-columns:150px 1fr;gap:24px}
+.tl-wrap{position:relative;max-width:1200px;margin:0 auto;padding:40px 32px 112px;display:grid;grid-template-columns:150px 1fr;gap:24px}
 .tl-index{position:sticky;top:96px;align-self:start;font-size:13px}
 .tl-index ol{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:2px;border-left:1px solid var(--line-2)}
 .tl-index a{display:block;padding:6px 0 6px 16px;margin-left:-1px;border-left:2px solid transparent;color:var(--faint);transition:color .3s,border-color .3s}
@@ -36,7 +36,7 @@
 
 .tl-media{margin:0;width:100%;max-width:440px}
 .tl-ch:nth-child(odd) .tl-media{justify-self:end}
-.tl-frame{position:relative;overflow:hidden;border-radius:18px;aspect-ratio:4/5;background:var(--surface);border:1px solid var(--line-2)}
+.tl-frame{position:relative;overflow:hidden;border-radius:var(--card-radius);aspect-ratio:4/5;background:var(--surface);border:1px solid var(--line-2)}
 .tl-photo img,.tl-book img{width:100%;height:100%;object-fit:cover}
 .tl-photo .tl-frame img{transform:scale(1.14)}
 .tl-media figcaption{margin-top:12px;font-size:13px;color:var(--faint);font-family:var(--font-mono)}
@@ -49,11 +49,11 @@
 .tl-big i{font-style:normal;color:var(--accent)}
 .tl-big em{color:var(--accent)}
 .tl-cap{margin-top:10px;font-size:13px;color:var(--faint);font-family:var(--font-mono)}
-.tl-quote{padding:40px;border-radius:18px;background:var(--surface);border:1px solid var(--line-2);position:relative}
+.tl-quote{padding:clamp(26px,4vw,44px);border-radius:22px;background:var(--surface);border:1px solid var(--line);position:relative}
 .tl-quote::before{content:"“";position:absolute;top:-28px;left:26px;font-family:var(--font-display);font-size:120px;line-height:1;color:var(--accent)}
 .tl-quote blockquote{margin:0;font-family:var(--font-display);font-size:clamp(21px,2vw,27px);line-height:1.4;font-weight:300}
 .tl-quote figcaption{font-family:var(--font-mono)}
-.tl-foot{max-width:1240px;margin:0 auto;padding:0 32px 96px}
+.tl-foot{max-width:1200px;margin:0 auto;padding:0 32px 112px}
 
 /* Mobile and tablet: the line moves to the left edge, one column, no index rail. */
 @media (max-width:900px){
@@ -73,3 +73,6 @@
 [data-force-reduce] .tl-cue span{animation:none}
 .tl-index a{text-decoration:none!important}
 @media (max-width:900px){.tl-missing .tl-frame,.tl-type .tl-frame{aspect-ratio:16/9}.tl-photo{max-width:340px}}
+
+.tl-print .tl-frame{aspect-ratio:4/3;border-radius:6px;transform:rotate(-1.2deg);box-shadow:0 30px 60px -20px rgba(0,0,0,.6)}
+.tl-ch.tl-print-ch .tl-media{max-width:480px}

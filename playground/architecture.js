@@ -43,55 +43,53 @@
     }
   };
 
-  /* ---------------- Wevory smartstore (docs/ARCHITECTURE.md) ---------------- */
+  /* ---------------- Wevory (simplified public overview) ----------------
+     Deliberately high level: shows the idea (write-time screening, separate memory spaces, each assistant sees only
+     its own slice) without implementation detail. Roles and spaces are an illustrative example. */
   var ROLES = {
-    job_agent: { spaces: ['work'], clearance: 'open', writes: 'queued for your review', agent: 'Grok / job bot', short: 'Grok / job bot' },
-    marketing_agent: { spaces: ['projects'], clearance: 'open', writes: 'none (read-only)', agent: 'Marketing or support bot', short: 'marketing / support bot' },
-    coding_agent: { spaces: ['code', 'projects'], clearance: 'internal', writes: 'queued for your review', agent: 'Claude Code, Codex, Cursor', short: 'Claude Code, Codex' },
-    personal_assistant: { spaces: ['work', 'projects', 'code', 'personal', 'creative'], clearance: 'private', writes: 'direct (cannot create standing rules)', agent: 'Claude or ChatGPT as your assistant', short: 'Claude or ChatGPT' }
+    job_assistant: { label: 'Job assistant', spaces: ['work'], agent: 'e.g. an assistant applying for jobs' },
+    coding_assistant: { label: 'Coding assistant', spaces: ['code', 'work'], agent: 'e.g. Claude Code or Codex' },
+    personal_assistant: { label: 'Personal assistant', spaces: ['work', 'code', 'personal'], agent: 'e.g. Claude or ChatGPT' }
   };
-  var space = function (id, y) { return { id: 'sp_' + id, t: id, s: 'space · JSONL', kind: 'space', wide: [395, y], h: 42, d: { body: '<p>The <strong>' + id + '</strong> space: one JSON Lines file. A record routed to several spaces is stored in each of them.</p><p>Roles that may read it: ' + Object.keys(ROLES).filter(function (r) { return ROLES[r].spaces.indexOf(id) > -1; }).map(function (r) { return '<code>' + r + '</code>'; }).join(', ') + '.</p>', src: '§4, §6, §8' } }; };
-  var server = function (role, y) { var r = ROLES[role]; return { id: 'r_' + role, t: role, s: r.short, kind: 'role', wide: [805, y], w: 190, d: { body: '<p>Typical agent: ' + r.agent + '.</p><p>One MCP server process per role; the role is fixed when the server starts, so an agent cannot ask to become another role.</p><ul><li>Reads: ' + r.spaces.join(', ') + '</li><li>Clearance: ' + r.clearance + '</li><li>Writes: ' + r.writes + '</li></ul><p>Tools: <code>recall_memory</code>, <code>remember</code>, <code>preview_routing</code>.</p>', src: '§8, §9' } }; };
-  var src = function (id, t, sub, from, y) { return { id: id, t: t, s: sub, kind: 'source', wide: [10, y], w: 148, h: 46, d: { body: '<p>Memories enter through the write path from ' + from + '. Every source goes through the same screening and policy before anything is stored.</p>', src: '§3' } }; };
+  var space = function (id, label, y) { return { id: 'sp_' + id, t: label, s: 'memory space', kind: 'space', wide: [395, y], h: 50, d: { body: '<p>Memories are kept in separate spaces, so what belongs to one part of your life does not leak into another.</p><p>In this example, the ' + label.toLowerCase() + ' space is visible to: ' + Object.keys(ROLES).filter(function (r) { return ROLES[r].spaces.indexOf(id) > -1; }).map(function (r) { return ROLES[r].label.toLowerCase(); }).join(', ') + '.</p>' } }; };
+  var server = function (role, y) { var r = ROLES[role]; return { id: 'r_' + role, t: r.label, s: 'own MCP connection', kind: 'role', wide: [805, y], w: 190, d: { body: '<p>' + r.label + ' (' + r.agent + ') connects through its own MCP connection and only ever sees the spaces its role allows: ' + r.spaces.join(', ') + '.</p><p>An assistant cannot change its own role.</p>' } }; };
+  var src = function (id, t, sub, body, y) { return { id: id, t: t, s: sub, kind: 'source', wide: [10, y], w: 148, h: 50, d: { body: '<p>' + body + '</p>' } }; };
   var WV = {
-    title: 'Wevory',
-    intro: { kicker: 'Wevory · smartstore memory gateway', title: 'Decide at write time. Serve each agent only its slice.', status: 'built',
-      body: '<p>A memory gateway that decides <em>what</em> a memory is, <em>where</em> it may live and <em>how</em> it must be worded when it is written, then serves each AI assistant only the spaces its role allows.</p><p>Pick a role to see what it can read, or play the flow.</p>', src: 'docs/ARCHITECTURE.md §1–3 · prototype, local-first' },
-    view: { wide: [1010, 590] },
-    groups: { wide: [[172, 18, 176, 550, 'write path'], [380, 18, 176, 550, 'store'], [586, 18, 180, 550, 'read path · filter first'], [796, 18, 208, 550, 'one MCP server per role']] },
+    title: 'Wevory', srcNote: 'Simplified public overview · roles and spaces are an illustrative example',
+    intro: { kicker: 'Wevory · shared memory for AI assistants', title: 'One memory. Each assistant sees only its slice.', status: 'dev',
+      body: '<p>Wevory gives your AI assistants one shared memory, so you stop re-explaining your projects and preferences to every tool, while each assistant only sees what its role needs.</p><p>Pick an assistant to see what it can access, or play the flow.</p>' },
+    view: { wide: [1010, 470] },
+    groups: { wide: [[172, 18, 176, 432, 'when a memory is saved'], [380, 18, 176, 432, 'memory spaces'], [586, 18, 180, 432, 'when an assistant asks'], [796, 18, 208, 432, 'connected assistants']] },
     nodes: [
-      src('s_chatgpt', 'ChatGPT export', 'memory source', 'a ChatGPT export', 70), src('s_md', 'Rule files', 'AGENTS.md, CLAUDE.md', 'AGENTS.md and CLAUDE.md files', 160), src('s_notes', 'Typed notes', 'memory source', 'typed notes', 250), src('s_agent', 'Agent writes', 'remember() calls', 'agents calling remember()', 340),
-      { id: 'screen', t: 'Secret screen', s: 'before any model', kind: 'secure', wide: [185, 60], d: { body: '<p>Runs first, so a remote model is never sent a credential. Any line holding a private key, token, API key, password assignment or card-like number is dropped and reported as <code>[redacted]</code>, never echoed.</p>', src: '§5.1' } },
-      { id: 'classify', t: 'Classifier proposes', s: 'labels statements', wide: [185, 160], d: { status: 'partly', body: '<p>Suggests labels for each statement: kind (rule, fact, achievement, preference, history, task note), spaces, sensitivity and certainty.</p><p>A rule-based baseline ships today; an LLM classifier exists but has only been tested with a mock.</p>', src: '§5.2' } },
-      { id: 'policy', t: 'Policy decides', s: 'never lowers', kind: 'secure', wide: [185, 260], d: { body: '<p>A deterministic layer has the final word. Sensitivity can only be raised, never lowered; private records are forced into the <code>personal</code> space; hedges such as “not verified” are written into the sentence itself so they survive downstream tools.</p>', src: '§2, §5.3' } },
-      { id: 'trust', t: 'Trust gate', s: 'agent writes wait', kind: 'secure', wide: [185, 360], d: { body: '<p>An agent calling <code>remember</code> is a low-trust writer. Its record, and anything outside its role, waits in quarantine until you approve it from the command line. No agent can create an always-on rule.</p>', src: '§5.4' } },
-      { id: 'dedupe', t: 'Dedupe', s: 'id or 90% overlap', wide: [185, 460], d: { body: '<p>A record is skipped if one with the same id, or with Jaccard token overlap of 0.9 or more, is already in the target space.</p>', src: '§5.4' } },
-      space('work', 60), space('projects', 116), space('code', 172), space('personal', 228), space('creative', 284),
-      { id: 'quarantine', t: 'quarantine', s: 'no role can read', kind: 'secure', wide: [395, 380], h: 50, d: { body: '<p>A space that no role can read, even if a custom roles file lists it. Agent writes and out-of-role records wait here for your approval; approval runs the policy again.</p>', src: '§5.4' } },
-      { id: 'filter', t: 'Role filter', s: 'clearance + spaces', kind: 'secure', wide: [600, 60], d: { body: '<p>Clearance and space filters run <strong>before</strong> any scoring, so a role can never retrieve what it may not read, however the query is phrased.</p>', src: '§2 principle 4, §7' } },
-      { id: 'rank', t: 'Rank', s: 'BM25 + role boosts', wide: [600, 180], d: { body: '<p>Lexical BM25 ranking over context and text, with an intent bonus and per-role boosts (a job agent weights achievements up and history down). Standing rules the owner confirmed come first and are never truncated.</p>', src: '§7' } },
-      { id: 'render', t: 'Render', s: 'caveats kept inline', wide: [600, 300], d: { body: '<p>Each result is returned as one sentence that carries its own caveat, source and date, plus a STALE flag past its review date, so an unverified claim never comes back looking like a fact.</p>', src: '§4, §7' } },
-      { id: 'vector', t: 'Vector retrieval', s: 'proposed · not built', kind: 'proposed', wide: [600, 440], d: { status: 'proposed', body: '<p>Retrieval is lexical only today, so paraphrased queries can miss. Embeddings with hybrid rank fusion are the first planned addition, still filtered by role before both rankers.</p>', src: '§11, §13' } },
-      server('job_agent', 60), server('marketing_agent', 170), server('coding_agent', 280), server('personal_assistant', 390)
+      src('s_assist', 'Past memories', 'exports, chats', 'Existing memories from your assistants, for example a ChatGPT export.', 80),
+      src('s_rules', 'Rule files', 'AGENTS.md, CLAUDE.md', 'Instruction files your coding agents already use.', 190),
+      src('s_agent', 'Agent writes', 'new memories', 'Memories an assistant asks to save while it works.', 300),
+      { id: 'screen', t: 'Secret screening', s: 'before anything else', kind: 'secure', wide: [185, 60], d: { body: '<p>Passwords, keys and other credentials are removed before a memory goes any further, including before any AI model sees it.</p>' } },
+      { id: 'route', t: 'Smart routing', s: 'type and place', wide: [185, 155], d: { body: '<p>Each memory is understood when it is saved: what kind of information it is and which space it belongs in.</p>' } },
+      { id: 'policy', t: 'Safety policy', s: 'privacy first', kind: 'secure', wide: [185, 250], d: { body: '<p>A safety layer has the final say. Sensitive personal information is kept private, and caveats such as “not verified” stay attached to the memory, so nothing comes back looking more certain than it was.</p>' } },
+      { id: 'approve', t: 'Your approval', s: 'you review agents', kind: 'secure', wide: [185, 345], d: { body: '<p>Memories written by an assistant wait for your approval before other assistants can rely on them. No assistant can quietly plant instructions for another.</p>' } },
+      space('work', 'Work', 80), space('code', 'Code', 180), space('personal', 'Personal', 280),
+      { id: 'access', t: 'Access check', s: 'before any search', kind: 'secure', wide: [600, 120], d: { body: '<p>Before anything is searched, the request is limited to the spaces the assistant’s role may read. However a question is phrased, it cannot reach memories outside that slice.</p>' } },
+      { id: 'deliver', t: 'Relevant context', s: 'with its caveats', wide: [600, 280], d: { body: '<p>The assistant receives the most relevant memories for its task, each with its source and any caveat, ready to use.</p>' } },
+      server('job_assistant', 80), server('coding_assistant', 200), server('personal_assistant', 320)
     ],
     edges: [].concat(
-      ['s_chatgpt', 's_md', 's_notes', 's_agent'].map(function (s) { return [s, 'screen', 'write']; }),
-      [['screen', 'classify', 'write'], ['classify', 'policy', 'write'], ['policy', 'trust', 'write'], ['trust', 'dedupe', 'write'], ['trust', 'quarantine', 'branch']],
-      ['work', 'projects', 'code', 'personal', 'creative'].map(function (s) { return ['dedupe', 'sp_' + s, 'write']; }),
-      ['work', 'projects', 'code', 'personal', 'creative'].map(function (s) { return ['sp_' + s, 'filter', 'read']; }),
-      [['filter', 'rank', 'read'], ['rank', 'render', 'read'], ['vector', 'rank', 'proposed', 'side']],
-      Object.keys(ROLES).map(function (r) { return ['render', 'r_' + r, 'read']; })
+      ['s_assist', 's_rules', 's_agent'].map(function (x) { return [x, 'screen', 'write']; }),
+      [['screen', 'route', 'write'], ['route', 'policy', 'write'], ['policy', 'approve', 'write']],
+      ['work', 'code', 'personal'].map(function (x) { return ['approve', 'sp_' + x, 'write']; }),
+      ['work', 'code', 'personal'].map(function (x) { return ['sp_' + x, 'access', 'read']; }),
+      [['access', 'deliver', 'read']],
+      Object.keys(ROLES).map(function (r) { return ['deliver', 'r_' + r, 'read']; })
     ),
-    sequence: ['s_chatgpt', 'screen', 'classify', 'policy', 'trust', 'dedupe', 'sp_work', 'filter', 'rank', 'render', 'r_job_agent'],
+    sequence: ['s_assist', 'screen', 'route', 'policy', 'approve', 'sp_work', 'access', 'deliver', 'r_job_assistant'],
     tall: function () {
       var pos = {}, y = 40;
-      var row2 = function (ids, w) { ids.forEach(function (id, i) { pos[id] = [i % 2 ? 186 : 14, y + Math.floor(i / 2) * 58]; }); y += Math.ceil(ids.length / 2) * 58 + 34; };
-      row2(['s_chatgpt', 's_md', 's_notes', 's_agent']);
-      ['screen', 'classify', 'policy', 'trust', 'dedupe'].forEach(function (id) { pos[id] = [60, y]; y += 74; }); y += 20;
-      row2(['sp_work', 'sp_projects', 'sp_code', 'sp_personal', 'sp_creative', 'quarantine']);
-      ['filter', 'rank', 'render'].forEach(function (id) { pos[id] = [60, y]; y += 74; });
-      pos.vector = [214, pos.rank[1] + 66]; y += 30;
-      row2(['r_job_agent', 'r_marketing_agent', 'r_coding_agent', 'r_personal_assistant']);
+      var row2 = function (ids) { ids.forEach(function (id, i) { pos[id] = [i % 2 ? 186 : 14, y + Math.floor(i / 2) * 60]; }); y += Math.ceil(ids.length / 2) * 60 + 34; };
+      row2(['s_assist', 's_rules', 's_agent']);
+      ['screen', 'route', 'policy', 'approve'].forEach(function (id) { pos[id] = [60, y]; y += 74; }); y += 20;
+      row2(['sp_work', 'sp_code', 'sp_personal']);
+      ['access', 'deliver'].forEach(function (id) { pos[id] = [60, y]; y += 74; }); y += 20;
+      row2(['r_job_assistant', 'r_coding_assistant', 'r_personal_assistant']);
       return { pos: pos, size: [360, y + 10], w: { main: 240, side: 160, pair: 160 } };
     }
   };
@@ -181,9 +179,10 @@
     detail.k.textContent = n ? spec.title + ' · component' : d.kicker;
     detail.t.textContent = n ? n.t : d.title;
     var status = (d && d.status) || (n && n.kind === 'proposed' ? 'proposed' : 'built');
-    detail.st.innerHTML = '<span class="' + (status === 'proposed' ? 'proposed' : status === 'built' ? 'built' : '') + '">' + (status === 'proposed' ? 'Proposed · not built' : status === 'partly' ? 'Built · baseline, lightly tested' : 'Built') + '</span>';
+    if (spec === WV) status = 'dev';
+    detail.st.innerHTML = '<span class="' + (status === 'proposed' ? 'proposed' : status === 'built' ? 'built' : '') + '">' + (status === 'proposed' ? 'Proposed · not built' : status === 'dev' ? 'In development' : status === 'partly' ? 'Built · baseline, lightly tested' : 'Built') + '</span>';
     detail.b.innerHTML = d.body;
-    detail.s.textContent = 'From the repository: ' + (n ? (spec === BS ? 'ARCHITECTURE.md ' : 'docs/ARCHITECTURE.md ') + d.src : d.src);
+    detail.s.textContent = spec.srcNote || ('From the repository: ' + (n ? 'ARCHITECTURE.md ' + d.src : d.src));
   }
   function node(id) { for (var i = 0; i < spec.nodes.length; i++) if (spec.nodes[i].id === id) return spec.nodes[i]; }
   function highlight(id) {
@@ -218,10 +217,10 @@
       b.addEventListener('click', function () { failMode = !failMode; b.setAttribute('aria-pressed', String(failMode)); stop(); seqIdx = -1; applyModes(); if (failMode) select('repair'); else showDetail(spec.intro); });
       extra.appendChild(b);
     } else {
-      extra.insertAdjacentHTML('beforeend', '<span class="lbl" id="role-lbl">View as role:</span>');
+      extra.insertAdjacentHTML('beforeend', '<span class="lbl" id="role-lbl">View as:</span>');
       var group = document.createElement('div'); group.setAttribute('role', 'group'); group.setAttribute('aria-labelledby', 'role-lbl'); group.style.display = 'contents';
       [''].concat(Object.keys(ROLES)).forEach(function (r) {
-        var b = document.createElement('button'); b.type = 'button'; b.textContent = r || 'all'; b.setAttribute('aria-pressed', String((role || '') === r));
+        var b = document.createElement('button'); b.type = 'button'; b.textContent = r ? ROLES[r].label : 'All'; b.setAttribute('aria-pressed', String((role || '') === r));
         b.addEventListener('click', function () { role = r || null; group.querySelectorAll('button').forEach(function (x) { x.setAttribute('aria-pressed', String(x === b)); }); applyModes(); if (role) select('r_' + role); else showDetail(spec.intro); });
         group.appendChild(b);
       });

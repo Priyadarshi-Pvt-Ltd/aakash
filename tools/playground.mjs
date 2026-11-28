@@ -65,7 +65,7 @@ function bundle() {
     html = html.replace(/<script src="([^"]+)"( defer)?><\/script>\n?/g, (m, src, d) => { if (d) { deferred.push(inline(src)); return ''; } return inline(src); });
     html = html.replace('<head>', `<head>\n<script>window.__PG_DATA=${JSON.stringify(data).replace(/</g, '\\u003c')}</script>\n<script>${fs.readFileSync(path.join(ROOT, 'playground/vendor/motion-14.14.0.min.js'), 'utf8').replace(/<\/script/gi, '<\\/script')}</script>`);
     html = html.replace('</body>', deferred.join('\n') + '\n</body>');
-    html = html.replace(/(src|href|srcset)="(\/assets\/[^"?]+)(\?[^"]*)?"/g, (m, a, u) => { const r = resolve(u); return r?.file ? `${a}="${dataUri(r.file)}"` : m; });
+    html = html.replace(/(src|href|srcset)="(\/(?:assets|playground\/img)\/[^"?]+)(\?[^"]*)?"/g, (m, a, u) => { const r = resolve(u); return r?.file ? `${a}="${dataUri(r.file)}"` : m; });
     html = html.replace(/href="\/playground\/([a-z-]*\.html)?"/g, (m, f) => `href="${f || 'index.html'}"`);
     fs.writeFileSync(path.join(out, page), html);
     console.log('bundled', path.join('qa/playground', page), Math.round(html.length / 1024) + ' KB');
