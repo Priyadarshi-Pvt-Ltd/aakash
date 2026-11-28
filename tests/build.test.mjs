@@ -221,10 +221,24 @@ test('case studies: every shown metric is verified and links to a repository evi
       if (m.type === 'code') assert.ok(m.text && m.text.length > 20);
     }
   }
+  // SkyGuard's build-week submission is confidential: no repository link, evidence, metrics or diagrams
   const sg = fs.readFileSync(path.join(DIST, 'developer/projects/skyguard-ai/index.html'), 'utf8');
-  assert.match(sg, /Verified results/); assert.match(sg, /116 passed/); assert.match(sg, /architecture\.svg/);
-  const svg = fs.readFileSync(path.join(ROOT, 'assets/img/projects/skyguard-ai/architecture.svg'), 'utf8');
-  assert.ok(!/<script|<foreignObject/i.test(svg), 'diagram SVG must be static text, no script or HTML');
+  assert.doesNotMatch(sg, /skyguard-ai-build-week-submission|Verified results|architecture\.svg|116 passed/);
+  for (const f of ['developer/index.html', 'llms.txt', 'sitemap.xml']) assert.ok(!fs.readFileSync(path.join(DIST, f), 'utf8').includes('skyguard-ai-build-week-submission'), f);
+  assert.ok(!fs.existsSync(path.join(ROOT, 'assets/img/projects/skyguard-ai')));
+  const fr = fs.readFileSync(path.join(DIST, 'developer/projects/frontier-long-horizon-env/index.html'), 'utf8');
+  assert.match(fr, /Verified results/); assert.match(fr, /245 tests passed/);
   const bs = fs.readFileSync(path.join(DIST, 'developer/projects/browser-studio/index.html'), 'utf8');
   assert.match(bs, /code-diagram/); assert.match(bs, /Playwright executor/);
+});
+
+test('new author portrait: About page, Person JSON-LD and the press kit', () => {
+  const about = fs.readFileSync(path.join(DIST, 'about/index.html'), 'utf8');
+  assert.match(about, /author-portrait\.webp/); assert.match(about, /alt="Aakash Priyadarshi smiling/);
+  assert.match(about, /fetchpriority="high"/);
+  const home = fs.readFileSync(path.join(DIST, 'index.html'), 'utf8');
+  assert.match(home, /"image":"https:\/\/aakashpriyadarshi\.com\/assets\/img\/author-portrait\.jpg"/);
+  const press = fs.readFileSync(path.join(DIST, 'press/index.html'), 'utf8');
+  assert.match(press, /\/assets\/press\/author-portrait\.jpg/); assert.match(press, /\/assets\/press\/author-photo\.jpg/);
+  for (const f of ['assets/img/author-portrait.jpg', 'assets/img/author-portrait.webp', 'assets/press/author-portrait.jpg']) assert.ok(fs.existsSync(path.join(ROOT, f)), f);
 });

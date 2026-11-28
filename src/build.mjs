@@ -166,7 +166,7 @@ const faqHtml = FAQ.map(([q, a]) => `<details class="faq rv"><summary>${esc(q)}<
 const PERSON_ID = URL0 + '/#person', SITE_ID = URL0 + '/#website', BOOK_ID = URL0 + '/book#book';
 const personLD = {
   '@type': 'Person', '@id': PERSON_ID, name: P.name, url: URL0 + '/about',
-  image: URL0 + '/assets/img/author-mountain.jpg', email: 'mailto:' + P.email,
+  image: URL0 + '/assets/img/author-portrait.jpg', email: 'mailto:' + P.email,
   jobTitle: ['Author', 'Software engineer', 'AI researcher'], birthPlace: { '@type': 'Place', name: P.birthplace },
   alumniOf: [{ '@type': 'CollegeOrUniversity', name: 'University of Liverpool' }, ...CAREER.education.filter(e => e.verified && !/Liverpool/.test(e.org)).map(e => ({ '@type': 'CollegeOrUniversity', name: e.org }))],
   sameAs: Object.values(P.links).filter(Boolean),
@@ -312,7 +312,7 @@ const aboutPage = page({
 <h1 class="h1">${words('Behind the words.', { load: true, hi: [2], italic: true })}</h1>
 <p class="lead in d3">${esc(P.locationLine)}.</p>
 </div>
-<div class="photo msk-in zoom" style="max-width:460px;justify-self:center;width:100%">${pic('author-mountain', 'Aakash on a mountain trail with snowy peaks behind him', { w: 800, h: 1002, eager: true })}</div>
+<div class="photo msk-in zoom" style="max-width:460px;justify-self:center;width:100%">${pic('author-portrait', 'Aakash Priyadarshi smiling, wearing glasses and a black quarter-zip jumper', { w: 800, h: 1067, eager: true })}</div>
 </div></section>
 <section class="section" style="padding-top:32px"><div class="narrow prose">
 <p class="rv" style="font-family:var(--font-display);font-size:26px;line-height:1.45;color:var(--fg)">I build software for a living. Writing has always been a different part of who I am.</p>
@@ -508,7 +508,7 @@ const pressPage = page({
 <div class="panel stack rv"><p class="eyebrow">Book facts</p><dl class="facts" style="border:0;padding:0"><div><dt>Title</dt><dd>${esc(B.title)}</dd></div><div><dt>Publisher</dt><dd>${esc(B.publisher)}</dd></div><div><dt>Release</dt><dd>${esc(REL)}</dd></div><div><dt>Length</dt><dd>${esc(B.pages)} pages</dd></div>${B.isbn ? `<div><dt>ISBN</dt><dd>${esc(B.isbn)}</dd></div>` : ''}</dl></div>
 <div class="panel stack rv"><p class="eyebrow">Images</p><p class="muted" style="margin:0">Free to use for coverage of the book, with credit.</p><div class="row">
 <a class="btn btn-ghost" href="/assets/press/book-cover-full.png" download data-track="download" data-label="cover">Book cover (PNG)</a><a class="btn btn-ghost" href="/assets/press/book-back-full.jpg" download data-track="download" data-label="back-cover">Back cover (JPG)</a>
-<a class="btn btn-ghost" href="/assets/press/author-photo.jpg" download data-track="download" data-label="author-photo">Author photo (JPG)</a>
+<a class="btn btn-ghost" href="/assets/press/author-portrait.jpg" download data-track="download" data-label="author-portrait">Author portrait (JPG)</a><a class="btn btn-ghost" href="/assets/press/author-photo.jpg" download data-track="download" data-label="author-photo">Author photo, outdoors (JPG)</a>
 ${B.mediaKit ? `<a class="btn btn-primary" href="${esc(B.mediaKit)}" data-track="download" data-label="media-kit">Full media kit</a>` : ''}${B.pressRelease ? `<a class="btn btn-ghost" href="${esc(B.pressRelease)}" data-track="download" data-label="press-release">Press release</a>` : ''}
 </div></div>
 ${site.press.length ? `<div class="panel stack rv"><p class="eyebrow">Coverage</p>${site.press.map(p => `<a href="${esc(p.url)}">${esc(p.outlet)}: ${esc(p.title)}</a>`).join('<br>')}</div>` : ''}
