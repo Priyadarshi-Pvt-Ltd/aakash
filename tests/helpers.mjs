@@ -109,9 +109,11 @@ export async function startMocks() {
 }
 
 // Start src/server.mjs on a free port. Returns { url, port, logs, stop }.
+// Service settings a developer's shell might export: cleared unless a test passes them, so tests never depend on them.
+const ISOLATE = { TURNSTILE_SECRET: '', RESEND_API_KEY: '', RESEND_API: '', KIT_API_KEY: '', KIT_API_BASE: '', RESEND_API_BASE: '', TURNSTILE_VERIFY_URL: '', PREFS_SECRET: '', NODE_ENV: '' };
 export async function startServer(env = {}) {
   const port = 20000 + Math.floor(Math.random() * 20000);
-  const child = spawn(process.execPath, [path.join(ROOT, 'src/server.mjs')], { cwd: ROOT, env: { ...process.env, PORT: String(port), KIT_RECONCILE: 'off', ...Object.fromEntries(Object.entries(env).map(([k, v]) => [k, String(v).replaceAll('{PORT}', port)])) }, stdio: ['ignore', 'pipe', 'pipe'] });
+  const child = spawn(process.execPath, [path.join(ROOT, 'src/server.mjs')], { cwd: ROOT, env: { ...process.env, PORT: String(port), KIT_RECONCILE: 'off', ...ISOLATE, ...Object.fromEntries(Object.entries(env).map(([k, v]) => [k, String(v).replaceAll('{PORT}', port)])) }, stdio: ['ignore', 'pipe', 'pipe'] });
   const logs = [];
   child.stdout.on('data', d => String(d).split('\n').filter(Boolean).forEach(l => { try { logs.push(JSON.parse(l)); } catch { logs.push({ raw: l }); } }));
   child.stderr.on('data', d => logs.push({ stderr: String(d) }));
