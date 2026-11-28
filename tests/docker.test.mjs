@@ -23,13 +23,14 @@ test('docker: a scheduled essay is published inside the production container, ru
       `---\ntitle: Docker scheduled test\nslug: zz-docker-scheduled\ncategory: Test\nstatus: ready\ndate: ${today}\nsummary: Test only.\n---\n\nBody.\n`);
     // Build "in the past" so the essay is scheduled; at run time the real date has arrived.
     sh('docker', ['build', '-q', '--build-arg', 'BUILD_DATE=2000-01-01', '-t', tag, ctx], { timeout: 480e3 });
+    // the image's own build (inspected without starting the server) must not contain the essay yet
+    const initial = sh('docker', ['run', '--rm', tag, 'sh', '-c', 'test -f /app/site/dist/journal/zz-docker-scheduled/index.html && echo built || echo absent']).trim();
+    assert.equal(initial, 'absent', 'essay must not be built before its date');
+    assert.equal(sh('docker', ['run', '--rm', tag, 'id', '-un']).trim(), 'node', 'container must not run as root');
     sh('docker', ['run', '-d', '--name', name, '-e', 'PORT=8080', '-e', 'KIT_RECONCILE=off', tag]);
-    assert.equal(sh('docker', ['exec', name, 'id', '-un']).trim(), 'node', 'container must not run as root');
     const exists = () => { try { sh('docker', ['exec', name, 'sh', '-c', 'ls -d /app/site/dist-build-*/journal/zz-docker-scheduled/index.html']); return true; } catch { return false; } };
-    assert.equal(exists(), false, 'essay must not be built before its date');
-    let ok = false;
-    for (let i = 0; i < 60 && !ok; i++) { await sleep(1000); ok = exists(); }
-    const logs = sh('docker', ['logs', name]);
+    let ok = false, logs = '';
+    for (let i = 0; i < 60 && !ok; i++) { await sleep(1000); logs = sh('docker', ['logs', name]); ok = /scheduled_publish\b(?!_failed)/.test(logs) && exists(); }
     assert.ok(ok, 'scheduled essay was not published. Container logs:\n' + logs);
     assert.match(logs, /scheduled_publish/);
     assert.doesNotMatch(logs, /scheduled_publish_failed|EACCES/);

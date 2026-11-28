@@ -180,8 +180,9 @@
   (function () {
     var root = doc.querySelector('[data-prefs]'); if (!root) return;
     var status = root.querySelector('[data-prefs-status]'), list = root.querySelector('[data-prefs-topics]'), btn = root.querySelector('[data-prefs-confirm]'), home = root.querySelector('[data-prefs-home]');
-    var m = /(?:^#|&)t=([^&]+)/.exec(location.hash), t = m ? decodeURIComponent(m[1]) : '';
+    var m = /(?:^#|&)t=([^&]+)/.exec(location.hash), raw = m ? m[1] : '', t = '';
     try { history.replaceState(null, '', location.pathname); } catch (e) {} // keep the token out of the address bar and history
+    try { t = decodeURIComponent(raw); } catch (e) { t = ''; }           // malformed encoding is just an invalid link
     var say = function (text, state) { status.textContent = text; home.hidden = false; track('prefs_page_view', { state: state }); };
     var expired = 'That link has expired or is not valid. Sign up again on the site and a new link will be sent.';
     if (!t) return say(expired, 'expired');

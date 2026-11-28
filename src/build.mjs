@@ -850,8 +850,8 @@ function writeAll() {
   if (A.ga4Id) fs.writeFileSync(path.join(OUT, 'assets/ga.js'), `window.dataLayer=window.dataLayer||[];function gtag(){dataLayer.push(arguments)}gtag('js',new Date());gtag('config',${JSON.stringify(A.ga4Id)},{anonymize_ip:true});`);
   if (A.posthogKey) fs.writeFileSync(path.join(OUT, 'assets/ph.js'), `!function(t,e){var o,n,p,r;e.__SV||(window.posthog=e,e._i=[],e.init=function(i,s,a){function g(t,e){var o=e.split(".");2==o.length&&(t=t[o[0]],e=o[1]),t[e]=function(){t.push([e].concat(Array.prototype.slice.call(arguments,0)))}}(p=t.createElement("script")).type="text/javascript",p.async=!0,p.src=s.api_host+"/static/array.js",(r=t.getElementsByTagName("script")[0]).parentNode.insertBefore(p,r);var u=e;for(void 0!==a?u=e[a]=[]:a="posthog",u.people=u.people||[],n="capture identify reset register".split(" "),o=0;o<n.length;o++)g(u,n[o]);e._i.push([i,s,a])},e.__SV=1)}(document,window.posthog||[]);posthog.init(${JSON.stringify(A.posthogKey)},{api_host:${JSON.stringify(A.posthogHost)},persistence:'memory',autocapture:false});`);
   const indexable = routes.map(([r]) => r).filter(r => !pageMeta.get(r)?.noindex);
-  // route list for tests and QA; optional, so a read-only checkout (the production container) never fails the build
-  try { fs.mkdirSync(path.join(ROOT, '.build'), { recursive: true }); fs.writeFileSync(path.join(ROOT, '.build', 'routes.json'), JSON.stringify(routes.map(([r]) => ({ route: r, ...pageMeta.get(r) })), null, 1)); } catch {}
+  // route list for tests and QA, written inside the output (a dotfile, which the server never serves)
+  fs.writeFileSync(path.join(OUT, '.routes.json'), JSON.stringify(routes.map(([r]) => ({ route: r, ...pageMeta.get(r) })), null, 1));
   fs.writeFileSync(path.join(OUT, 'sitemap.xml'), `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${indexable.map(r => `  <url><loc>${URL0}${r === '/' ? '/' : r}</loc></url>`).join('\n')}\n</urlset>\n`);
   // llms.txt: a plain-Markdown summary for AI assistants, generated from the same content files
   {

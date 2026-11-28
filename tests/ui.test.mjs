@@ -234,3 +234,11 @@ test('[final #2] /preferences with an expired or missing token explains what to 
   assert.deepEqual(errors, []);
   await ctx.close();
 });
+
+test('[review] /preferences with malformed percent-encoding shows the invalid-link message and clears the fragment', async () => {
+  const { page, ctx, errors } = await open('/preferences#t=%');
+  await page.waitForFunction(() => /expired/.test(document.querySelector('[data-prefs-status]').textContent));
+  assert.equal(new URL(page.url()).hash, '');
+  assert.deepEqual(errors, []);
+  await ctx.close();
+});
