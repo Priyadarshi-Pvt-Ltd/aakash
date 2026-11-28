@@ -253,7 +253,7 @@
       "stack": [
         "MCP",
         "Memory routing",
-        "Vector search",
+        "Role-based access",
         "Security policies"
       ],
       "summary": "Ongoing work on shared memory infrastructure for AI assistants, so that different assistants can share memories, project knowledge, instructions and skills without being tied to one provider.",

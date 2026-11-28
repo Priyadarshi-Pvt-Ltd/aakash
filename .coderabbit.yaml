@@ -44,6 +44,7 @@ reviews:
     - "!assets/img/**/*.webp"
     - "!assets/img/**/*.avif"
     - "!content/excerpt/**"
+    - "!assets/vendor/**"
     - "!content/journal/drafts/**"
 
   path_instructions:
