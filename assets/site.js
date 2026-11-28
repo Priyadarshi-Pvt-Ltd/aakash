@@ -316,7 +316,7 @@
     function settle() {
       tgt.ry = base + REST + (tgt.tilt || 0);
       b.setAttribute('aria-pressed', side() ? 'true' : 'false');
-      b.setAttribute('aria-label', side() ? 'Turn the book back to the front cover' : 'Turn the book over to see the back cover');
+      if (!el.classList.contains('is-open')) b.setAttribute('aria-label', side() ? 'Turn the book back to the front cover' : 'Turn the book over to see the back cover');
       go();
     }
     if (opening) go();
