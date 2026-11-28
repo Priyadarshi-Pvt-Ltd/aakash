@@ -3,6 +3,8 @@ import { test, before } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
+import os from 'node:os';
+import { spawnSync } from 'node:child_process';
 import { build, ROOT, DIST } from './helpers.mjs';
 
 let routes, html = {};
@@ -255,4 +257,21 @@ test('social profiles: Facebook and Linktree are in the author footer and in the
     assert.match(llms, /- \[Linktree\]\(https:\/\/linktr\.ee\/aakashPriyadarshi\)/, f);
   }
   assert.doesNotMatch(fs.readFileSync(path.join(DIST, 'developer/index.html'), 'utf8'), />Facebook<\/a>/);
+});
+
+test('social profiles: a profile URL with HTML-sensitive characters is escaped in the footer', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'social-'));
+  try {
+    fs.cpSync(path.join(ROOT, 'src'), path.join(dir, 'src'), { recursive: true });
+    fs.cpSync(path.join(ROOT, 'content'), path.join(dir, 'content'), { recursive: true });
+    fs.symlinkSync(path.join(ROOT, 'assets'), path.join(dir, 'assets'));
+    const sitePath = path.join(dir, 'content/site.json'); const site = JSON.parse(fs.readFileSync(sitePath, 'utf8'));
+    site.person.links.facebook = 'https://www.facebook.com/x?a=1&copy=2"onclick="y';
+    fs.writeFileSync(sitePath, JSON.stringify(site, null, 2));
+    const out = path.join(dir, 'out');
+    const r = spawnSync(process.execPath, [path.join(dir, 'src/build.mjs')], { cwd: dir, env: { ...process.env, DIST_DIR: out, BUILD_DRAFTS: '' }, encoding: 'utf8' });
+    assert.equal(r.status, 0, r.stderr);
+    const link = fs.readFileSync(path.join(out, 'index.html'), 'utf8').match(/<a [^>]*>Facebook<\/a>/)[0];
+    assert.equal(link, '<a href="https://www.facebook.com/x?a=1&amp;copy=2&quot;onclick=&quot;y" rel="me">Facebook</a>');
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
