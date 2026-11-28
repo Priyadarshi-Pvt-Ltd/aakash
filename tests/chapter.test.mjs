@@ -27,16 +27,18 @@ function variant(mutate) {
   const file = n => fs.readFileSync(path.join(out, n), 'utf8');
   return { ok: r.status === 0, stderr: r.stderr, file, read: route => file(path.join(route.replace(/^\//, ''), 'index.html')), cleanup: () => fs.rmSync(dir, { recursive: true, force: true }) };
 }
+const preLaunch = b => { b.launchConfirmed = false; b.excerpt.enabled = false; }; // pre-launch fixtures set their own state, so they keep passing after the real launch
 const liveBook = b => { b.launchConfirmed = true; b.excerpt.enabled = true; b.retailers = [{ name: 'Amazon', url: 'https://www.amazon.in/dp/EXAMPLE' }, { name: 'Kindle', url: 'https://www.amazon.in/dp/EXAMPLEK' }, { name: 'Flipkart', url: '' }]; };
 
-test('repository default: the chapter is off until the launch is confirmed', () => {
+test('repository config: the chapter flags are explicit booleans and the excerpt is never on without a confirmed launch', () => {
   const b = JSON.parse(fs.readFileSync(path.join(ROOT, 'content/site.json'), 'utf8')).book;
-  assert.equal(b.launchConfirmed, false);
-  assert.equal(b.excerpt.enabled, false);
+  assert.equal(typeof b.launchConfirmed, 'boolean');
+  assert.equal(typeof b.excerpt.enabled, 'boolean');
+  if (!b.launchConfirmed) assert.equal(b.excerpt.enabled, false);
 });
 
 test('before launch: no chapter text anywhere, the launch-day notice and a Kit notify form instead, /read kept out of the sitemap', () => {
-  const v = variant(() => {});
+  const v = variant(preLaunch);
   try {
     assert.ok(v.ok, v.stderr);
     const read = v.read('/read'), book = v.read('/book');
@@ -56,7 +58,7 @@ test('before launch: no chapter text anywhere, the launch-day notice and a Kit n
 });
 
 test('a release date alone never publishes the chapter', () => {
-  const v = variant(b => { b.releaseDateISO = '2000-01-01'; b.releaseConfirmed = true; b.releaseStatus = 'released'; });
+  const v = variant(b => { preLaunch(b); b.releaseDateISO = '2000-01-01'; b.releaseConfirmed = true; b.releaseStatus = 'released'; });
   try {
     assert.ok(v.ok, v.stderr);
     assert.match(v.read('/read'), /Read the first chapter for free on launch day\./);
@@ -73,7 +75,7 @@ test('enabling the excerpt without confirming the launch fails the build', () =>
 });
 
 test('confirming the launch alone (excerpt still disabled) keeps the chapter off', () => {
-  const v = variant(b => { b.launchConfirmed = true; });
+  const v = variant(b => { preLaunch(b); b.launchConfirmed = true; });
   try {
     assert.ok(v.ok, v.stderr);
     assert.match(v.read('/read'), /Read the first chapter for free on launch day\./);

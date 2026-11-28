@@ -153,7 +153,8 @@ Only after the author confirms the official launch:
 1. Branch `content/launch`. In `content/site.json` set `book.launchConfirmed: true`, `book.excerpt.enabled: true`,
    `releaseConfirmed: true`, `releaseDateISO`, `releaseStatus: "released"`, and the confirmed retailer URLs in
    `book.retailers` (a retailer with an empty `url` shows no button).
-2. Open the PR, stating the author's launch confirmation. CI + CodeRabbit + the author's approval, then merge.
+2. Run `npm test`: the pre-launch tests build their own fixtures and the reader tests adapt to the live chapter, so
+   no test needs changing. Open the PR, stating the author's launch confirmation. CI + CodeRabbit + the author's approval, then merge.
 3. Check `/read` (chapter, reader controls, retailer buttons at the end), `/book` and `/sitemap.xml` (`/read` listed).
 4. Only then may the author send the prepared Kit announcement (draft "Chapter One is free to read"). It is never
    sent automatically.
