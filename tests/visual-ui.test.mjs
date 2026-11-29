@@ -2,10 +2,12 @@
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { chromium } from 'playwright';
+import crypto from 'node:crypto';
 import { startServer, build } from './helpers.mjs';
 
 let srv, browser;
-before(async () => { build(); srv = await startServer({}); browser = await chromium.launch(); });
+const ADMIN_SECRET = 'ui-auth-secret-0123456789abcdefghijklmnopq';
+before(async () => { build(); srv = await startServer({ ADMIN_EMAILS: 'author@aakashpriyadarshi.com', AUTH_SECRET: ADMIN_SECRET }); browser = await chromium.launch(); });
 after(async () => { await browser?.close(); await srv?.stop(); });
 
 async function open(pathname, { width = 1280, height = 860, reduce = false, init } = {}) {
@@ -498,5 +500,32 @@ test('journey: the once-a-second fallback check stops when every chapter is reve
     await page.waitForFunction(k => parseFloat(getComputedStyle(document.querySelectorAll('.tl-body, .tl-media')[k]).opacity) > 0.95, i, { timeout: 5000 });
   }
   await page.waitForFunction(() => window.__everySecond.size === 0, null, { timeout: 5000 });
+  assert.deepEqual(errors, []); await ctx.close();
+});
+
+
+test('admin signature maker: live preview, presets, safe output, and copying a signature Gmail can paste', async () => {
+  const key = crypto.createHmac('sha256', ADMIN_SECRET).update('admin-session-v1').digest();
+  const body = Buffer.from(JSON.stringify({ e: 'author@aakashpriyadarshi.com', x: Date.now() + 3600e3, k: 's' })).toString('base64url');
+  const ctx = await browser.newContext({ viewport: { width: 1280, height: 900 }, permissions: ['clipboard-read', 'clipboard-write'] });
+  await ctx.addCookies([{ name: 'ap_admin', value: body + '.' + crypto.createHmac('sha256', key).update(body).digest('base64url'), url: srv.url }]);
+  const page = await ctx.newPage(); const errors = []; page.on('pageerror', e => errors.push(String(e)));
+  await page.goto(srv.url + '/admin/signature');
+  const pv = page.locator('[data-sig-preview]');
+  await pv.locator('table').waitFor();
+  assert.match(await pv.innerText(), /Aakash Priyadarshi[\s\S]*Author of A Happy Man Who Didn't Cry[\s\S]*Instagram/);
+  assert.equal(await pv.locator('img').getAttribute('src'), 'https://aakashpriyadarshi.com/assets/img/email-signature.jpg');
+  await page.fill('input[name=name]', 'Aakash <img src=x onerror=alert(1)>');
+  assert.equal(await pv.locator('img').count(), 1, 'typed HTML is shown as text, never run');
+  assert.match(await pv.innerText(), /Aakash <img src=x onerror=alert\(1\)>/);
+  await page.click('[data-preset=developer]');
+  assert.match(await pv.innerText(), /AI engineer[\s\S]*GitHub/); assert.doesNotMatch(await pv.innerText(), /Instagram/);
+  await page.check('input[name=photo][value=none]'); assert.equal(await pv.locator('img').count(), 0);
+  await page.click('[data-copy=rich]');
+  await page.waitForFunction(() => /Copied/.test(document.querySelector('[data-sig-status]').textContent));
+  const html = await page.evaluate(async () => { const items = await navigator.clipboard.read(); return items[0].types.includes('text/html') ? (await items[0].getType('text/html')).text() : ''; });
+  assert.match(html, /^<table[^>]*role="presentation"/); assert.match(html, /AI engineer/);
+  await page.reload(); await pv.locator('table').waitFor();
+  assert.match(await pv.innerText(), /AI engineer/, 'the last signature is remembered on this device');
   assert.deepEqual(errors, []); await ctx.close();
 });
