@@ -418,14 +418,16 @@ test('shop: "Send now" is attempted even while another delivery is in flight', a
   // hold the next delivery open, and know when it has started
   let release; mocks.state.resend.gate = new Promise(r => { release = r; });
   const started = new Promise(r => { mocks.state.resend.onStart = r; });
-  const busy = buy({ email: 'busy@example.com' });
-  await started;
-  const retry = call('POST', '/api/admin/outbox/retry', { id: stuck.order, kind: 'paid_buyer' }, { cookie: ADMIN_COOKIE() });
-  // the retry has reached the server once its attempts are reset; it is now waiting behind the active pass
-  const outboxOf = async () => (await call('GET', '/api/admin/order?id=' + stuck.order, undefined, { cookie: ADMIN_COOKIE() })).j.outbox.find(x => x.kind === 'paid_buyer');
-  for (let i = 0; i < 100 && (await outboxOf()).attempts !== 0; i++) await new Promise(r => setTimeout(r, 20));
-  assert.equal((await outboxOf()).attempts, 0); assert.equal((await outboxOf()).sent_at, null, 'not sent while the other pass holds the line');
-  mocks.state.resend.gate = null; release();
+  let busy, retry;
+  try {
+    busy = buy({ email: 'busy@example.com' });
+    await started;
+    retry = call('POST', '/api/admin/outbox/retry', { id: stuck.order, kind: 'paid_buyer' }, { cookie: ADMIN_COOKIE() });
+    // the retry has reached the server once its attempts are reset; it is now waiting behind the active pass
+    const outboxOf = async () => (await call('GET', '/api/admin/order?id=' + stuck.order, undefined, { cookie: ADMIN_COOKIE() })).j.outbox.find(x => x.kind === 'paid_buyer');
+    for (let i = 0; i < 100 && (await outboxOf()).attempts !== 0; i++) await new Promise(r => setTimeout(r, 20));
+    assert.equal((await outboxOf()).attempts, 0); assert.equal((await outboxOf()).sent_at, null, 'not sent while the other pass holds the line');
+  } finally { mocks.state.resend.gate = null; mocks.state.resend.onStart = null; release(); } // never leave a delivery suspended
   const r = await retry; await busy;
   assert.equal(r.status, 200); assert.ok(r.j.outbox.find(x => x.kind === 'paid_buyer').sent_at, 'sent, not skipped');
 });
