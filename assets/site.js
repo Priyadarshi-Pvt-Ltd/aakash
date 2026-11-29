@@ -408,6 +408,12 @@
     paint();
   });
 
+  /* ---------- pause looping animations that are off-screen ---------- */
+  if ('IntersectionObserver' in window) {
+    var idleIO = new IntersectionObserver(function (es) { es.forEach(function (e) { e.target.classList.toggle('idle', !e.isIntersecting); }); }, { rootMargin: '150px 0px' });
+    doc.querySelectorAll('[data-book3d], .foot-scene, .marquee-wrap, .tl-cue, .pill-dark, .caret, .float').forEach(function (n) { idleIO.observe(n); });
+  }
+
   /* ---------- footer cover: where it waits on the sign-up card ---------- */
   (function () {
     var fb = doc.querySelector('.site-footer .foot-book'), card = doc.querySelector('main > #newsletter:last-child .cta-band');

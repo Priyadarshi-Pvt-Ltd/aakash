@@ -90,14 +90,14 @@ function header(mode, current) {
 </nav></div><div class="progress" aria-hidden="true"></div></header>`;
 }
 const footArt = `<div class="foot-scene" aria-hidden="true"><div class="foot-fog"><i></i><i></i></div>
-<div class="foot-lamp"><svg class="foot-art" viewBox="0 0 300 230" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round" focusable="false">
+<div class="foot-lamp"><svg class="foot-art fl-light" viewBox="0 0 300 230" focusable="false">
 <defs><linearGradient id="fl-cone" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ffd58a" stop-opacity=".5"/><stop offset=".55" stop-color="#f2b35b" stop-opacity=".16"/><stop offset="1" stop-color="#f2b35b" stop-opacity=".04"/></linearGradient>
 <radialGradient id="fl-bulb"><stop offset="0" stop-color="#fff1cf" stop-opacity=".95"/><stop offset=".25" stop-color="#ffd58a" stop-opacity=".5"/><stop offset="1" stop-color="#f2b35b" stop-opacity="0"/></radialGradient>
 <radialGradient id="fl-pool"><stop offset="0" stop-color="#ffd58a" stop-opacity=".42"/><stop offset="1" stop-color="#f2b35b" stop-opacity="0"/></radialGradient></defs>
-<g class="fl-light" stroke="none"><path d="M88 49 22 228h170L98 49z" fill="url(#fl-cone)"/><ellipse cx="107" cy="228" rx="96" ry="9" fill="url(#fl-pool)"/><circle cx="93" cy="50" r="30" fill="url(#fl-bulb)"/></g>
-<g class="fl-lines"><path d="M50 228h22M61 228V52M61 52c0-14 9-22 22-22h6"/><path d="M84 30h18l-4 16H88z"/><path d="M93 46v4"/>
+<path d="M88 49 22 228h170L98 49z" fill="url(#fl-cone)"/><ellipse cx="107" cy="228" rx="96" ry="9" fill="url(#fl-pool)"/><circle cx="93" cy="50" r="30" fill="url(#fl-bulb)"/></svg>
+<svg class="foot-art fl-lines" viewBox="0 0 300 230" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round" focusable="false"><path d="M50 228h22M61 228V52M61 52c0-14 9-22 22-22h6"/><path d="M84 30h18l-4 16H88z"/><path d="M93 46v4"/>
 <path d="M150 204h130M150 190h130M158 204v24M272 204v24M154 190v-30M276 190v-30M154 162h122M154 172h122"/>
-<path d="M2 228h296" opacity=".5"/></g></svg><div class="foot-fog foot-fog-lit"><i></i><i></i></div></div></div>`;
+<path d="M2 228h296" opacity=".5"/></svg><div class="foot-fog foot-fog-lit"><i></i><i></i></div></div></div>`;
 function footer(mode) {
   const L = P.links, dev = mode === 'developer';
   const a = (href, label, me = false) => `<a href="${esc(href)}"${me ? ' rel="me"' : ''}>${esc(label)}</a>`;
@@ -116,11 +116,19 @@ ${book}</div>
 <div class="container foot-base"><p>© ${new Date().getFullYear()} ${esc(P.name)} · ${esc(P.locationLine)}</p><p>${dev ? '<a href="/">Author side</a>' : '<a href="/developer">Developer side</a>'}<a href="/privacy">Privacy</a></p></div>
 </footer>`;
 }
+const CRUMB = { '/developer': 'Developer', '/quotes': 'Thoughts', '/journal': 'Journal', '/book': 'The book', '/about': 'About', '/journey': 'Journey', '/press': 'Press', '/events': 'Events', '/contact': 'Contact' };
 function page({ mode = 'author', title, desc, route, og = mode === 'author' ? 'og-book.jpg' : 'og-developer.jpg', ogType, jsonld = [], body, current, noindex = false, bare = false, head = '' }) {
   const canonical = URL0 + (route === '/' ? '/' : route);
   const ogUrl = /^https?:/.test(og) ? og : og.startsWith('/') ? URL0 + og : `${URL0}/assets/img/${og}`;
   const nodes = jsonld.flatMap(j => j && j['@graph'] ? j['@graph'] : [j]).filter(Boolean).map(({ '@context': _, ...n }) => n);
-  const ld = nodes.length ? `<script type="application/ld+json">${JSON.stringify({ '@context': 'https://schema.org', '@graph': nodes }).replace(/</g, '\\u003c')}</script>` : '';
+  const ldOf = () => nodes.length ? `<script type="application/ld+json">${JSON.stringify({ '@context': 'https://schema.org', '@graph': nodes }).replace(/</g, '\\u003c')}</script>` : '';
+  // Breadcrumbs for every indexable inner page: Home › known parent sections › this page.
+  if (!noindex && route !== '/' && route !== '/404' && nodes.length) {
+    const parts = route.split('/').filter(Boolean), crumbs = [['/', 'Home']];
+    for (let i = 1; i < parts.length; i++) { const anc = '/' + parts.slice(0, i).join('/'); if (CRUMB[anc]) crumbs.push([anc, CRUMB[anc]]); }
+    crumbs.push([route, CRUMB[route] || title.split(/ — | \| /)[0].replace(/^“|”$/g, '')]);
+    nodes.push({ '@type': 'BreadcrumbList', '@id': canonical + '#breadcrumb', itemListElement: crumbs.map(([r, name], i) => ({ '@type': 'ListItem', position: i + 1, name, item: URL0 + (r === '/' ? '/' : r) })) });
+  }
   pageMeta.set(route, { noindex, title, desc, og: ogUrl });
   return `<!doctype html>
 <html lang="en" data-mode="${mode}">
@@ -130,7 +138,8 @@ function page({ mode = 'author', title, desc, route, og = mode === 'author' ? 'o
 <title>${esc(title)}</title>
 <meta name="description" content="${esc(desc)}">
 ${route === '/404' ? '' : `<link rel="canonical" href="${canonical}">`}
-${noindex ? '<meta name="robots" content="noindex, follow">' : ''}
+${noindex ? '<meta name="robots" content="noindex, follow">' : '<meta name="robots" content="index, follow, max-image-preview:large, max-snippet:-1">'}
+<meta name="author" content="${esc(P.name)}">
 <meta name="theme-color" content="${mode === 'author' ? '#12141C' : '#0B0F14'}">
 <meta property="og:type" content="${ogType || (route.startsWith('/journal/') ? 'article' : route === '/book' ? 'book' : route === '/about' || route === '/developer' ? 'profile' : 'website')}">
 <meta property="og:site_name" content="Aakash Priyadarshi">
@@ -144,10 +153,10 @@ ${noindex ? '<meta name="robots" content="noindex, follow">' : ''}
 ${A.turnstileSiteKey ? `<meta name="turnstile-sitekey" content="${esc(A.turnstileSiteKey)}">` : ''}
 ${A.googleSiteVerification ? `<meta name="google-site-verification" content="${esc(A.googleSiteVerification)}">` : ''}
 <link rel="icon" href="/assets/img/favicon.svg" type="image/svg+xml"><link rel="icon" href="/assets/img/icon-32.png" sizes="32x32"><link rel="apple-touch-icon" href="/assets/img/icon-180.png"><link rel="manifest" href="/site.webmanifest">
-${mode === 'author' ? '<link rel="preload" href="/assets/fonts/fraunces.woff2" as="font" type="font/woff2" crossorigin>' : '<link rel="preload" href="/assets/fonts/space-grotesk-700.woff2" as="font" type="font/woff2" crossorigin>'}<link rel="preload" href="/assets/fonts/inter-400.woff2" as="font" type="font/woff2" crossorigin>
+${mode === 'author' ? '<link rel="preload" href="/assets/fonts/fraunces.woff2" as="font" type="font/woff2" crossorigin>' : '<link rel="preload" href="/assets/fonts/space-grotesk-700.woff2" as="font" type="font/woff2" crossorigin>'}<link rel="preload" href="/assets/fonts/inter-400.woff2" as="font" type="font/woff2" crossorigin>${mode === 'author' && /<h1[^>]*>(?:(?!<\/h1>)[\s\S])*(?:<em|<i[ >]|italic)/.test(body) ? '<link rel="preload" href="/assets/fonts/fraunces-italic.woff2" as="font" type="font/woff2" crossorigin>' : ''}
 <link rel="stylesheet" href="/assets/site.css?v=${ASSET_V}">
 ${head}
-${ld}
+${ldOf()}
 <script src="/assets/site.js?v=${ASSET_V}" defer></script>
 ${analytics}
 </head>
@@ -197,6 +206,7 @@ const FAQ = [
   ['Will there be signed copies?', `Not confirmed yet. If you'd like one, request it on the <a href="/book#signed">book page</a> and you'll be emailed if signed copies become available.`],
   ['Is it available outside India?', `This is the international edition. Availability in each country will be confirmed at launch; join the list to be told when it's out where you live.`]
 ];
+const faqLD = { '@type': 'FAQPage', '@id': URL0 + '/#faq', mainEntity: FAQ.map(([q, a]) => ({ '@type': 'Question', name: q, acceptedAnswer: { '@type': 'Answer', text: a.replace(/<[^>]+>/g, '').replace(/&#39;/g, "'").replace(/&amp;/g, '&') } })) };
 const faqHtml = FAQ.map(([q, a]) => `<details class="faq rv"><summary>${esc(q)}<span class="plus" aria-hidden="true">+</span></summary><p>${a}</p></details>`).join('');
 
 /* ---------------- structured data: one Person (@id /#person) shared by every page ---------------- */
@@ -206,6 +216,7 @@ const personLD = {
   image: URL0 + '/assets/img/author-portrait.jpg', email: 'mailto:' + P.email,
   jobTitle: ['Author', 'Software engineer', 'AI researcher'], birthPlace: { '@type': 'Place', name: P.birthplace },
   alumniOf: [{ '@type': 'CollegeOrUniversity', name: 'University of Liverpool' }, ...CAREER.education.filter(e => e.verified && !/Liverpool/.test(e.org)).map(e => ({ '@type': 'CollegeOrUniversity', name: e.org }))],
+  description: `Author of ${B.title}, a novella about silence, love and the courage to heal, and an AI engineer. ${P.locationLine}.`,
   sameAs: Object.values(P.links).filter(Boolean),
   knowsAbout: ['Literary fiction', 'Artificial intelligence', 'Reinforcement learning', 'AI agents', 'Model evaluation', 'Full-stack software engineering'],
   subjectOf: { '@id': BOOK_ID }
@@ -239,7 +250,7 @@ ${signup({ id, names: true })}
 const home = page({
   route: '/', current: '/', head: preloadImg('book-cover'), title: `Aakash Priyadarshi — author of ${B.title}`,
   desc: `${B.title}, the debut novella by Aakash Priyadarshi. ${B.subtitleLine} ${REL}.`,
-  jsonld: [websiteLD, personLD, bookLD, webPage('/', `Aakash Priyadarshi — author of ${B.title}`, { about: { '@id': BOOK_ID } })],
+  jsonld: [websiteLD, personLD, bookLD, webPage('/', `Aakash Priyadarshi — author of ${B.title}`, { about: { '@id': BOOK_ID } }), faqLD],
   body: `
 <div class="hero-pin" data-hero-pin><section id="home" class="container hero-sec"><div class="split">
 <div class="stack">
@@ -560,6 +571,7 @@ const quotePages = quotes.map((q, i) => {
     jsonld: [websiteLD, personLD, webPage(route, `A thought from ${fmtDate(q.date)}`, { mainEntity: { '@id': url + '#quote' } }), { '@type': 'Quotation', '@id': url + '#quote', text: quoteText(q), creator: { '@id': PERSON_ID }, dateCreated: q.date, inLanguage: 'en', isPartOf: { '@id': URL0 + '/quotes#page' }, ...(q.source ? { url: q.source } : {}) }],
     body: `<section class="narrow section stack" data-view-event="quote_view" data-slug="${esc(q.slug)}" style="min-height:60vh;justify-content:center">
 <p class="breadcrumb in"><a href="/quotes">Thoughts across the years</a> / ${esc(fmtDate(q.date))}</p>
+<h1 class="sr-only">A thought by Aakash Priyadarshi, ${esc(fmtDate(q.date))}</h1>
 <p class="eyebrow in" style="margin-top:20px">${esc(q.theme)}</p>
 <div class="in d2">${quoteBlock(q, true)}</div>
 <p class="muted in d3" style="margin:0">— Aakash Priyadarshi, <time datetime="${q.date}">${esc(fmtDate(q.date))}</time>${quoteSource(q) ? ` · ${quoteSource(q)}` : ''}</p>
@@ -592,7 +604,7 @@ ${hasExcerpt ? `<div class="reader-end"><p class="end-mark" aria-hidden="true">�
 
 const eventsPage = page({
   route: '/events', current: '/events', title: 'Events — Aakash Priyadarshi',
-  desc: 'Book fairs, readings and appearances for A Happy Man Who Didn\'t Cry.',
+  desc: 'Book fairs, readings, signings and appearances by author Aakash Priyadarshi for his debut novella, A Happy Man Who Didn\'t Cry.',
   body: `
 <section class="container" style="padding-top:88px;padding-bottom:40px"><div class="stack" style="max-width:760px">
 <p class="eyebrow in">Events</p><h1 class="h1">${words('Where to find the book.', { load: true })}</h1>
@@ -608,7 +620,7 @@ ${site.podcasts.length ? `<h2 class="h2" style="margin-top:48px">Podcasts & inte
 
 const pressPage = page({
   route: '/press', title: 'Press & media — Aakash Priyadarshi',
-  desc: 'Author bios, photos, book cover and contact details for media, events and book clubs.',
+  desc: 'Press kit for Aakash Priyadarshi and A Happy Man Who Didn\'t Cry: author bios, photos, the book cover and contact details for media, events and book clubs.',
   body: `
 <section class="container" style="padding-top:88px;padding-bottom:40px"><div class="stack" style="max-width:760px">
 <p class="eyebrow in">Press & media</p><h1 class="h1">${words('Media kit.', { load: true })}</h1>
