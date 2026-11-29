@@ -32,8 +32,15 @@ export function createShop(ctx) {
   const RZP_ID = ctx.env('RAZORPAY_KEY_ID'), RZP_SECRET = ctx.env('RAZORPAY_KEY_SECRET'), RZP_HOOK = ctx.env('RAZORPAY_WEBHOOK_SECRET');
   const RZP_API = ctx.env('RAZORPAY_API_BASE', 'https://api.razorpay.com');
   const payReady = !!(store && RZP_ID && RZP_SECRET);
-  const shopOn = !!(cfg.enabled && payReady);
+  const MODE = /^rzp_live_/.test(RZP_ID) ? 'live' : 'test';
+  if (store) store.setMode(MODE);
+  // Going public needs the webhook too: it settles payments when the buyer closes the tab before the browser confirms.
+  const shopOn = !!(cfg.enabled && payReady && RZP_HOOK);
+  // A signed-in admin may place orders before launch, but only with Razorpay test keys.
+  const previewPay = payReady && MODE === 'test';
+  const publicOn = !!(cfg.enabled && store); // the catalogue, terms and applications follow the enabled switch
   const HOLD = (cfg.holdMinutes || 30) * 60e3;
+  const RETRY_MS = Number(ctx.env('OUTBOX_RETRY_MS', '60000')) || 60000, FLUSH_MS = Number(ctx.env('OUTBOX_INTERVAL_MS', '120000')) || 120000; // shorter only in tests
   const L = cfg.letters, P = cfg.partners;
   const retailerUrl = name => ((site.book.retailers || []).find(r => r.name === name) || {}).url || '';
 
@@ -42,7 +49,7 @@ export function createShop(ctx) {
   const whoOf = req => { const e = ctx.sessionEmail(req); const role = e && roleOf(e); return role ? { email: e, role } : null; };
   const isAdmin = req => (whoOf(req) || {}).role === 'admin';
   // Who may buy right now: everyone when the shop is on; a signed-in admin can also preview with test keys.
-  const canSell = (req, p) => !!(p && p.kind === 'direct' && p.price > 0 && payReady && (shopOn || isAdmin(req)));
+  const canSell = (req, p) => !!(p && p.kind === 'direct' && p.price > 0 && (shopOn || (previewPay && isAdmin(req))));
   const remaining = p => p.limit ? Math.max(0, p.limit - store.unitsTaken(p.id, Date.now() - HOLD)) : null;
 
   function priceFor(p, qty, couponCode, refCode) {
@@ -54,7 +61,7 @@ export function createShop(ctx) {
       const partner = row && row.partner_id ? store.partner(row.partner_id) : null;
       if (!row || !row.active || (row.partner_id && !(partner && partner.active))) return { error: 'That code isn’t valid.' };
       if (row.expires_at && row.expires_at < Date.now()) return { error: 'That code has expired.' };
-      if (row.max_uses && store.couponUses(row.code) >= row.max_uses) return { error: 'That code has been fully used.' };
+      if (row.max_uses && store.couponUses(row.code, Date.now() - HOLD) >= row.max_uses) return { error: 'That code has been fully used.' };
       return { row, partner };
     };
     const typed = tryCode(couponCode);
@@ -63,8 +70,11 @@ export function createShop(ctx) {
     if (!coupon && !couponCode) { const r = tryCode(refCode); if (r && !r.error) coupon = r; }
     const discount = coupon ? Math.floor(subtotal * coupon.row.pct / 100) : 0;
     const commission = coupon && coupon.partner ? Math.floor((subtotal - discount) * coupon.partner.commission_pct / 100) : 0;
-    return { unit, qty, subtotal, discount, shipping, total: subtotal - discount + shipping, coupon: coupon ? coupon.row.code : null, pct: coupon ? coupon.row.pct : 0,
-      partner_id: coupon && coupon.partner ? coupon.partner.id : null, commission, couponError };
+    const total = subtotal - discount + shipping;
+    // Razorpay can't charge less than ₹1: a code that would make the order (nearly) free is refused, not half-applied.
+    if (coupon && total < 100) return { ...priceFor(p, qty, '', ''), couponError: 'That code can’t be used on this order.' };
+    return { unit, qty, subtotal, discount, shipping, total, coupon: coupon ? coupon.row.code : null, pct: coupon ? coupon.row.pct : 0,
+      partner_id: coupon && coupon.partner ? coupon.partner.id : null, max_uses: coupon ? coupon.row.max_uses : null, commission, couponError };
   }
   const refOf = req => { const m = /(?:^|;\s*)ap_ref=([A-Z0-9]{4,16})/.exec(String(req.headers.cookie || '')); return m ? m[1] : ''; };
   const pubPrice = q => ({ unit: q.unit, qty: q.qty, subtotal: q.subtotal, discount: q.discount, shipping: q.shipping, total: q.total, coupon: q.coupon, pct: q.pct, couponError: q.couponError || undefined });
@@ -72,12 +82,13 @@ export function createShop(ctx) {
   /* ---------- public API ---------- */
   function config(req, res) {
     const admin = isAdmin(req);
+    if (!publicOn && !admin) return json(res, 200, { on: false, preview: false, products: [] });
     const products = cfg.products.map(p => p.kind === 'retail'
       ? { id: p.id, name: p.name, kind: p.kind, blurb: p.blurb, retailers: p.retailers.map(n => ({ name: n, url: retailerUrl(n) })) }
       : { id: p.id, name: p.name, kind: p.kind, blurb: p.blurb, price: p.price ? paise(p.price) : null, shipping: p.shipping ? paise(p.shipping) : 0,
         maxPerOrder: p.maxPerOrder || 1, limit: p.limit || null, letter: !!p.letter, numbered: !!p.numbered, signed: !!p.signed,
         contents: p.contentsConfirmed || admin ? p.contents || [] : [], buyable: canSell(req, p), left: store && p.limit && (shopOn || admin) ? remaining(p) : null });
-    return json(res, 200, { on: shopOn, preview: !shopOn && admin, payReady: admin ? payReady : undefined, currency: cfg.currency, shipsTo: cfg.shipsTo, key: canSell(req, cfg.byId.hardcover) || canSell(req, cfg.byId.collector) ? RZP_ID : null, products, letters: { maxChars: L.maxChars } });
+    return json(res, 200, { on: shopOn, preview: !shopOn && admin, payReady: admin ? previewPay || shopOn : undefined, mode: admin ? MODE : undefined, currency: cfg.currency, shipsTo: cfg.shipsTo, key: canSell(req, cfg.byId.hardcover) || canSell(req, cfg.byId.collector) ? RZP_ID : null, products, letters: { maxChars: L.maxChars } });
   }
 
   async function quote(req, res) {
@@ -125,15 +136,17 @@ export function createShop(ctx) {
     // Reserve the units and record the order in one transaction, so two buyers can't take the last box.
     const reserved = store.tx(() => {
       if (p.limit && store.unitsTaken(p.id, Date.now() - HOLD) + f.qty > p.limit) return false;
+      if (q.max_uses && store.couponUses(q.coupon, Date.now() - HOLD) >= q.max_uses) return 'coupon';
       store.insertOrder({ id, access, now: Date.now(), product: p.id, qty: f.qty, unit: q.unit, subtotal: q.subtotal, discount: q.discount, shipping: q.shipping, total: q.total,
         coupon: q.coupon, partner_id: q.partner_id, commission: q.commission, name: f.name, email: f.email, phone: f.phone, addr1: f.addr1, addr2: f.addr2 || null,
         city: f.city, state: f.state, pincode: f.pincode, country: f.country, rzp_order: null });
       store.logOrder(id, 'created', `${p.id} x${f.qty}`);
       return true;
     })();
+    if (reserved === 'coupon') return json(res, 409, { error: 'That code has just been fully used.', fields: { coupon: 'That code has just been fully used.' } });
     if (!reserved) return json(res, 409, { error: 'Sorry, the last ones are reserved or sold. Please check back: unpaid reservations are released after ' + (cfg.holdMinutes || 30) + ' minutes.', code: 'sold_out' });
     const r = await call(RZP_API, 'POST', '/v1/orders', { amount: q.total, currency: cfg.currency, receipt: id, notes: { order: id, product: p.id } },
-      { Authorization: 'Basic ' + Buffer.from(RZP_ID + ':' + RZP_SECRET).toString('base64') }, { label: 'razorpay', retries: 1 });
+      rzpAuth(), { label: 'razorpay', retries: 1 });
     if (!r.ok || !r.data || typeof r.data.id !== 'string') {
       store.setStatus(id, 'cancelled', { note: 'payment order could not be created' }); store.logOrder(id, 'rzp_error', String(r.status));
       log('checkout_error', { step: 'razorpay_order', status: r.status });
@@ -145,23 +158,52 @@ export function createShop(ctx) {
       prefill: { name: f.name, email: f.email, contact: f.phone } } });
   }
 
-  // Marks paid (once), then sends the emails. Called from the browser confirmation and from the webhook.
+  // Marks paid (once). The emails are queued in the same transaction and delivered by the outbox.
   async function settle(o, paymentId, via) {
     const p = cfg.byId[o.product];
-    const { changed, order } = store.markPaid(o.id, paymentId, !!(p && p.numbered));
+    const { changed, over, order } = store.markPaid(o.id, paymentId, p && p.numbered ? p.limit : 0);
     if (!changed) return order;
-    log('order_paid', { order: o.id, via, product: o.product, total: o.total_paise });
-    if (p && p.limit && store.unitsSold(p.id) > p.limit) { log('order_oversold_error', { order: o.id, product: p.id }); store.logOrder(o.id, 'oversold', 'paid after the edition filled'); }
-    const link = `${CANONICAL.origin}/book/order?o=${order.id}&k=${order.access}`;
-    const lines = [`${p ? p.name : order.product} × ${order.qty}`, `Total paid: ₹${rupees(order.total_paise)}`, order.edition_no ? `Your box is number ${order.edition_no} of ${p.limit}.` : ''].filter(Boolean);
-    const letterLine = p && p.letter ? 'Your box can carry a letter. Write it on your order page, or leave it and you will receive a letter from Aakash.' : '';
-    await sendMail({ to: [order.email], subject: `Order ${order.id} confirmed`, idem: sha('paid|' + order.id),
-      text: `Thank you, ${order.name}.\n\n${lines.join('\n')}\n\n${letterLine ? letterLine + '\n\n' : ''}Your order page (keep this link private):\n${link}\n\nWe'll email you again when it ships.`,
-      html: mailHtml(`<p>Thank you, ${escHtml(order.name)}.</p><p>${lines.map(escHtml).join('<br>')}</p>${letterLine ? `<p>${escHtml(letterLine)}</p>` : ''}${button(link, p && p.letter ? 'View order and write your letter' : 'View your order')}<p style="color:#666;font-size:13px">Keep this link private: it opens your order. We'll email you again when it ships.</p>`) });
-    await sendMail({ to: MAIL_TO, subject: `New order ${order.id}: ${p ? p.name : order.product} × ${order.qty}`, idem: sha('alert|' + order.id),
-      text: `New order ${order.id}\n${lines.join('\n')}\nShip to: ${order.city}, ${order.state}\nCoupon: ${order.coupon || 'none'}\n\n${CANONICAL.origin}/admin/orders`,
-      html: mailHtml(`<p><strong>New order ${escHtml(order.id)}</strong></p><p>${lines.map(escHtml).join('<br>')}<br>Ship to: ${escHtml(order.city)}, ${escHtml(order.state)}<br>Coupon: ${escHtml(order.coupon || 'none')}</p>${button(CANONICAL.origin + '/admin/orders', 'Open orders')}`) });
+    log('order_paid', { order: o.id, via, product: o.product, total: o.total_paise, mode: o.mode });
+    if (over) log('order_oversold_error', { order: o.id, product: o.product });
+    await flush();
     return order;
+  }
+  // Builds each owed email from the order as it is now. The idempotency key is fixed per order and kind.
+  function emailFor(kind, order) {
+    const p = cfg.byId[order.product] || {};
+    const link = `${CANONICAL.origin}/book/order?o=${order.id}&k=${order.access}`;
+    const lines = [`${p.name || order.product} × ${order.qty}`, `Total paid: ₹${rupees(order.total_paise)}`, order.edition_no ? `Your box is number ${order.edition_no} of ${p.limit}.` : ''].filter(Boolean);
+    const test = order.mode === 'test' ? '[TEST] ' : '';
+    if (kind === 'paid_buyer') {
+      const letterLine = p.letter ? 'Your box can carry a letter. Write it on your order page, or leave it and you will receive a letter from Aakash.' : '';
+      return { to: [order.email], subject: `${test}Order ${order.id} confirmed`,
+        text: `Thank you, ${order.name}.\n\n${lines.join('\n')}\n\n${letterLine ? letterLine + '\n\n' : ''}Your order page (keep this link private):\n${link}\n\nWe'll email you again when it ships.`,
+        html: mailHtml(`<p>Thank you, ${escHtml(order.name)}.</p><p>${lines.map(escHtml).join('<br>')}</p>${letterLine ? `<p>${escHtml(letterLine)}</p>` : ''}${button(link, p.letter ? 'View order and write your letter' : 'View your order')}<p style="color:#666;font-size:13px">Keep this link private: it opens your order. We'll email you again when it ships.</p>`) };
+    }
+    if (kind === 'paid_alert') {
+      const over = p.numbered && !order.edition_no ? '\nPAID AFTER THE EDITION FILLED: refund or fulfil.' : '';
+      return { to: MAIL_TO, subject: `${test}New order ${order.id}: ${p.name || order.product} × ${order.qty}`,
+        text: `New order ${order.id}\n${lines.join('\n')}\nShip to: ${order.city}, ${order.state}\nCoupon: ${order.coupon || 'none'}${over}\n\n${CANONICAL.origin}/admin/orders`,
+        html: mailHtml(`<p><strong>New order ${escHtml(order.id)}</strong></p><p>${lines.map(escHtml).join('<br>')}<br>Ship to: ${escHtml(order.city)}, ${escHtml(order.state)}<br>Coupon: ${escHtml(order.coupon || 'none')}${over ? '<br><strong>' + escHtml(over.trim()) + '</strong>' : ''}</p>${button(CANONICAL.origin + '/admin/orders', 'Open orders')}`) };
+    }
+    if (kind === 'shipped') return { to: [order.email], subject: `${test}Your order ${order.id} is on its way`,
+      text: `Good news, ${order.name}: your order has shipped.\n\n${order.courier ? 'Courier: ' + order.courier + '\n' : ''}Tracking: ${order.tracking}\n\n${link}`,
+      html: mailHtml(`<p>Good news, ${escHtml(order.name)}: your order has shipped.</p><p>${order.courier ? 'Courier: ' + escHtml(order.courier) + '<br>' : ''}Tracking: <strong>${escHtml(order.tracking)}</strong></p>${button(link, 'View your order')}`) };
+    return null;
+  }
+  let flushing = null;
+  function flush() {
+    if (!store) return Promise.resolve();
+    if (flushing) return flushing;
+    flushing = (async () => {
+      for (const row of store.due(Date.now())) {
+        const order = store.order(row.order_id), mail = order && emailFor(row.kind, order);
+        if (!mail) { store.outboxSent(row.id, 0); continue; }
+        const r = await sendMail({ ...mail, idem: sha(row.kind + '|' + row.order_id) });
+        if (r.ok) store.outboxSent(row.id, r.status); else { store.outboxFailed(row.id, r.status || 0, row.attempts, RETRY_MS); log('outbox_retry', { order: row.order_id, kind: row.kind, attempts: row.attempts + 1 }); }
+      }
+    })().finally(() => { flushing = null; });
+    return flushing;
   }
   const button = (href, label) => `<p><a href="${escHtml(href)}" style="display:inline-block;padding:10px 18px;border-radius:999px;background:#12141C;color:#F2B35B;text-decoration:none;font-weight:600">${escHtml(label)}</a></p>`;
   const mailHtml = inner => `<div style="font-family:system-ui,sans-serif;font-size:15px;line-height:1.6;color:#1a1c24">${inner}</div>`;
@@ -177,10 +219,25 @@ export function createShop(ctx) {
       log('confirm_rejected', { order: o.id }); store.logOrder(o.id, 'bad_signature');
       return json(res, 400, { error: 'We couldn’t confirm this payment. If you were charged, it will be confirmed automatically within a few minutes, or refunded.' });
     }
+    // The signature proves the payment belongs to this order; Razorpay itself must say the money was captured.
+    const cap = await captured(b.razorpay_payment_id, o);
+    if (!cap.ok) { log('confirm_pending', { order: o.id, reason: cap.reason }); store.logOrder(o.id, 'awaiting_capture', cap.reason); return json(res, 202, view(store.order(o.id))); }
     const done = await settle(o, b.razorpay_payment_id, 'checkout');
     return json(res, 200, view(done));
   }
 
+  const rzpAuth = () => ({ Authorization: 'Basic ' + Buffer.from(RZP_ID + ':' + RZP_SECRET).toString('base64') });
+  async function captured(paymentId, o) {
+    if (!/^pay_[A-Za-z0-9]{1,40}$/.test(paymentId)) return { ok: false, reason: 'bad_id' };
+    const r = await call(RZP_API, 'GET', '/v1/payments/' + paymentId, null, rzpAuth(), { label: 'razorpay', retries: 1 });
+    const pay = r.ok && r.data;
+    if (!pay || pay.order_id !== o.rzp_order || pay.amount !== o.total_paise) return { ok: false, reason: r.ok ? 'mismatch' : 'lookup_' + r.status };
+    if (pay.status === 'captured') return { ok: true };
+    if (pay.status !== 'authorized') return { ok: false, reason: 'status_' + pay.status };
+    // Accounts without automatic capture: capture it now, for exactly the order amount.
+    const c = await call(RZP_API, 'POST', `/v1/payments/${paymentId}/capture`, { amount: o.total_paise, currency: cfg.currency }, rzpAuth(), { label: 'razorpay', retries: 0 });
+    return c.ok && c.data && c.data.status === 'captured' ? { ok: true } : { ok: false, reason: 'capture_' + c.status };
+  }
   function readRaw(req, limit = 64 * 1024) {
     return new Promise((ok, no) => { let size = 0; const chunks = []; req.on('data', c => { size += c.length; if (size <= limit) chunks.push(c); }); req.on('end', () => size > limit ? no(fail('too_large', 413)) : ok(Buffer.concat(chunks))); req.on('error', () => no(fail('bad_request'))); });
   }
@@ -194,7 +251,8 @@ export function createShop(ctx) {
     if (evt.event === 'payment.captured' || evt.event === 'order.paid') {
       const rzpOrder = (ord && ord.id) || (pay && pay.order_id);
       const o = rzpOrder && store.orderByRzp(rzpOrder);
-      if (o && pay && pay.amount === o.total_paise) await settle(o, pay.id, 'webhook');
+      const isCaptured = evt.event === 'order.paid' || (pay && pay.status === 'captured');
+      if (o && pay && pay.amount === o.total_paise && isCaptured) await settle(o, pay.id, 'webhook');
       else log('webhook_ignored', { event: evt.event, known: !!o });
     }
     res.writeHead(200, SECURITY); res.end();
@@ -219,7 +277,7 @@ export function createShop(ctx) {
     if (!originOk(req)) return json(res, 403, { error: 'Forbidden' });
     if (limited('letter:' + clientIp(req), 20, 15 * 60e3)) return json(res, 429, { error: 'Too many saves. Please wait a few minutes.' });
     let b, body, mode, sendCopy;
-    try { b = await readJson(req, 16 * 1024); body = str(b, 'body', L.maxChars + 200).replace(/\r\n/g, '\n').trim(); mode = str(b, 'mode', 10); sendCopy = bool(b, 'sendCopy'); }
+    try { b = await readJson(req, 16 * 1024); body = str(b, 'body', 16 * 1024).replace(/\r\n/g, '\n').trim(); mode = str(b, 'mode', 10); sendCopy = bool(b, 'sendCopy'); } // measured whole, never cut first
     catch (e) { return json(res, e.status || 400, { error: 'Invalid request.' }); }
     const o = store.order(String(b.order || ''));
     if (!o || !safeEq(o.access, b.access)) return json(res, 404, { error: 'Order not found.' });
@@ -258,7 +316,7 @@ export function createShop(ctx) {
 
   async function apply(req, res) {
     if (!originOk(req)) return json(res, 403, { error: 'Forbidden' });
-    if (!P.applicationsOpen && !isAdmin(req)) return json(res, 404, { error: 'Applications are closed.' });
+    if (!(publicOn && P.applicationsOpen) && !isAdmin(req)) return json(res, 404, { error: 'Applications are closed.' });
     if (limited('apply:' + clientIp(req), 3, 3600e3)) return json(res, 429, { error: 'Too many requests. Please try again later.' });
     let a, token;
     try { const b = await readJson(req, 8192); a = { name: str(b, 'name', 100).trim(), email: str(b, 'email', 254).trim().toLowerCase(), handles: str(b, 'handles', 400).trim(), audience: str(b, 'audience', 100).trim(), message: str(b, 'message', 1500).trim() }; token = str(b, 'turnstile', 4096); }
@@ -274,7 +332,7 @@ export function createShop(ctx) {
 
   /* ---------- partner (influencer) API ---------- */
   const partnerView = pt => ({ name: pt.name, handle: pt.handle, email: pt.email, discountPct: pt.discount_pct, commissionPct: pt.commission_pct, maxCodes: pt.max_codes,
-    codes: store.couponsOf(pt.id).map(c => ({ code: c.code, pct: c.pct, active: !!c.active, link: `${CANONICAL.origin}/r/${c.code}`, uses: store.couponUses(c.code) })),
+    codes: store.couponsOf(pt.id).map(c => ({ code: c.code, pct: c.pct, active: !!c.active, link: `${CANONICAL.origin}/r/${c.code}`, uses: store.couponUses(c.code, Date.now() - HOLD) })),
     stats: store.partnerStats(pt.id), orders: store.partnerOrders(pt.id).map(o => ({ ...o, product: (cfg.byId[o.product] || {}).name || o.product })), payouts: store.payouts(pt.id), shopOn });
   function partnerMe(req, res) {
     const who = whoOf(req);
@@ -303,9 +361,9 @@ export function createShop(ctx) {
     const p = url.pathname.slice('/api/admin/'.length);
     if (req.method === 'GET') {
       if (p === 'orders') return json(res, 200, { orders: store.orders({ status: url.searchParams.get('status'), product: url.searchParams.get('product') }).map(adminOrder),
-        summary: Object.fromEntries(cfg.products.filter(x => x.kind === 'direct').map(x => [x.id, { sold: store.unitsSold(x.id), limit: x.limit || null }])), shopOn, payReady });
+        summary: Object.fromEntries(cfg.products.filter(x => x.kind === 'direct').map(x => [x.id, { sold: store.unitsSold(x.id), limit: x.limit || null }])), shopOn, payReady: previewPay || shopOn, mode: MODE });
       if (p === 'order') { const o = store.order(url.searchParams.get('id') || ''); if (!o) return json(res, 404, { error: 'Not found' });
-        const l = store.letter(o.id); return json(res, 200, { order: adminOrder(o), letter: l, log: store.orderLog(o.id), next: NEXT[o.status] }); }
+        const l = store.letter(o.id); return json(res, 200, { order: adminOrder(o), letter: l, log: store.orderLog(o.id), next: NEXT[o.status], outbox: store.outboxOf(o.id) }); }
       if (p === 'orders.csv') {
         const cols = ['id', 'created_at', 'status', 'product', 'qty', 'total_paise', 'discount_paise', 'coupon', 'edition_no', 'name', 'email', 'phone', 'addr1', 'addr2', 'city', 'state', 'pincode', 'country', 'courier', 'tracking', 'rzp_payment'];
         const rows = store.orders({ limit: 100000 }).map(o => cols.map(c => csvCell(c === 'created_at' ? new Date(o[c]).toISOString() : o[c])).join(','));
@@ -326,18 +384,15 @@ export function createShop(ctx) {
         if (!o) return json(res, 404, { error: 'Not found' });
         const status = String(b.status || o.status);
         if (status !== o.status && !(NEXT[o.status] || []).includes(status)) return json(res, 400, { error: `An order that is ${o.status} can't become ${status}.` });
-        if (status === 'shipped' && !(String(b.tracking || o.tracking || '').trim())) return json(res, 400, { error: 'Add the tracking number before marking it shipped.' });
-        store.setStatus(o.id, status, { courier: typeof b.courier === 'string' ? b.courier.trim().slice(0, 60) : null, tracking: typeof b.tracking === 'string' ? b.tracking.trim().slice(0, 80) : null, note: typeof b.note === 'string' ? b.note.slice(0, 500) : null });
+        const tracking = typeof b.tracking === 'string' && b.tracking.trim() ? b.tracking.trim().slice(0, 80) : null; // anything else keeps the stored number
+        if (status === 'shipped' && !(tracking || o.tracking)) return json(res, 400, { error: 'Add the tracking number before marking it shipped.' });
+        store.setStatus(o.id, status, { courier: typeof b.courier === 'string' ? b.courier.trim().slice(0, 60) : null, tracking, note: typeof b.note === 'string' ? b.note.slice(0, 500) : null,
+          ...(status === 'shipped' && o.status !== 'shipped' ? { notify: 'shipped' } : {}) });
         if (status !== o.status) store.logOrder(o.id, 'status', `${o.status} → ${status}`);
         const now = store.order(o.id);
-        if (status === 'shipped' && o.status !== 'shipped') {
-          const link = `${CANONICAL.origin}/book/order?o=${now.id}&k=${now.access}`;
-          await sendMail({ to: [now.email], subject: `Your order ${now.id} is on its way`, idem: sha('shipped|' + now.id),
-            text: `Good news, ${now.name}: your order has shipped.\n\n${now.courier ? 'Courier: ' + now.courier + '\n' : ''}Tracking: ${now.tracking}\n\n${link}`,
-            html: mailHtml(`<p>Good news, ${escHtml(now.name)}: your order has shipped.</p><p>${now.courier ? 'Courier: ' + escHtml(now.courier) + '<br>' : ''}Tracking: <strong>${escHtml(now.tracking)}</strong></p>${button(link, 'View your order')}`) });
-        }
+        if (status === 'shipped' && o.status !== 'shipped') await flush();
         log('admin_order', { order: o.id, status });
-        return json(res, 200, { order: adminOrder(now), next: NEXT[now.status] });
+        return json(res, 200, { order: adminOrder(now), next: NEXT[now.status], outbox: store.outboxOf(o.id) });
       }
       if (p === 'partner') {
         const email = String(b.email || '').trim().toLowerCase(), name = String(b.name || '').trim().slice(0, 100);
@@ -412,9 +467,9 @@ export function createShop(ctx) {
     if (p.startsWith('/r/')) { referral(req, res, p.slice(3).toUpperCase()); return true; }
     const viewer = isAdmin(req);
     if (p === '/book/buy') { if (!(shopOn || viewer) || !store) { sendNotFound(req, res); return true; } sendPrivate(req, res, 'buy', 200, { index: shopOn }); return true; }
-    if (p === '/shop/terms') { if (!(shopOn || viewer) || !store) { sendNotFound(req, res); return true; } sendPrivate(req, res, 'terms', 200, { index: shopOn }); return true; }
+    if (p === '/shop/terms') { if (!(shopOn || cfg.termsPublic || viewer)) { sendNotFound(req, res); return true; } sendPrivate(req, res, 'terms', 200, { index: shopOn || !!cfg.termsPublic }); return true; }
     if (p === '/book/order') { if (!store) { sendNotFound(req, res); return true; } sendPrivate(req, res, 'order'); return true; }
-    if (p === '/partners') { if (!(P.applicationsOpen || viewer) || !store) { sendNotFound(req, res); return true; } sendPrivate(req, res, 'partners-apply', 200, { index: P.applicationsOpen }); return true; }
+    if (p === '/partners') { if (!((publicOn && P.applicationsOpen) || viewer) || !store) { sendNotFound(req, res); return true; } sendPrivate(req, res, 'partners-apply', 200, { index: publicOn && P.applicationsOpen }); return true; }
     if (p === '/partner') {
       const who = whoOf(req);
       if (!who) { res.writeHead(303, { ...SECURITY, Location: '/login', 'Cache-Control': 'no-store' }); res.end(); return true; }
@@ -428,6 +483,7 @@ export function createShop(ctx) {
   if (store) {
     const sweep = () => { try { const n = store.purgeLetters(Date.now() - L.keepDaysAfterShipping * 86400e3); if (n) log('letters_purged', { count: n }); } catch (e) { log('letters_purge_error', { msg: e.message }); } };
     setTimeout(sweep, 30e3).unref(); setInterval(sweep, 86400e3).unref();
+    setTimeout(flush, Math.min(10e3, FLUSH_MS)).unref(); setInterval(flush, FLUSH_MS).unref(); // owed emails: retried with backoff
   }
-  return { handle, roleOf, isPartner, shopOn, payReady, state: () => ({ store: !!store, payments: payReady, on: shopOn }) };
+  return { handle, roleOf, isPartner, shopOn, payReady, state: () => ({ store: !!store, payments: payReady, mode: MODE, webhook: !!RZP_HOOK, on: shopOn }) };
 }

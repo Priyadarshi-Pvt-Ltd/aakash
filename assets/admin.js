@@ -191,7 +191,7 @@
         st.hidden = r.j.shopOn; st.textContent = r.j.shopOn ? '' : r.j.payReady ? 'The shop is not public yet. You can place test orders from the shop preview.' : 'The shop is off: it needs DATA_DIR, Razorpay keys and "enabled": true in content/shop.json.';
         $('[data-summary]').innerHTML = Object.keys(r.j.summary).map(function (k) { var s = r.j.summary[k]; return stat(k === 'collector' ? 'Collector’s Boxes sold' : 'Hardcovers sold', s.limit ? s.sold + ' / ' + s.limit : s.sold); }).join('');
         $('[data-orders] tbody').innerHTML = r.j.orders.length ? r.j.orders.map(function (o) {
-          return '<tr tabindex="0" data-id="' + esc(o.id) + '"><td>' + esc(when(o.created_at)) + '</td><td>' + esc(o.id) + (o.edition_no ? ' <span class="muted">#' + esc(o.edition_no) + '</span>' : '') + '</td><td>' + esc(o.productName) + '</td><td>' + esc(o.qty) + '</td><td>' + esc(o.name) + '</td><td>' + esc(o.city) + '</td><td>' + esc(inr(o.total_paise)) + '</td><td><span class="adm-pill s-' + esc(o.status) + '">' + esc(o.status) + '</span></td></tr>';
+          return '<tr tabindex="0" data-id="' + esc(o.id) + '"><td>' + esc(when(o.created_at)) + '</td><td>' + esc(o.id) + (o.edition_no ? ' <span class="muted">#' + esc(o.edition_no) + '</span>' : '') + (o.mode === 'test' ? ' <span class="adm-pill">test</span>' : '') + '</td><td>' + esc(o.productName) + '</td><td>' + esc(o.qty) + '</td><td>' + esc(o.name) + '</td><td>' + esc(o.city) + '</td><td>' + esc(inr(o.total_paise)) + '</td><td><span class="adm-pill s-' + esc(o.status) + '">' + esc(o.status) + '</span></td></tr>';
         }).join('') : '<tr><td colspan="8" class="muted">No orders yet.</td></tr>';
       });
     };
@@ -207,12 +207,14 @@
           '<h3 class="h3 adm-h">Update</h3><form class="adm-form" data-status-form><label class="adm-label">Status<select class="adm-input" name="status"><option value="' + esc(o.status) + '">' + esc(o.status) + ' (now)</option>' + r.j.next.map(function (n) { return '<option>' + esc(n) + '</option>'; }).join('') + '</select></label>' +
           '<label class="adm-label">Courier<input class="adm-input" name="courier" value="' + esc(o.courier || '') + '" maxlength="60" placeholder="India Post, Delhivery…"></label><label class="adm-label">Tracking number<input class="adm-input" name="tracking" value="' + esc(o.tracking || '') + '" maxlength="80"></label>' +
           '<label class="adm-label">Private note<input class="adm-input" name="note" value="' + esc(o.note || '') + '" maxlength="500"></label><button class="btn btn-primary" type="submit">Save</button><p class="form-status" role="status" aria-live="polite"></p><p class="muted adm-note">Marking an order shipped emails the customer the tracking number.</p></form>' +
+          '<h3 class="h3 adm-h">Emails</h3><ul class="adm-list">' + (r.j.outbox || []).map(function (m) { return '<li>' + esc(m.kind.replace('_', ' ')) + ': ' + (m.sent_at ? 'sent ' + esc(when(m.sent_at)) : 'not sent yet (' + esc(m.attempts) + ' tries, retrying automatically)') + '</li>'; }).join('') + '</ul>' +
           '<h3 class="h3 adm-h">History</h3><ul class="adm-list">' + r.j.log.map(function (x) { return '<li>' + esc(when(x.at)) + ' · ' + esc(x.kind) + (x.detail ? ': ' + esc(x.detail) : '') + '</li>'; }).join('') + '</ul>';
         var addr = [o.name, o.addr1, o.addr2, o.city + ', ' + o.state + ' ' + o.pincode, o.country, o.phone].filter(Boolean).join('\n');
         detail.querySelector('[data-close]').onclick = function () { dlg.close(); };
         detail.querySelector('[data-copy-addr]').onclick = function (e) { copy(addr, e.target); };
         var pl = detail.querySelector('[data-print-letter]');
-        if (pl) pl.onclick = function () { var w = window.open('', '_blank', 'noopener'); if (!w) return; w.document.write('<!doctype html><title>Letter ' + esc(o.id) + '</title><body style="font:18px/1.7 Georgia,serif;max-width:34em;margin:3em auto;white-space:pre-wrap">' + esc(l.body) + '</body>'); w.document.close(); w.print(); };
+        // A blank window we write into ourselves (noopener would return no handle); the opener link is cut before printing.
+        if (pl) pl.onclick = function () { var w = window.open('', '_blank'); if (!w) return; try { w.opener = null; } catch (e) {} w.document.write('<!doctype html><title>Letter ' + esc(o.id) + '</title><body style="font:18px/1.7 Georgia,serif;max-width:34em;margin:3em auto;white-space:pre-wrap">' + esc(l.body) + '</body>'); w.document.close(); w.focus(); w.print(); };
         var sf = detail.querySelector('[data-status-form]');
         sf.addEventListener('submit', function (e) {
           e.preventDefault(); var d = formData(sf); d.id = o.id; var st = sf.querySelector('.form-status'); say(st, '', 'Saving…');

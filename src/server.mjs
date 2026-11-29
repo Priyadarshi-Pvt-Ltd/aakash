@@ -383,7 +383,8 @@ async function authRequest(req, res) {
   log('auth_request', { sent: r.ok, status: r.status || null });
   // An honest error when delivery fails. It can only reveal that an address is an admin while Resend is failing, and
   // the admin address is the public contact address anyway. Failed sends don't count towards the hourly limit.
-  if (!r.ok) return json(res, 502, { error: 'The sign-in email couldn\'t be sent just now. Please try again in a minute.' });
+  // Only admins (whose address is public anyway) get the honest failure; for partners the answer stays the generic one.
+  if (!r.ok) return ADMIN_EMAILS.has(email) ? json(res, 502, { error: 'The sign-in email couldn\'t be sent just now. Please try again in a minute.' }) : json(res, 200, { ok: true, message: LINK_MSG });
   recentSends.push(now); linkSends.set(key, recentSends);
   return json(res, 200, { ok: true, message: LINK_MSG });
 }

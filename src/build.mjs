@@ -1128,11 +1128,17 @@ const termsPage = shopPage('/shop/terms', 'Shop terms', 'Shipping, returns, canc
 <h2 class="h3">Shipping</h2><p>We ship within India only. Orders are packed and handed to a courier within [CONFIRM: number] working days of payment (or of the release date, for orders placed before release), and you'll get a tracking number by email.</p>
 <h2 class="h3">Cancellations and refunds</h2><p>You can cancel for a full refund until your order is packed by writing to <a href="mailto:${esc(P.email)}">${esc(P.email)}</a> with your order number. If your book arrives damaged, email a photo within [CONFIRM: number] days of delivery and we'll replace it or refund you. Refunds go back to the original payment method within 5–7 working days.</p>
 <h2 class="h3">Collector's Box and letters</h2><p>The Collector's Box is limited to ${SHOP.products.find(x => x.id === 'collector').limit} numbered boxes, numbered in the order payments are confirmed. The letter is optional. If you write one, only Aakash reads it: it is printed for your box, and the text is deleted from our records ${SHOP.letters.keepDaysAfterShipping} days after your box ships. If you ask, a copy is emailed to you.</p>
-<h2 class="h3">Your details</h2><p>We use your name, contact details and address only to fulfil and support your order, and share them only with the courier. See the <a href="/privacy">privacy notice</a>.</p>
+<h2 class="h3">Your details</h2><p>We use your name, contact details and address only to fulfil and support your order. They are shared only with the services that do that work: Razorpay (payment), our email provider (order and shipping emails) and the courier (delivery). See the <a href="/privacy">privacy notice</a>.</p>
 <h2 class="h3">Contact</h2><p><a href="mailto:${esc(P.email)}">${esc(P.email)}</a></p>
 </div></section>`, { index: !!SHOP.enabled });
 if (SHOP.enabled && /\[CONFIRM/.test(termsPage)) throw new Error('content/shop.json: the shop cannot be enabled until every [CONFIRM] in the shop terms (src/build.mjs) is filled in');
-if (SHOP.enabled && SHOP.products.some(x => x.kind === 'direct' && x.price && x.contents && !x.contentsConfirmed)) throw new Error('content/shop.json: confirm the Collector\'s Box contents (contentsConfirmed) before enabling the shop');
+// Going live (or publishing the terms for Razorpay's review) needs every launch decision made explicitly.
+if (SHOP.termsPublic && /\[CONFIRM/.test(termsPage)) throw new Error('content/shop.json: termsPublic needs every [CONFIRM] in the shop terms filled in');
+if (SHOP.enabled) for (const x of SHOP.products.filter(x => x.kind === 'direct')) {
+  if (!(typeof x.price === 'number' && x.price >= 1)) throw new Error(`content/shop.json: ${x.id} needs a price before the shop is enabled`);
+  if (!(typeof x.shipping === 'number' && x.shipping >= 0)) throw new Error(`content/shop.json: ${x.id} needs shipping (0 for free) before the shop is enabled`);
+  if (x.contents && x.contentsConfirmed !== true) throw new Error(`content/shop.json: confirm the ${x.name} contents (contentsConfirmed) before enabling the shop`);
+}
 const partnerDash = page({ route: '/partner', title: 'Partner dashboard', desc: 'Your partner dashboard.', noindex: true, bare: true,
   body: `<header class="adm-bar"><div class="container adm-bar-in"><a class="adm-brand" href="/partner">Aakash Priyadarshi <span>Partner</span></a><nav class="adm-nav" aria-label="Partner"><a href="/book">The book</a><form method="post" action="/api/auth/logout"><button type="submit" class="btn btn-ghost adm-out">Sign out</button></form></nav></div></header>
 <div class="adm-main"><section class="container" data-partner>

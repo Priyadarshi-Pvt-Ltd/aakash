@@ -57,7 +57,7 @@
     api('/api/shop/config').then(function (r) {
       if (!r.ok) return;
       cfg = r.j;
-      if (cfg.preview) { var pv = $('[data-preview]'); pv.hidden = false; if (!cfg.payReady) pv.insertAdjacentHTML('beforeend', ' Payments aren’t connected yet (Razorpay keys and DATA_DIR), so checkout is disabled.'); }
+      if (cfg.preview) { var pv = $('[data-preview]'); pv.hidden = false; if (!cfg.payReady) pv.insertAdjacentHTML('beforeend', ' Test checkout needs Razorpay test keys (rzp_test_…) and DATA_DIR; with live keys the preview is read-only.'); }
       cfg.products.forEach(function (p) {
         var card = $('.shop-card[data-format="' + p.id + '"]'); if (!card) return;
         var foot = card.querySelector('[data-foot]'), price = card.querySelector('[data-price]');
@@ -140,7 +140,7 @@
       dl.hidden = false;
       renderLetter(o);
     };
-    var letterSec = $('[data-letter]'), lf = $('[data-letter-form]'), lbody = $('[data-letter-body]'), lstatus = lf && lf.querySelector('.form-status'), touched = false;
+    var letterSec = $('[data-letter]'), lf = $('[data-letter-form]'), lbody = $('[data-letter-body]'), lstatus = lf && lf.querySelector('.form-status'), touched = false, rev = 0; // rev: bumped on every edit, so a slow save never overwrites newer typing
     var count = function () { var n = Array.from(lf.body.value).length, max = Number($('[data-max]').textContent); $('[data-count]').textContent = n; $('[data-count]').parentNode.classList.toggle('over', n > max); };
     var renderLetter = function (o) {
       var L = o.letter;
@@ -159,17 +159,17 @@
       else if (L.saved && !touched) say(lstatus, 'success', L.mode === 'personal' ? 'Your letter is saved. You can change it until your box is packed.' : 'Saved: your box will carry a letter from Aakash. You can still write your own until it is packed.');
     };
     if (lf) {
-      lf.personal.addEventListener('change', function () { touched = true; say(lstatus, '', ''); lbody.hidden = !lf.personal.checked; if (lf.personal.checked) lf.body.focus(); });
-      lf.body.addEventListener('input', function () { if (!touched) say(lstatus, '', ''); touched = true; count(); });
+      lf.personal.addEventListener('change', function () { touched = true; rev++; say(lstatus, '', ''); lbody.hidden = !lf.personal.checked; if (lf.personal.checked) lf.body.focus(); });
+      lf.body.addEventListener('input', function () { if (!touched) say(lstatus, '', ''); touched = true; rev++; count(); });
       lf.addEventListener('submit', function (e) {
         e.preventDefault();
-        var btn = lf.querySelector('button'), personal = lf.personal.checked && lf.body.value.trim();
-        if (Array.from(lf.body.value).length > Number($('[data-max]').textContent)) { say(lstatus, 'error', 'Please shorten the letter a little.'); return; }
+        var btn = lf.querySelector('button'), personal = lf.personal.checked && lf.body.value.trim(), sentRev = rev;
+        if (personal && Array.from(lf.body.value.trim()).length > Number($('[data-max]').textContent)) { say(lstatus, 'error', 'Please shorten the letter a little.'); return; } // a discarded draft doesn't count
         btn.disabled = true; say(lstatus, '', 'Saving…');
         api('/api/shop/letter', { order: oid, access: key, mode: personal ? 'personal' : 'generic', body: personal ? lf.body.value : '', sendCopy: !!(personal && lf.sendCopy.checked) }).then(function (r) {
           btn.disabled = false;
           if (!r.ok) { say(lstatus, 'error', r.j.error || 'Could not save. Please try again.'); return; }
-          touched = false;
+          if (rev === sentRev) touched = false; // otherwise keep what was typed while saving
           var msg = r.j.mode === 'personal' ? 'Your letter is saved. You can change it until your box is packed.' : 'Saved: your box will carry a letter from Aakash.';
           if (r.j.copy === 'sent') msg += ' A copy is on its way to your inbox.';
           if (r.j.copy === 'failed' || r.j.copy === 'limited') msg += ' We couldn’t email a copy just now; your letter is saved.';
@@ -177,8 +177,14 @@
         }, function () { btn.disabled = false; say(lstatus, 'error', 'Could not reach the server. Please try again.'); });
       });
     }
+    var fails = 0;
     var load = function () {
-      api('/api/shop/order?o=' + encodeURIComponent(oid) + '&k=' + encodeURIComponent(key)).then(function (r) {
+      api('/api/shop/order?o=' + encodeURIComponent(oid) + '&k=' + encodeURIComponent(key)).catch(function () { return null; }).then(function (r) {
+        if (!r || r.status >= 500 || r.status === 429) { // a dropped request: retry a few times, then offer a reload
+          if (++fails <= 6) { setTimeout(load, 2000 * fails); return; }
+          sub.innerHTML = 'We couldn’t reach the server. <a href="' + esc(location.pathname + location.search) + '">Try again</a>; your confirmation email has the same link.'; return;
+        }
+        fails = 0;
         if (!r.ok) { title.textContent = 'We couldn’t find this order'; sub.textContent = 'Please use the link from your confirmation email.'; return; }
         renderOrder(r.j);
         // Right after paying, the confirmation can take a few seconds to arrive from the payment provider.

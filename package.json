@@ -4,7 +4,7 @@
   "type": "module",
   "description": "Static site generator and tiny Node server for aakashpriyadarshi.com. No runtime dependencies; devDependencies are for tests only.",
   "engines": {
-    "node": ">=22"
+    "node": ">=22.13"
   },
   "scripts": {
     "build": "node src/build.mjs",

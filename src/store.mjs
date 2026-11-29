@@ -15,9 +15,9 @@ CREATE TABLE IF NOT EXISTS orders (
   name TEXT NOT NULL, email TEXT NOT NULL, phone TEXT NOT NULL,
   addr1 TEXT NOT NULL, addr2 TEXT, city TEXT NOT NULL, state TEXT NOT NULL, pincode TEXT NOT NULL, country TEXT NOT NULL,
   rzp_order TEXT UNIQUE, rzp_payment TEXT, paid_at INTEGER, packed_at INTEGER, shipped_at INTEGER, delivered_at INTEGER, cancelled_at INTEGER,
-  courier TEXT, tracking TEXT, edition_no INTEGER, note TEXT
+  courier TEXT, tracking TEXT, edition_no INTEGER, note TEXT, mode TEXT NOT NULL DEFAULT 'test'
 );
-CREATE INDEX IF NOT EXISTS orders_status ON orders(status, product);
+CREATE INDEX IF NOT EXISTS orders_status ON orders(mode, status, product);
 CREATE INDEX IF NOT EXISTS orders_partner ON orders(partner_id);
 CREATE TABLE IF NOT EXISTS letters (
   order_id TEXT PRIMARY KEY REFERENCES orders(id), mode TEXT NOT NULL, body TEXT, send_copy INTEGER NOT NULL DEFAULT 0,
@@ -42,6 +42,12 @@ CREATE TABLE IF NOT EXISTS applications (
   id INTEGER PRIMARY KEY, name TEXT NOT NULL, email TEXT NOT NULL, handles TEXT NOT NULL, audience TEXT, message TEXT,
   status TEXT NOT NULL DEFAULT 'new', at INTEGER NOT NULL
 );
+-- Emails owed for an order. Recorded in the same transaction as the change that owes them, sent and retried separately,
+-- always with the same idempotency key, so a failed send is never lost and never sent twice.
+CREATE TABLE IF NOT EXISTS outbox (
+  id INTEGER PRIMARY KEY, order_id TEXT NOT NULL, kind TEXT NOT NULL, created_at INTEGER NOT NULL, next_at INTEGER NOT NULL,
+  attempts INTEGER NOT NULL DEFAULT 0, sent_at INTEGER, last_status INTEGER, UNIQUE (order_id, kind)
+);
 CREATE TABLE IF NOT EXISTS order_log (
   id INTEGER PRIMARY KEY, order_id TEXT NOT NULL, at INTEGER NOT NULL, kind TEXT NOT NULL, detail TEXT
 );
@@ -55,38 +61,58 @@ export async function openStore({ dataDir, prod, log = () => {} }) {
     try { fs.mkdirSync(dataDir, { recursive: true }); file = path.join(dataDir, 'shop.sqlite'); fs.accessSync(dataDir, fs.constants.W_OK); }
     catch (e) { log('store_unavailable', { reason: 'data_dir_not_writable', code: e.code || null }); return null; }
   } else if (prod) { log('store', { state: 'off', reason: 'DATA_DIR not set' }); return null; }
-  const db = new sqlite.DatabaseSync(file);
-  db.exec('PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON; PRAGMA busy_timeout = 5000;');
-  db.exec(SCHEMA);
+  // A damaged or unreadable database must never take the public site down: the shop just stays off.
+  let db = null;
+  try {
+    db = new sqlite.DatabaseSync(file);
+    db.exec('PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON; PRAGMA busy_timeout = 5000;');
+    db.exec(SCHEMA);
+    db.prepare('SELECT COUNT(*) FROM orders').get();
+  } catch (e) {
+    try { db && db.close(); } catch {}
+    log('store_unavailable', { reason: 'open_failed', msg: String(e.message).slice(0, 160) });
+    return null;
+  }
   const q = sql => db.prepare(sql);
   const tx = fn => (...a) => { db.exec('BEGIN IMMEDIATE'); try { const r = fn(...a); db.exec('COMMIT'); return r; } catch (e) { db.exec('ROLLBACK'); throw e; } };
   log('store', { state: 'ready', file: dataDir ? 'DATA_DIR/shop.sqlite' : 'memory' });
 
+  // Orders made with Razorpay test keys never count against live stock, numbering, coupon limits or commission.
+  let mode = 'test';
   const store = {
     file, db, tx,
+    setMode: m => { mode = m === 'live' ? 'live' : 'test'; },
+    mode: () => mode,
     // ---- orders ----
     insertOrder: o => q(`INSERT INTO orders (id, access, created_at, updated_at, status, product, qty, unit_paise, subtotal_paise, discount_paise, shipping_paise, total_paise,
-      coupon, partner_id, commission_paise, name, email, phone, addr1, addr2, city, state, pincode, country, rzp_order)
+      coupon, partner_id, commission_paise, name, email, phone, addr1, addr2, city, state, pincode, country, rzp_order, mode)
       VALUES (:id, :access, :now, :now, 'pending', :product, :qty, :unit, :subtotal, :discount, :shipping, :total, :coupon, :partner_id, :commission,
-      :name, :email, :phone, :addr1, :addr2, :city, :state, :pincode, :country, :rzp_order)`).run(o),
+      :name, :email, :phone, :addr1, :addr2, :city, :state, :pincode, :country, :rzp_order, :mode)`).run({ ...o, mode }),
     setRzpOrder: (id, rzp) => q('UPDATE orders SET rzp_order = ?, updated_at = ? WHERE id = ?').run(rzp, Date.now(), id),
     order: id => q('SELECT * FROM orders WHERE id = ?').get(id),
     orderByRzp: rzp => q('SELECT * FROM orders WHERE rzp_order = ?').get(rzp),
     orders: ({ status, product, limit = 500 } = {}) => q(`SELECT * FROM orders WHERE (:status IS NULL OR status = :status) AND (:product IS NULL OR product = :product) ORDER BY created_at DESC LIMIT :limit`)
       .all({ status: status || null, product: product || null, limit }),
     // Units that count against a limited edition: everything paid or in fulfilment, plus checkouts still within their hold.
-    unitsTaken: (product, holdSince) => q(`SELECT COALESCE(SUM(qty), 0) AS n FROM orders WHERE product = ? AND (status IN ('paid','packed','shipped','delivered') OR (status = 'pending' AND created_at >= ?))`).get(product, holdSince).n,
-    unitsSold: product => q(`SELECT COALESCE(SUM(qty), 0) AS n FROM orders WHERE product = ? AND status IN ('paid','packed','shipped','delivered')`).get(product).n,
+    unitsTaken: (product, holdSince) => q(`SELECT COALESCE(SUM(qty), 0) AS n FROM orders WHERE mode = ? AND product = ? AND (status IN ('paid','packed','shipped','delivered') OR (status = 'pending' AND created_at >= ?))`).get(mode, product, holdSince).n,
+    unitsSold: product => q(`SELECT COALESCE(SUM(qty), 0) AS n FROM orders WHERE mode = ? AND product = ? AND status IN ('paid','packed','shipped','delivered')`).get(mode, product).n,
     // Marks an order paid exactly once; numbers limited editions in the order they were paid.
     markPaid: null,
     setStatus: (id, status, extra = {}) => {
+      if (extra.notify) { const n = extra.notify; delete extra.notify; return tx(() => { store.setStatus(id, status, extra); store.queue(id, n); })(); }
       const stamp = { packed: 'packed_at', shipped: 'shipped_at', delivered: 'delivered_at', cancelled: 'cancelled_at' }[status];
       q(`UPDATE orders SET status = :status, updated_at = :now${stamp ? `, ${stamp} = COALESCE(${stamp}, :now)` : ''}, courier = COALESCE(:courier, courier), tracking = COALESCE(:tracking, tracking), note = COALESCE(:note, note) WHERE id = :id`)
         .run({ id, status, now: Date.now(), courier: extra.courier ?? null, tracking: extra.tracking ?? null, note: extra.note ?? null });
     },
     logOrder: (orderId, kind, detail = '') => q('INSERT INTO order_log (order_id, at, kind, detail) VALUES (?, ?, ?, ?)').run(orderId, Date.now(), kind, String(detail).slice(0, 500)),
     orderLog: orderId => q('SELECT at, kind, detail FROM order_log WHERE order_id = ? ORDER BY id').all(orderId),
-    couponUses: code => q(`SELECT COUNT(*) AS n FROM orders WHERE coupon = ? AND (status IN ('paid','packed','shipped','delivered') OR (status = 'pending' AND created_at >= ?))`).get(code, Date.now() - 30 * 60e3).n,
+    couponUses: (code, holdSince) => q(`SELECT COUNT(*) AS n FROM orders WHERE mode = ? AND coupon = ? AND (status IN ('paid','packed','shipped','delivered') OR (status = 'pending' AND created_at >= ?))`).get(mode, code, holdSince).n,
+    // ---- outbox ----
+    queue: (orderId, kind) => q('INSERT OR IGNORE INTO outbox (order_id, kind, created_at, next_at) VALUES (?, ?, ?, ?)').run(orderId, kind, Date.now(), Date.now()),
+    due: now => q('SELECT * FROM outbox WHERE sent_at IS NULL AND next_at <= ? AND attempts < 12 ORDER BY id LIMIT 20').all(now),
+    outboxSent: (id, status) => q('UPDATE outbox SET sent_at = ?, last_status = ?, attempts = attempts + 1 WHERE id = ?').run(Date.now(), status, id),
+    outboxFailed: (id, status, attempts, base = 60e3) => q('UPDATE outbox SET attempts = attempts + 1, last_status = ?, next_at = ? WHERE id = ?').run(status, Date.now() + Math.min(6 * 3600e3, base * 2 ** attempts), id),
+    outboxOf: orderId => q('SELECT kind, attempts, sent_at, last_status FROM outbox WHERE order_id = ? ORDER BY id').all(orderId),
     // ---- letters ----
     letter: orderId => q('SELECT * FROM letters WHERE order_id = ?').get(orderId),
     saveLetter: (orderId, mode, body, sendCopy) => q(`INSERT INTO letters (order_id, mode, body, send_copy, updated_at) VALUES (?, ?, ?, ?, ?)
@@ -116,12 +142,12 @@ export async function openStore({ dataDir, prod, log = () => {} }) {
       const o = q(`SELECT COUNT(*) AS orders, COALESCE(SUM(qty),0) AS units, COALESCE(SUM(subtotal_paise - discount_paise),0) AS sales,
         COALESCE(SUM(commission_paise),0) AS commission,
         COALESCE(SUM(CASE WHEN status = 'delivered' THEN commission_paise ELSE 0 END),0) AS payable
-        FROM orders WHERE partner_id = ? AND status IN ('paid','packed','shipped','delivered')`).get(id);
+        FROM orders WHERE mode = ? AND partner_id = ? AND status IN ('paid','packed','shipped','delivered')`).get(mode, id);
       const paid = q('SELECT COALESCE(SUM(amount_paise),0) AS n FROM payouts WHERE partner_id = ?').get(id).n;
       return { clicks, ...o, paid_out: paid, balance: o.payable - paid };
     },
     partnerOrders: id => q(`SELECT id, created_at, status, product, qty, subtotal_paise - discount_paise AS sales_paise, commission_paise, coupon
-      FROM orders WHERE partner_id = ? AND status IN ('paid','packed','shipped','delivered','cancelled') ORDER BY created_at DESC LIMIT 200`).all(id),
+      FROM orders WHERE mode = ? AND partner_id = ? AND status IN ('paid','packed','shipped','delivered','cancelled') ORDER BY created_at DESC LIMIT 200`).all(mode, id),
     addPayout: (partnerId, amount, note) => q('INSERT INTO payouts (partner_id, amount_paise, note, at) VALUES (?, ?, ?, ?)').run(partnerId, amount, note, Date.now()),
     payouts: partnerId => q('SELECT amount_paise, note, at FROM payouts WHERE partner_id = ? ORDER BY at DESC').all(partnerId),
     // ---- applications ----
@@ -131,15 +157,18 @@ export async function openStore({ dataDir, prod, log = () => {} }) {
     setApplication: (id, status) => q('UPDATE applications SET status = ? WHERE id = ?').run(status, id),
     close: () => db.close()
   };
-  store.markPaid = tx((id, payment, limited) => {
+  // limit: the edition size when the product is numbered. A payment beyond it is kept, unnumbered, for the author to review.
+  store.markPaid = tx((id, payment, limit) => {
     const o = store.order(id);
     if (!o || o.status !== 'pending' && o.status !== 'cancelled' || o.paid_at) return { changed: false, order: o };
-    let edition = null;
-    if (limited) edition = q(`SELECT COALESCE(MAX(edition_no), 0) AS n FROM orders WHERE product = ?`).get(o.product).n + 1;
+    let edition = null, over = false;
+    if (limit) { const next = q(`SELECT COUNT(*) AS n FROM orders WHERE mode = ? AND product = ? AND edition_no IS NOT NULL`).get(o.mode, o.product).n + 1; if (next <= limit) edition = next; else over = true; }
     q(`UPDATE orders SET status = 'paid', paid_at = :now, updated_at = :now, rzp_payment = :payment, edition_no = :edition, cancelled_at = NULL WHERE id = :id`)
       .run({ id, now: Date.now(), payment, edition });
     store.logOrder(id, 'paid', payment);
-    return { changed: true, order: store.order(id) };
+    if (over) store.logOrder(id, 'oversold', 'paid after the edition filled: refund or fulfil');
+    store.queue(id, 'paid_buyer'); store.queue(id, 'paid_alert');
+    return { changed: true, over, order: store.order(id) };
   });
   return store;
 }
