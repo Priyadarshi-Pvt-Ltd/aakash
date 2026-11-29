@@ -479,6 +479,24 @@ test('performance: looping animations pause while off-screen and resume in view;
   await page.evaluate(() => scrollTo(0, document.documentElement.scrollHeight));
   await page.waitForFunction(() => !document.querySelector('.foot-scene').classList.contains('idle') && document.querySelector('[data-book3d]').classList.contains('idle'), null, { timeout: 4000 });
   l = await loops(); assert.deepEqual(l.off, [], 'nothing loops off-screen at the bottom'); assert.ok(l.on >= 5, 'fog and lamp run in view');
-  assert.equal(await page.evaluate(() => getComputedStyle(document.querySelector('.foot-fog i')).maskImage || 'none'), 'none');
+  assert.equal(await page.evaluate(() => { const c = getComputedStyle(document.querySelector('.foot-fog')); return c.maskImage || c.webkitMaskImage || 'none'; }), 'none', 'no mask on the fog container');
+  assert.deepEqual(errors, []); await ctx.close();
+});
+
+test('journey: the once-a-second fallback check stops when every chapter is revealed', async () => {
+  const { page, ctx, errors } = await open('/journey', { init: () => {
+    window.IntersectionObserver = function () { return { observe() {}, unobserve() {}, disconnect() {}, takeRecords() { return []; } }; };
+    const live = window.__everySecond = new Set(), si = window.setInterval, ci = window.clearInterval;
+    window.setInterval = function (fn, ms) { const id = si.apply(this, arguments); if (ms === 1000) live.add(id); return id; };
+    window.clearInterval = function (id) { live.delete(id); return ci.apply(this, arguments); };
+  } });
+  await page.waitForFunction(() => window.Motion, null, { timeout: 8000 });
+  assert.equal(await page.evaluate(() => window.__everySecond.size), 1, 'running while chapters are pending');
+  const n = await page.locator('.tl-body, .tl-media').count();
+  for (let i = 0; i < n; i++) {
+    await page.evaluate(k => document.querySelectorAll('.tl-body, .tl-media')[k].scrollIntoView({ block: 'center' }), i);
+    await page.waitForFunction(k => parseFloat(getComputedStyle(document.querySelectorAll('.tl-body, .tl-media')[k]).opacity) > 0.95, i, { timeout: 5000 });
+  }
+  await page.waitForFunction(() => window.__everySecond.size === 0, null, { timeout: 5000 });
   assert.deepEqual(errors, []); await ctx.close();
 });
