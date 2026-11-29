@@ -1,0 +1,65 @@
+{
+  "_readme": "Shop and partner programme. Nothing here is public until enabled is true AND the server has DATA_DIR, RAZORPAY_KEY_ID and RAZORPAY_KEY_SECRET. Signed-in admins can preview /book/buy at any time. Prices are in rupees; null means 'price coming soon' and that format cannot be bought yet. Paperback and Kindle are sold by retailers: their links come from book.retailers in site.json.",
+  "enabled": false,
+  "currency": "INR",
+  "shipsTo": ["India"],
+  "holdMinutes": 30,
+  "products": [
+    {
+      "id": "paperback",
+      "name": "Paperback",
+      "kind": "retail",
+      "blurb": "The everyday edition, from your favourite bookshop.",
+      "retailers": ["Amazon", "Flipkart"]
+    },
+    {
+      "id": "kindle",
+      "name": "Kindle",
+      "kind": "retail",
+      "blurb": "Read it tonight, on any Kindle or the Kindle app.",
+      "retailers": ["Kindle"]
+    },
+    {
+      "id": "hardcover",
+      "name": "Hardcover",
+      "kind": "direct",
+      "blurb": "A hardbound copy, signed by Aakash and shipped from him.",
+      "price": null,
+      "shipping": null,
+      "maxPerOrder": 3,
+      "signed": true
+    },
+    {
+      "id": "collector",
+      "name": "Collector's Box",
+      "kind": "direct",
+      "blurb": "The hardcover in a numbered keepsake box, with a letter.",
+      "price": null,
+      "shipping": null,
+      "maxPerOrder": 1,
+      "limit": 100,
+      "numbered": true,
+      "letter": true,
+      "contentsConfirmed": false,
+      "contents": [
+        "Signed and numbered hardcover",
+        "A letter: your own words, printed and sealed, or a letter from Aakash",
+        "Handkerchief, embroidered: it's okay to feel",
+        "Candle: Atta Deepo Bhava",
+        "Tea, the kind the story is steeped in"
+      ]
+    }
+  ],
+  "letters": {
+    "maxChars": 1500,
+    "keepDaysAfterShipping": 60,
+    "helpline": "Tele-MANAS 14416 (free, 24×7, India)"
+  },
+  "partners": {
+    "applicationsOpen": false,
+    "defaultDiscountPct": 10,
+    "defaultCommissionPct": 10,
+    "maxDiscountPct": 25,
+    "cookieDays": 30
+  }
+}

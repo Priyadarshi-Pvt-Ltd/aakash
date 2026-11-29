@@ -11,6 +11,8 @@ import zlib from 'node:zlib';
 import crypto from 'node:crypto';
 import net from 'node:net';
 import { spawn } from 'node:child_process';
+import { openStore } from './store.mjs';
+import { createShop, loadShopConfig } from './shop.mjs';
 
 const ROOT = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..');
 const DIST_BASE = path.resolve(process.env.DIST_DIR || path.join(ROOT, 'dist'));
@@ -81,17 +83,17 @@ function clientIp(req) {
 const TYPES = { '.html': 'text/html; charset=utf-8', '.css': 'text/css; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.json': 'application/json', '.webmanifest': 'application/manifest+json', '.xml': 'application/xml; charset=utf-8', '.txt': 'text/plain; charset=utf-8', '.md': 'text/markdown; charset=utf-8', '.svg': 'image/svg+xml', '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.webp': 'image/webp', '.avif': 'image/avif', '.ico': 'image/x-icon', '.pdf': 'application/pdf', '.woff2': 'font/woff2', '.mp4': 'video/mp4', '.webm': 'video/webm' };
 const COMPRESSIBLE = /^(text\/|application\/(json|xml|manifest)|image\/svg)/;
 const A = site.analytics || {};
-const scriptSrc = ["'self'", 'https://static.cloudflareinsights.com', 'https://challenges.cloudflare.com', ...(A.ga4Id ? ['https://www.googletagmanager.com'] : []), ...(A.posthogKey ? [new URL(A.posthogHost).origin.replace('.i.', '-assets.i.'), new URL(A.posthogHost).origin] : [])];
-const connectSrc = ["'self'", 'https://cloudflareinsights.com', 'https://challenges.cloudflare.com', ...(A.ga4Id ? ['https://*.google-analytics.com', 'https://*.googletagmanager.com'] : []), ...(A.posthogKey ? [new URL(A.posthogHost).origin] : [])];
+const scriptSrc = ["'self'", 'https://static.cloudflareinsights.com', 'https://challenges.cloudflare.com', 'https://checkout.razorpay.com', ...(A.ga4Id ? ['https://www.googletagmanager.com'] : []), ...(A.posthogKey ? [new URL(A.posthogHost).origin.replace('.i.', '-assets.i.'), new URL(A.posthogHost).origin] : [])];
+const connectSrc = ["'self'", 'https://cloudflareinsights.com', 'https://challenges.cloudflare.com', 'https://api.razorpay.com', 'https://lumberjack.razorpay.com', ...(A.ga4Id ? ['https://*.google-analytics.com', 'https://*.googletagmanager.com'] : []), ...(A.posthogKey ? [new URL(A.posthogHost).origin] : [])];
 const CSP = [
   "default-src 'self'", `script-src ${scriptSrc.join(' ')}`, "style-src 'self' 'unsafe-inline'", "font-src 'self'",
-  "img-src 'self' data:", "media-src 'self'", `connect-src ${connectSrc.join(' ')}`, "frame-src https://challenges.cloudflare.com https://www.youtube-nocookie.com https://player.vimeo.com",
+  "img-src 'self' data:", "media-src 'self'", `connect-src ${connectSrc.join(' ')}`, "frame-src https://challenges.cloudflare.com https://www.youtube-nocookie.com https://player.vimeo.com https://api.razorpay.com https://checkout.razorpay.com",
   "worker-src 'none'", "manifest-src 'self'", "base-uri 'self'", "form-action 'self'", "frame-ancestors 'none'", "object-src 'none'", ...(IS_PROD ? ['upgrade-insecure-requests'] : [])
 ].join('; ');
 const SECURITY = {
   'Content-Security-Policy': CSP, 'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'strict-origin-when-cross-origin', 'X-Frame-Options': 'DENY',
   'Cross-Origin-Opener-Policy': 'same-origin', 'Cross-Origin-Resource-Policy': 'same-site',
-  'Permissions-Policy': 'camera=(), microphone=(), geolocation=(), payment=(), usb=(), interest-cohort=()',
+  'Permissions-Policy': 'camera=(), microphone=(), geolocation=(), payment=(self "https://api.razorpay.com"), usb=(), interest-cohort=()',
   ...(IS_PROD ? { 'Strict-Transport-Security': 'max-age=31536000; includeSubDomains' } : {})
 };
 
@@ -328,18 +330,23 @@ function openAuth(key, token) {
   const [body, sig] = token.split('.');
   const want = crypto.createHmac('sha256', key).update(body).digest(), got = Buffer.from(sig, 'base64url');
   if (got.length !== want.length || !crypto.timingSafeEqual(got, want)) return null;
-  try { const d = JSON.parse(Buffer.from(body, 'base64url').toString()); return d && typeof d.e === 'string' && d.x > Date.now() && ADMIN_EMAILS.has(d.e) ? d : null; } catch { return null; }
+  try { const d = JSON.parse(Buffer.from(body, 'base64url').toString()); return d && typeof d.e === 'string' && d.x > Date.now() && canSignIn(d.e) ? d : null; } catch { return null; }
 }
 const usedLinks = new Map(); // nonce → expiry: a link works once (per instance; links expire in 15 minutes anyway)
 setInterval(() => { const now = Date.now(); for (const [n, x] of usedLinks) if (x < now) usedLinks.delete(n); }, 300e3).unref();
 const cookies = req => { const out = {}; for (const part of String(req.headers.cookie || '').split(';')) { const i = part.indexOf('='); if (i > 0) out[part.slice(0, i).trim()] = part.slice(i + 1).trim(); } return out; };
 const sessionCookie = (v, ms) => `${COOKIE}=${v}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${Math.floor(ms / 1000)}${IS_PROD ? '; Secure' : ''}`;
-const adminOf = req => { const d = openAuth(SESSION_KEY, cookies(req)[COOKIE]); return d && d.k === 's' ? d.e : null; };
-function sendAdmin(req, res, name, status = 200, swap = s => s) {
+// Admins come from ADMIN_EMAILS; partners (influencers) from the shop database, and lose access the moment they are deactivated.
+let shop = null;
+const canSignIn = e => ADMIN_EMAILS.has(e) || !!(shop && shop.isPartner(e));
+const sessionEmail = req => { const d = openAuth(SESSION_KEY, cookies(req)[COOKIE]); return d && d.k === 's' ? d.e : null; };
+const adminOf = req => { const e = sessionEmail(req); return e && ADMIN_EMAILS.has(e) ? e : null; };
+const homeOf = e => ADMIN_EMAILS.has(e) ? '/admin' : '/partner';
+function sendAdmin(req, res, name, status = 200, swap = s => s, { index = false } = {}) {
   const entry = load(path.join(DIST, '.admin', name + '.html'));
   if (!entry) return json(res, 500, { error: 'Server error' });
   const body = Buffer.from(swap(entry.body.toString('utf8')));
-  res.writeHead(status, { ...SECURITY, 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store', 'X-Robots-Tag': 'noindex, nofollow', 'Referrer-Policy': 'same-origin', 'Content-Length': body.length });
+  res.writeHead(status, { ...SECURITY, 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store', ...(index ? {} : { 'X-Robots-Tag': 'noindex, nofollow' }), 'Referrer-Policy': 'same-origin', 'Content-Length': body.length });
   res.end(req.method === 'HEAD' ? undefined : body);
 }
 function readForm(req, limit = 4096) {
@@ -367,11 +374,11 @@ async function authRequest(req, res) {
   if (!RESEND_KEY || !resendReady) { log('auth_mail_unavailable', { key: !!RESEND_KEY, ready: resendReady }); return json(res, 503, { error: 'Sign-in emails can\'t be sent right now. Please try again later.' }); }
   const key = sha(email), now = Date.now(), recentSends = (linkSends.get(key) || []).filter(t => now - t < 3600e3);
   // Same answer whether or not the address may sign in, so the form cannot be used to discover admin addresses.
-  if (!ADMIN_EMAILS.has(email) || recentSends.length >= 5) { log('auth_request', { sent: false }); await sleep(150 + Math.random() * 250); return json(res, 200, { ok: true, message: LINK_MSG }); }
+  if (!canSignIn(email) || recentSends.length >= 5) { log('auth_request', { sent: false }); await sleep(150 + Math.random() * 250); return json(res, 200, { ok: true, message: LINK_MSG }); }
   const n = crypto.randomBytes(16).toString('base64url');
   const link = `${CANONICAL.origin}/login/verify?t=${sealAuth(LINK_KEY, { e: email, n, x: Date.now() + LINK_TTL, k: 'l' })}`;
-  const text = `Here is your link to sign in to the admin area of ${CANONICAL.host}:\n\n${link}\n\nIt works once, for the next 15 minutes. If you didn't ask for it, you can ignore this email; nobody can sign in without it.`;
-  const html = `<div style="font-family:system-ui,sans-serif;font-size:15px;line-height:1.6;color:#1a1c24"><p>Here is your link to sign in to the admin area of ${escHtml(CANONICAL.host)}.</p><p><a href="${escHtml(link)}" style="display:inline-block;padding:10px 18px;border-radius:999px;background:#12141C;color:#F2B35B;text-decoration:none;font-weight:600">Sign in</a></p><p style="color:#666;font-size:13px">It works once, for the next 15 minutes. If you didn't ask for it, you can ignore this email; nobody can sign in without it.</p></div>`;
+  const text = `Here is your link to sign in to ${CANONICAL.host}:\n\n${link}\n\nIt works once, for the next 15 minutes. If you didn't ask for it, you can ignore this email; nobody can sign in without it.`;
+  const html = `<div style="font-family:system-ui,sans-serif;font-size:15px;line-height:1.6;color:#1a1c24"><p>Here is your link to sign in to ${escHtml(CANONICAL.host)}.</p><p><a href="${escHtml(link)}" style="display:inline-block;padding:10px 18px;border-radius:999px;background:#12141C;color:#F2B35B;text-decoration:none;font-weight:600">Sign in</a></p><p style="color:#666;font-size:13px">It works once, for the next 15 minutes. If you didn't ask for it, you can ignore this email; nobody can sign in without it.</p></div>`;
   const r = await sendMail({ to: [email], subject: 'Your sign-in link', text, html, idem: sha('auth|' + n) });
   log('auth_request', { sent: r.ok, status: r.status || null });
   // An honest error when delivery fails. It can only reveal that an address is an admin while Resend is failing, and
@@ -388,7 +395,7 @@ async function authVerify(req, res) {
   if (!d || d.k !== 'l' || typeof d.n !== 'string' || usedLinks.has(d.n)) { log('auth_verify', { ok: false }); return sendAdmin(req, res, 'link-error', 400); }
   usedLinks.set(d.n, d.x);
   log('auth_verify', { ok: true });
-  res.writeHead(303, { ...SECURITY, Location: '/admin', 'Cache-Control': 'no-store', 'Set-Cookie': sessionCookie(sealAuth(SESSION_KEY, { e: d.e, x: Date.now() + SESSION_TTL, k: 's' }), SESSION_TTL) });
+  res.writeHead(303, { ...SECURITY, Location: homeOf(d.e), 'Cache-Control': 'no-store', 'Set-Cookie': sessionCookie(sealAuth(SESSION_KEY, { e: d.e, x: Date.now() + SESSION_TTL, k: 's' }), SESSION_TTL) });
   res.end();
 }
 function authLogout(req, res) {
@@ -406,7 +413,8 @@ function loginRoute(req, res, url) {
     return sendAdmin(req, res, 'confirm', 200, s => s.replace('__TOKEN__', t)); // t matched TOKEN_SHAPE: only URL-safe characters
   }
   if (p !== '/login' && p !== '/login/') return sendFile(req, res, load(path.join(DIST, '404.html')), 404, { 'Cache-Control': 'no-store' });
-  if (adminOf(req)) return redirect(res, '/admin');
+  const signedIn = sessionEmail(req);
+  if (signedIn) return redirect(res, homeOf(signedIn));
   return sendAdmin(req, res, 'login');
 }
 function adminRoute(req, res, url) {
@@ -416,6 +424,8 @@ function adminRoute(req, res, url) {
   if (!who) return redirect(res, '/login');
   if (p === '/admin') return sendAdmin(req, res, 'index', 200, s => s.replace('__EMAIL__', escHtml(who)));
   if (p === '/admin/signature') return sendAdmin(req, res, 'signature');
+  if (p === '/admin/orders') return sendAdmin(req, res, 'orders');
+  if (p === '/admin/partners') return sendAdmin(req, res, 'partners');
   return sendFile(req, res, load(path.join(DIST, '404.html')), 404, { 'Cache-Control': 'no-store' });
 }
 
@@ -751,6 +761,7 @@ const server = http.createServer(async (req, res) => {
     const fwdHost = String(req.headers['x-forwarded-host'] || '').toLowerCase();
     if (IS_PROD && !HOSTS.has(host) && !HOSTS.has(fwdHost)) { res.writeHead(301, { Location: CANONICAL.origin + req.url, ...SECURITY }); return res.end(); }
     if (p.startsWith('/api/')) {
+      if (shop && await shop.handle(req, res, url)) return;
       if (p === '/api/preferences' && (req.method === 'GET' || req.method === 'HEAD')) return preferencesLegacy(req, res, url);
       if (p === '/api/preferences/status' && (req.method === 'GET' || req.method === 'HEAD')) return preferencesStatus(req, res, url);
       if (p === '/api/preferences' && req.method === 'POST') return await preferencesConfirm(req, res);
@@ -767,6 +778,7 @@ const server = http.createServer(async (req, res) => {
     if (host.startsWith('www.')) { res.writeHead(301, { Location: 'https://' + host.slice(4) + req.url, ...SECURITY }); return res.end(); }
     if (Object.hasOwn(REDIRECTS, p)) { res.writeHead(301, { Location: REDIRECTS[p] + url.search, ...SECURITY }); return res.end(); }
     if (p.length > 1 && p.endsWith('/')) { res.writeHead(301, { Location: p.replace(/\/+$/, '') + url.search, ...SECURITY }); return res.end(); }
+    if (shop && await shop.handle(req, res, url)) return;
     if (p === '/login' || p.startsWith('/login/')) return loginRoute(req, res, url);
     if (p === '/admin' || p.startsWith('/admin/')) return adminRoute(req, res, url);
     const file = resolve(p);
@@ -781,9 +793,15 @@ const server = http.createServer(async (req, res) => {
     if (!res.headersSent) json(res, 500, { error: 'Server error' });
   }
 });
+/* ---------- shop, letters and partners (switched off until configured; see content/shop.json) ---------- */
+const store = await openStore({ dataDir: env('DATA_DIR'), prod: IS_PROD, log });
+shop = createShop({ cfg: loadShopConfig(ROOT), store, site, IS_PROD, CANONICAL, SECURITY, log, json, readJson, str, bool, num, fail, originOk, limited, clientIp, sendMail, turnstileOk, BOT_MSG, escHtml, sha, call, env, EMAIL, ADMIN_EMAILS, MAIL_TO, sessionEmail,
+  sendPrivate: (req, res, name, status = 200, o = {}) => sendAdmin(req, res, name, status, s => s, o),
+  sendNotFound: (req, res) => sendFile(req, res, load(path.join(DIST, '404.html')), 404, { 'Cache-Control': 'no-store' }) });
+
 server.requestTimeout = 20000; server.headersTimeout = 15000;
 server.listen(PORT, '0.0.0.0', () => {
-  log('start', { port: PORT, prod: IS_PROD, kit: KIT_KEY ? 'configured' : 'missing_key', form: KIT_FORM, resend: RESEND_KEY ? 'configured' : 'missing_key', turnstile: TS_SECRET ? 'configured' : 'missing_secret', admin: AUTH_ON ? 'configured' : 'off' });
+  log('start', { port: PORT, prod: IS_PROD, kit: KIT_KEY ? 'configured' : 'missing_key', form: KIT_FORM, resend: RESEND_KEY ? 'configured' : 'missing_key', turnstile: TS_SECRET ? 'configured' : 'missing_secret', admin: AUTH_ON ? 'configured' : 'off', shop: shop.state() });
   ensureResendDomain(); turnstileSelfCheck();
   if (KIT_KEY && env('KIT_RECONCILE', 'on') !== 'off') { setTimeout(reconcileTags, Number(env('KIT_RECONCILE_DELAY_MS', 120000))).unref(); setInterval(reconcileTags, Number(env('KIT_RECONCILE_INTERVAL_MS', 6 * 3600e3))).unref(); }
 });

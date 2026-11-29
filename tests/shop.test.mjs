@@ -1,0 +1,278 @@
+// Shop, collector's letters and partner programme, run against the real server in production mode with mocked
+// Razorpay, Resend and Turnstile, and a real SQLite file in a temporary DATA_DIR.
+import { test, before, after, beforeEach } from 'node:test';
+import assert from 'node:assert/strict';
+import crypto from 'node:crypto';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { startMocks, startServer, build, ROOT } from './helpers.mjs';
+
+const AUTH_SECRET = 'test-auth-secret-0123456789abcdefghijklmnop', KEY_SECRET = 'rzp_test_secret', HOOK_SECRET = 'rzp_hook_secret';
+const ORIGIN = 'https://aakashpriyadarshi.com', ADMIN = 'author@aakashpriyadarshi.com';
+let mocks, srv, ipn = 0, tmp, cfgFile;
+const nextIp = () => `198.51.100.${(ipn++ % 250) + 1}`;
+const shopCfg = () => {
+  const c = JSON.parse(fs.readFileSync(path.join(ROOT, 'content/shop.json'), 'utf8'));
+  c.enabled = true; c.partners.applicationsOpen = true;
+  const hc = c.products.find(p => p.id === 'hardcover'); hc.price = 699; hc.shipping = 60;
+  const cb = c.products.find(p => p.id === 'collector'); cb.price = 2499; cb.limit = 3; cb.contentsConfirmed = true;
+  return c;
+};
+const env = extra => ({
+  NODE_ENV: 'production', TRUST_PROXY: 'railway', EXTRA_HOSTS: '127.0.0.1:{PORT}', ALLOWED_ORIGINS: ORIGIN,
+  RESEND_API_KEY: 'test-resend', RESEND_API_BASE: mocks.base + '/resend',
+  TURNSTILE_SECRET: 'test-secret', TURNSTILE_VERIFY_URL: mocks.base + '/turnstile', TURNSTILE_HOSTNAMES: '127.0.0.1',
+  ADMIN_EMAILS: ADMIN, AUTH_SECRET, DATA_DIR: tmp, SHOP_CONFIG: cfgFile,
+  RAZORPAY_KEY_ID: 'rzp_test_key', RAZORPAY_KEY_SECRET: KEY_SECRET, RAZORPAY_WEBHOOK_SECRET: HOOK_SECRET, RAZORPAY_API_BASE: mocks.base + '/razorpay', ...extra
+});
+before(async () => {
+  build();
+  tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'ap-shop-'));
+  cfgFile = path.join(tmp, 'shop.json'); fs.writeFileSync(cfgFile, JSON.stringify(shopCfg()));
+  mocks = await startMocks();
+  srv = await startServer(env());
+});
+after(async () => { await srv?.stop(); await mocks?.close(); fs.rmSync(tmp, { recursive: true, force: true }); });
+beforeEach(() => mocks.reset());
+
+const seal = (purpose, data) => { const key = crypto.createHmac('sha256', AUTH_SECRET).update('admin-' + purpose + '-v1').digest(); const body = Buffer.from(JSON.stringify(data)).toString('base64url'); return body + '.' + crypto.createHmac('sha256', key).update(body).digest('base64url'); };
+const sessionFor = email => '__Host-ap_admin=' + seal('session', { e: email, x: Date.now() + 3600e3, k: 's' });
+const ADMIN_COOKIE = () => sessionFor(ADMIN);
+async function call(method, p, body, { cookie, origin = ORIGIN, ip = nextIp(), headers = {} } = {}) {
+  const h = { 'X-Real-IP': ip, ...headers }; if (origin) h.Origin = origin; if (cookie) h.Cookie = cookie; if (body !== undefined) h['Content-Type'] = 'application/json';
+  const r = await fetch(srv.url + p, { method, headers: h, body: body === undefined ? undefined : JSON.stringify(body), redirect: 'manual' });
+  const text = await r.text(); let j = null; try { j = JSON.parse(text); } catch {}
+  return { status: r.status, j, text, headers: r.headers };
+}
+const buyer = (o = {}) => ({ product: 'hardcover', qty: 1, name: 'Ria Sen', email: 'ria@example.com', phone: '98765 43210', addr1: '12 Lake Road', addr2: '', city: 'Patna', state: 'Bihar', pincode: '800001', country: 'India', consent: true, turnstile: 'checkout:tok', ...o });
+const sign = (rzpOrder, payment) => crypto.createHmac('sha256', KEY_SECRET).update(`${rzpOrder}|${payment}`).digest('hex');
+async function buy(o = {}, opts = {}) {
+  const c = await call('POST', '/api/shop/checkout', buyer(o), opts);
+  assert.equal(c.status, 200, JSON.stringify(c.j));
+  const pay = 'pay_' + crypto.randomBytes(5).toString('hex');
+  const v = await call('POST', '/api/shop/confirm', { order: c.j.order, access: c.j.access, razorpay_order_id: c.j.rzp.order_id, razorpay_payment_id: pay, razorpay_signature: sign(c.j.rzp.order_id, pay) });
+  assert.equal(v.status, 200, JSON.stringify(v.j));
+  return { ...c.j, view: v.j, pay };
+}
+
+test('shop: the buy page, terms and config are public when switched on; the price comes only from the server', async () => {
+  const page = await call('GET', '/book/buy');
+  assert.equal(page.status, 200); assert.match(page.text, /Choose your <em class="accent">edition\.<\/em>/); assert.equal(page.headers.get('x-robots-tag'), null);
+  assert.equal((await call('GET', '/shop/terms')).status, 200);
+  const c = (await call('GET', '/api/shop/config')).j;
+  assert.equal(c.on, true); assert.deepEqual(c.products.map(p => p.id), ['paperback', 'kindle', 'hardcover', 'collector']);
+  const hc = c.products.find(p => p.id === 'hardcover'), cb = c.products.find(p => p.id === 'collector');
+  assert.equal(hc.price, 69900); assert.equal(hc.buyable, true); assert.equal(cb.left, 3); assert.equal(cb.letter, true);
+  assert.equal(c.products.find(p => p.id === 'kindle').buyable, undefined, 'retail editions link out, they are not sold here');
+  const q = await call('POST', '/api/shop/quote', { product: 'hardcover', qty: 2, price: 1 });
+  assert.deepEqual([q.j.subtotal, q.j.shipping, q.j.total], [139800, 6000, 145800]);
+  assert.equal((await call('POST', '/api/shop/quote', { product: 'hardcover', qty: 4 })).status, 400);
+  assert.equal((await call('POST', '/api/shop/quote', { product: 'paperback', qty: 1 })).status, 404);
+});
+
+test('shop: checkout validates details, needs Turnstile, and creates a Razorpay order for the server-computed amount', async () => {
+  const bad = await call('POST', '/api/shop/checkout', buyer({ phone: '12345', pincode: '0123', consent: false }));
+  assert.equal(bad.status, 400); assert.ok(bad.j.fields.phone && bad.j.fields.pincode && bad.j.fields.consent);
+  assert.equal((await call('POST', '/api/shop/checkout', buyer({ turnstile: '' }))).status, 403);
+  assert.equal((await call('POST', '/api/shop/checkout', buyer({ turnstile: 'subscribe:tok' }))).status, 403, 'a token for another form');
+  assert.equal((await call('POST', '/api/shop/checkout', buyer(), { origin: 'https://evil.example' })).status, 403);
+  const ok = await call('POST', '/api/shop/checkout', buyer({ qty: 2, total: 1 }));
+  assert.equal(ok.status, 200); assert.match(ok.j.order, /^AP-[A-Z2-9]{6}$/);
+  const sent = mocks.state.calls.find(c => c.svc === 'razorpay');
+  assert.equal(sent.body.amount, 145800); assert.equal(sent.body.receipt, ok.j.order);
+  assert.equal(sent.headers.authorization, 'Basic ' + Buffer.from('rzp_test_key:' + KEY_SECRET).toString('base64'));
+  assert.equal(ok.j.rzp.key, 'rzp_test_key'); assert.equal(JSON.stringify(ok.j).includes(KEY_SECRET), false, 'the secret never reaches the browser');
+  assert.equal(ok.j.rzp.prefill.contact, '+919876543210');
+  mocks.state.razorpay.fail = 5;
+  const down = await call('POST', '/api/shop/checkout', buyer());
+  assert.equal(down.status, 502); assert.match(down.j.error, /Nothing was charged/);
+});
+
+test('shop: a payment counts only with a valid signature, exactly once, and both emails go out', async () => {
+  const c = await call('POST', '/api/shop/checkout', buyer({ email: 'once@example.com' }));
+  const pending = await call('GET', `/api/shop/order?o=${c.j.order}&k=${c.j.access}`);
+  assert.equal(pending.j.status, 'pending');
+  assert.equal((await call('GET', `/api/shop/order?o=${c.j.order}&k=wrong`)).status, 404, 'the order link needs its secret');
+  const forged = await call('POST', '/api/shop/confirm', { order: c.j.order, access: c.j.access, razorpay_order_id: c.j.rzp.order_id, razorpay_payment_id: 'pay_x', razorpay_signature: 'f'.repeat(64) });
+  assert.equal(forged.status, 400);
+  assert.equal((await call('GET', `/api/shop/order?o=${c.j.order}&k=${c.j.access}`)).j.status, 'pending');
+  const good = { order: c.j.order, access: c.j.access, razorpay_order_id: c.j.rzp.order_id, razorpay_payment_id: 'pay_good', razorpay_signature: sign(c.j.rzp.order_id, 'pay_good') };
+  const v = await call('POST', '/api/shop/confirm', good);
+  assert.equal(v.status, 200); assert.equal(v.j.status, 'paid');
+  await call('POST', '/api/shop/confirm', good);
+  const mails = mocks.state.resend.sent;
+  assert.equal(mails.filter(m => m.body.subject === `Order ${c.j.order} confirmed`).length, 1, 'one confirmation, however often it is confirmed');
+  assert.deepEqual(mails.find(m => m.body.subject.startsWith('Order ')).body.to, ['once@example.com']);
+  assert.ok(mails.find(m => m.body.subject.startsWith(`New order ${c.j.order}`)), 'the author is told');
+  assert.match(mails[0].body.text, new RegExp(`/book/order\\?o=${c.j.order}&k=`));
+});
+
+test('shop: the Razorpay webhook settles payments the browser missed, and refuses bad signatures and wrong amounts', async () => {
+  const c = await call('POST', '/api/shop/checkout', buyer({ email: 'hook@example.com' }));
+  const evt = (amount, id = 'pay_hook') => JSON.stringify({ event: 'payment.captured', payload: { payment: { entity: { id, order_id: c.j.rzp.order_id, amount, status: 'captured' } } } });
+  const hook = (body, sig) => fetch(srv.url + '/api/shop/webhook', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Razorpay-Signature': sig }, body });
+  assert.equal((await hook(evt(c.j.rzp.amount), 'bad')).status, 400);
+  const wrong = evt(100); assert.equal((await hook(wrong, crypto.createHmac('sha256', HOOK_SECRET).update(wrong).digest('hex'))).status, 200);
+  assert.equal((await call('GET', `/api/shop/order?o=${c.j.order}&k=${c.j.access}`)).j.status, 'pending', 'an amount that does not match is ignored');
+  const right = evt(c.j.rzp.amount); assert.equal((await hook(right, crypto.createHmac('sha256', HOOK_SECRET).update(right).digest('hex'))).status, 200);
+  assert.equal((await call('GET', `/api/shop/order?o=${c.j.order}&k=${c.j.access}`)).j.status, 'paid');
+});
+
+test('shop: limited boxes are numbered in payment order and cannot be oversold, counting checkouts on hold', async () => {
+  const a = await buy({ product: 'collector', email: 'c1@example.com' });
+  const b = await buy({ product: 'collector', email: 'c2@example.com' });
+  assert.equal(a.view.edition, 1); assert.equal(b.view.edition, 2); assert.equal(a.view.limit, 3);
+  assert.equal((await call('POST', '/api/shop/checkout', buyer({ product: 'collector', qty: 2 }))).status, 400, 'one box per order');
+  const held = await call('POST', '/api/shop/checkout', buyer({ product: 'collector', email: 'c3@example.com' }));
+  assert.equal(held.status, 200);
+  const late = await call('POST', '/api/shop/checkout', buyer({ product: 'collector', email: 'c4@example.com' }));
+  assert.equal(late.status, 409); assert.equal(late.j.code, 'sold_out');
+  const cb = (await call('GET', '/api/shop/config')).j.products.find(p => p.id === 'collector');
+  assert.equal(cb.left, 0);
+});
+
+test('letters: optional, generic when unticked or empty, copy emailed only on request, editable only until packing', async () => {
+  // a fresh, roomier config is not needed: one box is still free after the hold test? use the admin to cancel the held one instead
+  const orders = (await call('GET', '/api/admin/orders?product=collector', undefined, { cookie: ADMIN_COOKIE() })).j.orders;
+  const held = orders.find(o => o.status === 'pending');
+  if (held) await call('POST', '/api/admin/order', { id: held.id, status: 'cancelled' }, { cookie: ADMIN_COOKIE() });
+  const o = await buy({ product: 'collector', email: 'letter@example.com' });
+  assert.equal(o.view.letter.open, true); assert.equal(o.view.letter.mode, null);
+  const save = b => call('POST', '/api/shop/letter', { order: o.order, access: o.access, ...b });
+  const before = mocks.state.resend.sent.length;
+  const gen = await save({ mode: 'personal', body: '   ', sendCopy: true });
+  assert.equal(gen.j.mode, 'generic', 'an empty letter means the generic one'); assert.equal(gen.j.copy, 'none');
+  assert.equal((await save({ mode: 'generic', body: 'ignored', sendCopy: true })).j.mode, 'generic', 'unticked means generic, whatever was typed');
+  assert.equal(mocks.state.resend.sent.length, before, 'no copy for a generic letter');
+  const text = 'Papa,\nI never told you that I was proud of you. <b>I am.</b>';
+  const mine = await save({ mode: 'personal', body: text, sendCopy: false });
+  assert.equal(mine.j.mode, 'personal'); assert.equal(mine.j.copy, 'none'); assert.equal(mine.j.order.letter.body, text);
+  assert.equal(mocks.state.resend.sent.length, before, 'no copy unless asked');
+  const withCopy = await save({ mode: 'personal', body: text, sendCopy: true });
+  assert.equal(withCopy.j.copy, 'sent');
+  const copy = mocks.state.resend.sent.at(-1);
+  assert.deepEqual(copy.body.to, ['letter@example.com']); assert.equal(copy.body.subject, 'Your letter, as you wrote it');
+  assert.ok(copy.body.text.includes(text)); assert.ok(copy.body.html.includes('&lt;b&gt;I am.&lt;/b&gt;'), 'escaped in the email');
+  assert.equal((await save({ mode: 'personal', body: 'x'.repeat(1501) })).status, 400);
+  assert.equal((await call('POST', '/api/shop/letter', { order: o.order, access: 'nope', mode: 'generic' })).status, 404);
+  const hc = await buy({ email: 'hc@example.com' });
+  assert.equal(hc.view.letter, null); assert.equal((await call('POST', '/api/shop/letter', { order: hc.order, access: hc.access, mode: 'generic' })).status, 400);
+  // the admin sees the letter; once packed it is sealed
+  const d = await call('GET', '/api/admin/order?id=' + o.order, undefined, { cookie: ADMIN_COOKIE() });
+  assert.equal(d.j.letter.body, text); assert.equal(d.j.letter.mode, 'personal');
+  await call('POST', '/api/admin/order', { id: o.order, status: 'packed' }, { cookie: ADMIN_COOKIE() });
+  assert.equal((await save({ mode: 'generic' })).status, 409);
+  assert.equal((await call('GET', `/api/shop/order?o=${o.order}&k=${o.access}`)).j.letter.open, false);
+});
+
+test('admin: order status moves forward only, shipping needs tracking and emails the customer; CSV is safe; non-admins are refused', async () => {
+  const o = await buy({ email: 'ship@example.com', name: '=HYPERLINK("x")' });
+  const as = (b, cookie = ADMIN_COOKIE()) => call('POST', '/api/admin/order', b, { cookie });
+  assert.equal((await as({ id: o.order, status: 'delivered' })).status, 400, 'no skipping steps');
+  assert.equal((await as({ id: o.order, status: 'packed' })).status, 200);
+  assert.equal((await as({ id: o.order, status: 'shipped' })).status, 400, 'tracking first');
+  const s = await as({ id: o.order, status: 'shipped', courier: 'India Post', tracking: 'EE123456789IN' });
+  assert.equal(s.status, 200); assert.equal(s.j.order.status, 'shipped');
+  const mail = mocks.state.resend.sent.find(m => m.body.subject === `Your order ${o.order} is on its way`);
+  assert.ok(mail && mail.body.text.includes('EE123456789IN'));
+  assert.equal((await call('GET', `/api/shop/order?o=${o.order}&k=${o.access}`)).j.tracking, 'EE123456789IN');
+  const csv = await call('GET', '/api/admin/orders.csv', undefined, { cookie: ADMIN_COOKIE() });
+  assert.match(csv.headers.get('content-type'), /text\/csv/); assert.ok(csv.text.includes(`"'=HYPERLINK(""x"")"`), 'formula cells are neutralised');
+  for (const cookie of [undefined, sessionFor('someone@example.com')]) assert.equal((await call('GET', '/api/admin/orders', undefined, { cookie })).status, 401);
+  assert.equal((await as({ id: o.order, status: 'delivered' }, null)).status, 401);
+});
+
+test('partners: added by the admin, sign in at /login, get codes and links, and see their numbers but never customer details', async () => {
+  const add = await call('POST', '/api/admin/partner', { name: 'Meera Reads', email: 'Meera@Example.com', handle: '@meerareads', code: 'MEERA10', discount_pct: 10, commission_pct: 15 }, { cookie: ADMIN_COOKIE() });
+  assert.equal(add.status, 200);
+  assert.ok(mocks.state.resend.sent.find(m => m.body.to[0] === 'meera@example.com' && /partner/.test(m.body.subject)), 'invitation sent');
+  assert.equal((await call('POST', '/api/admin/partner', { name: 'Dup', email: 'meera@example.com' }, { cookie: ADMIN_COOKIE() })).status, 409);
+  // signing in: the same /login flow now accepts partners
+  const req = await call('POST', '/api/auth/request', { email: 'meera@example.com', turnstile: 'login:tok' });
+  assert.equal(req.status, 200);
+  const link = mocks.state.resend.sent.find(m => m.body.subject === 'Your sign-in link');
+  assert.ok(link, 'partners get sign-in links'); assert.doesNotMatch(link.body.text, /admin area/);
+  const t = new URL(link.body.text.match(/https:\/\/\S+\/login\/verify\?t=\S+/)[0]).searchParams.get('t');
+  const v = await fetch(srv.url + '/api/auth/verify', { method: 'POST', redirect: 'manual', headers: { 'Content-Type': 'application/x-www-form-urlencoded', Origin: ORIGIN, 'X-Real-IP': nextIp() }, body: new URLSearchParams({ t }).toString() });
+  assert.equal(v.status, 303); assert.equal(v.headers.get('location'), '/partner');
+  const cookie = v.headers.get('set-cookie').split(';')[0];
+  assert.equal((await call('GET', '/partner', undefined, { cookie })).status, 200);
+  assert.equal((await call('GET', '/admin', undefined, { cookie })).headers.get('location'), '/login', 'partners never reach admin pages');
+  assert.equal((await call('GET', '/api/admin/orders', undefined, { cookie })).status, 401);
+  assert.equal((await call('GET', '/login', undefined, { cookie })).headers.get('location'), '/partner');
+  // codes: own codes within the limit, unique, partner's discount
+  const mk = code => call('POST', '/api/partner/code', { code }, { cookie });
+  assert.equal((await mk('bad code')).status, 400); assert.equal((await mk('MEERA10')).status, 409);
+  const two = await mk('meerabooks'); assert.equal(two.status, 200);
+  assert.deepEqual(two.j.codes.map(c => [c.code, c.pct]), [['MEERA10', 10], ['MEERABOOKS', 10]]);
+  assert.equal(two.j.codes[0].link, 'https://aakashpriyadarshi.com/r/MEERA10');
+  // a referral click, then a purchase from the same browser without typing the code
+  const r = await fetch(srv.url + '/r/meera10', { redirect: 'manual', headers: { 'X-Real-IP': '198.51.100.250', 'User-Agent': 'ua1' } });
+  assert.equal(r.status, 302); assert.equal(r.headers.get('location'), '/book/buy?code=MEERA10');
+  const ref = r.headers.get('set-cookie').split(';')[0]; assert.equal(ref, 'ap_ref=MEERA10');
+  await fetch(srv.url + '/r/MEERA10', { redirect: 'manual', headers: { 'X-Real-IP': '198.51.100.250', 'User-Agent': 'ua1' } });
+  const q = await call('POST', '/api/shop/quote', { product: 'hardcover', qty: 1 }, { cookie: ref });
+  assert.equal(q.j.coupon, 'MEERA10'); assert.equal(q.j.discount, 6990);
+  const sale = await buy({ email: 'fan@example.com', name: 'Secret Fan', city: 'Ranchi' }, { cookie: ref });
+  assert.equal(sale.view.price.discount, 6990);
+  const typed = await buy({ email: 'fan2@example.com', coupon: 'meerabooks' });
+  assert.equal(typed.view.price.coupon, 'MEERABOOKS');
+  assert.equal((await call('POST', '/api/shop/quote', { product: 'hardcover', coupon: 'NOPE99' })).j.couponError, 'That code isn’t valid.');
+  const me = (await call('GET', '/api/partner/me', undefined, { cookie })).j;
+  assert.equal(me.stats.clicks, 1, 'repeat clicks from one visitor on one day count once');
+  assert.equal(me.stats.orders, 2); assert.equal(me.stats.sales, 2 * (69900 - 6990));
+  assert.equal(me.stats.commission, 2 * Math.floor((69900 - 6990) * 0.15)); assert.equal(me.stats.balance, 0, 'payable after delivery');
+  const dump = JSON.stringify(me);
+  for (const secret of ['Secret Fan', 'fan@example.com', 'Ranchi', '98765']) assert.equal(dump.includes(secret), false, 'no customer details for partners: ' + secret);
+  // delivery makes commission payable; payouts reduce the balance; pausing a partner stops their codes and sign-in
+  for (const s of ['packed', 'shipped', 'delivered']) await call('POST', '/api/admin/order', { id: sale.order, status: s, tracking: 'T1' }, { cookie: ADMIN_COOKIE() });
+  const owed = Math.floor((69900 - 6990) * 0.15);
+  assert.equal((await call('GET', '/api/partner/me', undefined, { cookie })).j.stats.balance, owed);
+  const pid = (await call('GET', '/api/admin/partners', undefined, { cookie: ADMIN_COOKIE() })).j.partners.find(p => p.email === 'meera@example.com').id;
+  await call('POST', '/api/admin/payout', { partner_id: pid, amount: owed / 100, note: 'UPI' }, { cookie: ADMIN_COOKIE() });
+  assert.equal((await call('GET', '/api/partner/me', undefined, { cookie })).j.stats.balance, 0);
+  await call('POST', '/api/admin/partner/update', { id: pid, active: false }, { cookie: ADMIN_COOKIE() });
+  assert.equal((await call('GET', '/api/partner/me', undefined, { cookie })).status, 401, 'a paused partner is signed out');
+  assert.match((await call('POST', '/api/shop/quote', { product: 'hardcover', coupon: 'MEERA10' })).j.couponError, /isn’t valid/);
+});
+
+test('partners: applications need Turnstile, reach the author, and can be declined', async () => {
+  const page = await call('GET', '/partners'); assert.equal(page.status, 200);
+  assert.equal((await call('POST', '/api/partners/apply', { name: 'Kabir', email: 'kabir@example.com', handles: 'instagram.com/kabir', turnstile: '' })).status, 403);
+  const ok = await call('POST', '/api/partners/apply', { name: 'Kabir', email: 'kabir@example.com', handles: 'instagram.com/kabir', audience: '8k', message: 'Love it', turnstile: 'partner:tok' });
+  assert.equal(ok.status, 200);
+  assert.ok(mocks.state.resend.sent.find(m => m.body.subject === 'Partner application: Kabir' && m.body.reply_to === 'kabir@example.com'));
+  const apps = (await call('GET', '/api/admin/partners', undefined, { cookie: ADMIN_COOKIE() })).j.applications;
+  const a = apps.find(x => x.email === 'kabir@example.com'); assert.equal(a.status, 'new');
+  await call('POST', '/api/admin/application', { id: a.id, status: 'declined' }, { cookie: ADMIN_COOKIE() });
+  assert.equal((await call('GET', '/api/admin/partners', undefined, { cookie: ADMIN_COOKIE() })).j.applications.find(x => x.id === a.id).status, 'declined');
+});
+
+test('shop: orders survive a restart (SQLite in DATA_DIR)', async () => {
+  const o = await buy({ email: 'durable@example.com' });
+  await srv.stop(); srv = await startServer(env());
+  const v = await call('GET', `/api/shop/order?o=${o.order}&k=${o.access}`);
+  assert.equal(v.status, 200); assert.equal(v.j.status, 'paid');
+});
+
+test('shop: switched off, the public sees nothing; a signed-in admin can preview', async () => {
+  const off = await startServer(env({ SHOP_CONFIG: '', DATA_DIR: fs.mkdtempSync(path.join(os.tmpdir(), 'ap-shop-off-')) }));
+  try {
+    for (const p of ['/book/buy', '/shop/terms', '/partners']) assert.equal((await fetch(off.url + p)).status, 404, p);
+    const c = await (await fetch(off.url + '/api/shop/config')).json();
+    assert.equal(c.on, false); assert.ok(c.products.every(p => !p.buyable)); assert.equal(c.key, null);
+    assert.ok(c.products.find(p => p.id === 'collector').contents.length === 0, 'unconfirmed box contents are not shown publicly');
+    const pv = await fetch(off.url + '/book/buy', { headers: { Cookie: sessionFor(ADMIN) } });
+    assert.equal(pv.status, 200); assert.match(pv.headers.get('x-robots-tag'), /noindex/);
+    const pc = await (await fetch(off.url + '/api/shop/config', { headers: { Cookie: sessionFor(ADMIN) } })).json();
+    assert.equal(pc.preview, true); assert.ok(pc.products.find(p => p.id === 'collector').contents.length > 0);
+    assert.equal(pc.products.find(p => p.id === 'hardcover').buyable, false, 'no price yet, so not buyable even in preview');
+  } finally { await off.stop(); }
+  const noStore = await startServer(env({ DATA_DIR: '' }));
+  try {
+    assert.equal((await fetch(noStore.url + '/book/buy', { headers: { Cookie: sessionFor(ADMIN) } })).status, 404, 'production without DATA_DIR keeps the shop off');
+    assert.equal((await fetch(noStore.url + '/api/shop/config')).status, 503);
+    assert.ok(noStore.logs.some(l => l.type === 'store' && l.state === 'off'));
+  } finally { await noStore.stop(); }
+});

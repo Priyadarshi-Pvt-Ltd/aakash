@@ -105,6 +105,10 @@ Values live in Railway → service `website` → Variables. Never commit them or
 | `PORT` | set by Railway | Listen port (8080) |
 | `ADMIN_EMAILS` | for the admin area | Comma-separated addresses that may sign in at `/login` (case-insensitive). Empty: sign-in is off |
 | `AUTH_SECRET` | for the admin area | At least 32 random characters; signs sign-in links and session cookies. Changing it signs everyone out |
+| `DATA_DIR` | for the shop | A writable directory on a Railway volume, e.g. `/data`. Holds `shop.sqlite` (orders, letters, partners). Unset in production: the shop stays off |
+| `RAZORPAY_KEY_ID` | for the shop | Razorpay key id (`rzp_test_…` for test mode, `rzp_live_…` for live). The only Razorpay value the browser sees |
+| `RAZORPAY_KEY_SECRET` | for the shop | Razorpay key secret. Server-side only: creates orders and verifies payment signatures |
+| `RAZORPAY_WEBHOOK_SECRET` | recommended | Secret of the Razorpay webhook (`https://aakashpriyadarshi.com/api/shop/webhook`, events `payment.captured` and `order.paid`). Settles payments if a buyer closes the tab before the browser confirms |
 | `PREFS_SECRET` | optional | Signs preference links; defaults to a key derived from `KIT_API_KEY` |
 | `KIT_FORM_ID` | optional | Double opt-in form (default `10250837`) |
 | `KIT_TAGS` | optional | JSON map interest → tag id, overrides the built-in ids |
@@ -135,6 +139,43 @@ Public identifiers in the repository (Turnstile site key, Kit form and tag ids) 
   with `noindex` and `no-store`. `/admin` and `/login` are disallowed in `robots.txt` and absent from the sitemap.
 - To sign everyone out, change `AUTH_SECRET`. To remove access, remove the address from `ADMIN_EMAILS`.
 - Tools: **Email signature** (`/admin/signature`), a live signature builder that copies a Gmail-ready signature.
+
+## 5b. Shop, collector's letters and partners
+
+Everything is **off** until all of these are true: `"enabled": true` in `content/shop.json`, and the server has
+`DATA_DIR`, `RAZORPAY_KEY_ID` and `RAZORPAY_KEY_SECRET`. Until then the public gets 404 at `/book/buy`, `/shop/terms` and
+`/partners`; a signed-in admin can preview them (and, with test keys, place test orders).
+
+- **Editions** (`content/shop.json`): Paperback and Kindle link out to the retailers in `site.json` → `book.retailers`
+  ("Coming soon" while a URL is empty). Hardcover and Collector's Box are sold here; `price` / `shipping` are in rupees,
+  `null` = not for sale yet. The Collector's Box is limited (`limit`) and numbered in payment order.
+- **Payments** (Razorpay): the server computes every amount and creates the Razorpay order; the browser opens Razorpay
+  Checkout; the order is marked paid only after the HMAC signature checks out (`/api/shop/confirm`) or a signed webhook
+  arrives, exactly once. Unpaid checkouts hold stock for `holdMinutes`. A payment that arrives after an edition filled
+  is still honoured and logged as `order_oversold_error` so it can be refunded or fulfilled.
+- **Emails**: confirmation to the buyer (with their private order link), new-order alert to `CONTACT_TO`, a tracking
+  email when an order is marked shipped, the letter copy on request, partner invitations.
+- **Letters** (Collector's Box only): written after payment on the order page; unticked or empty = the generic letter
+  from Aakash; "email me a copy" sends their text to them; editable until the order is packed; the text is deleted
+  `keepDaysAfterShipping` days after shipping (daily sweep). The helpline line comes from `letters.helpline`.
+- **Partners**: added at `/admin/partners` (or approved from `/partners` applications when `applicationsOpen`). They
+  sign in at `/login` like the admin and land on `/partner`: their codes and links (`/r/CODE`, a 30-day cookie),
+  clicks, orders, sales, commission. Commission is payable once an order is delivered; record payouts by hand. Partners
+  never see customer details. Pausing a partner signs them out and stops their codes.
+- **Admin**: `/admin/orders` (filter, address, letter + print, status: paid → packed → shipped (tracking required) →
+  delivered, or cancelled; CSV export). Refunds are made in the Razorpay dashboard, then mark the order cancelled.
+- **Backups**: the database is one SQLite file in `DATA_DIR`; Railway volume backups cover it. Download the CSV
+  regularly as a second copy.
+
+**Go-live checklist** (each needs the author's decision):
+1. Prices and shipping for Hardcover and Collector's Box; confirm the box contents (`contentsConfirmed: true`).
+2. Fill every `[CONFIRM: …]` in the shop terms (`termsPage` in `src/build.mjs`); the build refuses to enable the shop otherwise.
+3. Railway: add a volume mounted at `/data`, set `DATA_DIR=/data`. The container runs as `node`; if the volume isn't
+   writable the log says `store_unavailable data_dir_not_writable` (fix: `RAILWAY_RUN_UID=0`, or chown the mount).
+4. Razorpay: activate the account (it reviews the site's terms, privacy, contact and refund pages), set the keys and
+   the webhook. Test the whole flow with `rzp_test_` keys from the admin preview first.
+5. Retailer links for Paperback and Kindle in `site.json` once they exist; add the shop (order details, letters, Razorpay, couriers) to the privacy notice.
+6. Set `"enabled": true` (and `partners.applicationsOpen` when wanted) in a PR.
 
 ## 6. Recovery procedures
 
