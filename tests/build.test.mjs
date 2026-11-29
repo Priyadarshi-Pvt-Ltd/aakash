@@ -276,7 +276,7 @@ test('social profiles: a profile URL with HTML-sensitive characters is escaped i
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
 
-test('home headline and footer line are the author's own line, not the template line', () => {
+test("home headline and footer line are the author's own line, not the template line", () => {
   const home = fs.readFileSync(path.join(DIST, 'index.html'), 'utf8');
   const h1 = home.match(/<h1[^>]*>([\s\S]*?)<\/h1>/)[1].replace(/<[^>]+>/g, '').replace(/\s+/g, ' ').trim();
   assert.equal(h1, 'What we carry, and never let anyone see.');
