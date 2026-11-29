@@ -978,6 +978,90 @@ const contactPage = mode => page({
 <div class="in d3">${contactForm(mode)}</div>
 </div></section>${mode === 'developer' ? '</div>' : ''}`
 });
+
+/* ---------------- private admin area (served by the server only after sign-in; written to the .admin dotfolder,
+   which the static file handler never serves) ---------------- */
+const adminPage = (route, title, body, { signedIn = true } = {}) => page({
+  route, title: `${title} — Admin`, desc: 'Private admin area.', noindex: true, bare: true,
+  body: `<header class="adm-bar"><div class="container adm-bar-in"><a class="adm-brand" href="/admin">Aakash Priyadarshi <span>Admin</span></a>${signedIn ? `<nav class="adm-nav" aria-label="Admin"><a href="/admin">Home</a><a href="/admin/signature">Email signature</a><form method="post" action="/api/auth/logout"><button type="submit" class="btn btn-ghost adm-out">Sign out</button></form></nav>` : '<a class="adm-back" href="/">Back to the website</a>'}</div></header>
+<div class="adm-main">${body}</div>${script('admin.js')}`
+});
+const adminLogin = adminPage('/admin/login', 'Sign in', `<section class="container adm-narrow">
+<p class="eyebrow">Private</p><h1 class="h2">Sign in</h1>
+<p class="muted">Enter your admin email address and you'll get a sign-in link. It works once, for 15 minutes.</p>
+<form class="adm-login" data-adm-login novalidate>
+<label class="adm-label" for="adm-email">Email</label>
+<input class="adm-input" id="adm-email" name="email" type="email" autocomplete="email" required maxlength="254">
+<button class="btn btn-primary" type="submit">Email me a sign-in link</button>
+<p class="form-status" role="status" aria-live="polite"></p>
+</form>
+<noscript><p class="muted">JavaScript is needed to request a sign-in link.</p></noscript>
+</section>`, { signedIn: false });
+const adminConfirm = adminPage('/admin/auth', 'Confirm sign-in', `<section class="container adm-narrow">
+<p class="eyebrow">Private</p><h1 class="h2">Sign in to the admin area</h1>
+<p class="muted">Press the button to finish signing in on this device.</p>
+<form method="post" action="/api/auth/verify"><input type="hidden" name="t" value="__TOKEN__"><button class="btn btn-primary" type="submit">Sign in</button></form>
+</section>`, { signedIn: false });
+const adminLinkError = adminPage('/admin/auth', 'Link not valid', `<section class="container adm-narrow">
+<p class="eyebrow">Private</p><h1 class="h2">This sign-in link can't be used</h1>
+<p class="muted">It may have expired (links last 15 minutes), already been used, or been copied incompletely.</p>
+<p><a class="btn btn-primary" href="/admin">Request a new link</a></p>
+</section>`, { signedIn: false });
+const adminHome = adminPage('/admin', 'Admin', `<section class="container">
+<p class="eyebrow">Private</p><h1 class="h2">Admin</h1>
+<p class="muted">Signed in as <strong>__EMAIL__</strong>.</p>
+<div class="adm-tiles">
+<a class="adm-tile" href="/admin/signature"><h2 class="h3">Email signature</h2><p class="muted">Make an email signature with your photo or book, preview it, and copy it straight into Gmail.</p></a>
+<div class="adm-tile adm-soon"><h2 class="h3">Shop</h2><p class="muted">Collector's edition orders. Coming later.</p></div>
+<div class="adm-tile adm-soon"><h2 class="h3">Influencers</h2><p class="muted">Coupon codes and links for creators. Coming later.</p></div>
+</div></section>`);
+const sigDefaults = {
+  name: P.name, email: P.email, website: URL0.replace(/^https?:\/\//, ''), bookTitle: B.title, bookUrl: URL0 + '/book', release: REL,
+  photos: { author: URL0 + '/assets/img/email-signature.jpg', book: URL0 + '/assets/img/book-cover.jpg' },
+  links: { instagram: P.links.instagram, linkedin: P.links.linkedin, facebook: P.links.facebook || '', github: P.links.github }
+};
+const adminSignature = adminPage('/admin/signature', 'Email signature', `<section class="container">
+<p class="eyebrow">Tool</p><h1 class="h2">Email signature</h1>
+<p class="muted">Change anything on the left; the preview updates as you type. Then press <strong>Copy signature</strong> and paste it into Gmail: Settings → See all settings → General → Signature.</p>
+<div class="adm-sig" data-sig>
+<form class="adm-sig-form" data-sig-form>
+<fieldset><legend>Start from</legend><div class="adm-row"><button type="button" class="btn btn-ghost" data-preset="author">Author</button><button type="button" class="btn btn-ghost" data-preset="developer">Developer</button></div></fieldset>
+<fieldset><legend>Text</legend>
+<label class="adm-label">Name<input class="adm-input" name="name" maxlength="80"></label>
+<label class="adm-label">First line<input class="adm-input" name="line1" maxlength="120"></label>
+<label class="adm-label">Italic part of the first line (optional)<input class="adm-input" name="line1i" maxlength="120"></label>
+<label class="adm-label">Second line (optional)<input class="adm-input" name="line2" maxlength="120"></label>
+<label class="adm-label">Quote (optional)<input class="adm-input" name="quote" maxlength="140"></label>
+</fieldset>
+<fieldset><legend>Contact</legend>
+<label class="adm-label">Website<input class="adm-input" name="website" maxlength="120"></label>
+<label class="adm-label">Email<input class="adm-input" name="email" type="email" maxlength="254"></label>
+<label class="adm-label">Phone (optional)<input class="adm-input" name="phone" type="tel" maxlength="40"></label>
+</fieldset>
+<fieldset><legend>Picture</legend><div class="adm-row">
+<label class="adm-radio"><input type="radio" name="photo" value="author"> My photo</label>
+<label class="adm-radio"><input type="radio" name="photo" value="book"> Book cover</label>
+<label class="adm-radio"><input type="radio" name="photo" value="none"> None</label></div></fieldset>
+<fieldset><legend>Links</legend>
+<label class="adm-check"><input type="checkbox" name="l_instagram"> Instagram</label>
+<label class="adm-check"><input type="checkbox" name="l_linkedin"> LinkedIn</label>
+<label class="adm-check"><input type="checkbox" name="l_facebook"> Facebook</label>
+<label class="adm-check"><input type="checkbox" name="l_github"> GitHub</label>
+<label class="adm-check"><input type="checkbox" name="l_book"> The book</label>
+</fieldset>
+<fieldset><legend>Colour</legend><div class="adm-row">
+<label class="adm-radio"><input type="radio" name="theme" value="gold"> Gold (author)</label>
+<label class="adm-radio"><input type="radio" name="theme" value="teal"> Teal (developer)</label></div></fieldset>
+</form>
+<div class="adm-sig-out">
+<p class="adm-label">Preview</p>
+<div class="adm-preview" data-sig-preview></div>
+<div class="adm-row"><button type="button" class="btn btn-primary" data-copy="rich">Copy signature</button><button type="button" class="btn btn-ghost" data-copy="html">Copy HTML code</button><button type="button" class="btn btn-ghost" data-reset>Reset</button></div>
+<p class="form-status" role="status" aria-live="polite" data-sig-status></p>
+<p class="faint adm-note">The picture loads from your website, so it shows in Gmail even though you only paste text. Images may not appear in this preview in some viewers.</p>
+</div></div>
+<script type="application/json" id="sig-defaults">${JSON.stringify(sigDefaults).replace(/</g, '\\u003c')}</script>
+</section>`);
 /* ---------------- write ---------------- */
 function writeAll() {
   fs.rmSync(OUT, { recursive: true, force: true });
@@ -987,6 +1071,8 @@ function writeAll() {
     fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, html);
   }
   fs.writeFileSync(path.join(OUT, '404.html'), notFound);
+  fs.mkdirSync(path.join(OUT, '.admin'));
+  for (const [f, html] of [['login', adminLogin], ['confirm', adminConfirm], ['link-error', adminLinkError], ['index', adminHome], ['signature', adminSignature]]) fs.writeFileSync(path.join(OUT, '.admin', f + '.html'), html);
   fs.cpSync(path.join(ROOT, 'assets'), path.join(OUT, 'assets'), { recursive: true });
   if (A.ga4Id) fs.writeFileSync(path.join(OUT, 'assets/ga.js'), `window.dataLayer=window.dataLayer||[];function gtag(){dataLayer.push(arguments)}gtag('js',new Date());gtag('config',${JSON.stringify(A.ga4Id)},{anonymize_ip:true});`);
   if (A.posthogKey) fs.writeFileSync(path.join(OUT, 'assets/ph.js'), `!function(t,e){var o,n,p,r;e.__SV||(window.posthog=e,e._i=[],e.init=function(i,s,a){function g(t,e){var o=e.split(".");2==o.length&&(t=t[o[0]],e=o[1]),t[e]=function(){t.push([e].concat(Array.prototype.slice.call(arguments,0)))}}(p=t.createElement("script")).type="text/javascript",p.async=!0,p.src=s.api_host+"/static/array.js",(r=t.getElementsByTagName("script")[0]).parentNode.insertBefore(p,r);var u=e;for(void 0!==a?u=e[a]=[]:a="posthog",u.people=u.people||[],n="capture identify reset register".split(" "),o=0;o<n.length;o++)g(u,n[o]);e._i.push([i,s,a])},e.__SV=1)}(document,window.posthog||[]);posthog.init(${JSON.stringify(A.posthogKey)},{api_host:${JSON.stringify(A.posthogHost)},persistence:'memory',autocapture:false});`);
@@ -1055,7 +1141,7 @@ ${posts.some(p => !p.draft) ? `- [Journal](${URL0}/journal)\n` : ''}
     fs.writeFileSync(path.join(OUT, 'llms.txt'), md);
     fs.writeFileSync(path.join(OUT, 'llms.md'), md);
   }
-  fs.writeFileSync(path.join(OUT, 'robots.txt'), `User-agent: *\nAllow: /\nDisallow: /api/\n\nSitemap: ${URL0}/sitemap.xml\n`);
+  fs.writeFileSync(path.join(OUT, 'robots.txt'), `User-agent: *\nAllow: /\nDisallow: /api/\nDisallow: /admin\n\nSitemap: ${URL0}/sitemap.xml\n`);
   if (PREVIEW_DRAFTS) console.log('DRAFT PREVIEW BUILD: never deploy this dist');
   // RSS 2.0 feed of published essays (drafts and scheduled essays are never included)
   const pub = posts.filter(p => !p.draft);

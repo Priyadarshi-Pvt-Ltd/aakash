@@ -2,9 +2,11 @@
 import { test, before, after, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
+import crypto from 'node:crypto';
 import { startMocks, startServer, build } from './helpers.mjs';
 
 let mocks, srv, ipn = 0, en = 0;
+const AUTH_SECRET = 'test-auth-secret-0123456789abcdefghijklmnop';
 const nextIp = () => `203.0.113.${(ipn++ % 250) + 1}`; // each request gets its own client IP so rate limits don't interfere
 before(async () => {
   build();
@@ -14,7 +16,8 @@ before(async () => {
     EXTRA_HOSTS: '127.0.0.1:{PORT}', ALLOWED_ORIGINS: 'https://aakashpriyadarshi.com',
     KIT_API_KEY: 'test-kit', KIT_API_BASE: mocks.base + '/kit',
     RESEND_API_KEY: 'test-resend', RESEND_API_BASE: mocks.base + '/resend',
-    TURNSTILE_SECRET: 'test-secret', TURNSTILE_VERIFY_URL: mocks.base + '/turnstile', TURNSTILE_HOSTNAMES: '127.0.0.1'
+    TURNSTILE_SECRET: 'test-secret', TURNSTILE_VERIFY_URL: mocks.base + '/turnstile', TURNSTILE_HOSTNAMES: '127.0.0.1',
+    ADMIN_EMAILS: 'Author@AakashPriyadarshi.com', AUTH_SECRET: AUTH_SECRET
   });
 });
 after(async () => { await srv?.stop(); await mocks?.close(); });
@@ -538,4 +541,99 @@ test('[review] without Resend configured, an existing subscriber gets the same a
     assert.equal(lookups(), n + 1, 'processed again, not cached');
     assert.ok(s7.logs.some(l => l.type === 'prefs_unavailable'));
   } finally { await s7.stop(); mocks.reset(); }
+});
+
+
+/* ---------- private admin area: one-time email links, signed session ---------- */
+const ADMIN = 'author@aakashpriyadarshi.com';
+const sealAs = (purpose, data) => { // mirrors the server's token format, to test expiry and tampering
+  const key = crypto.createHmac('sha256', AUTH_SECRET).update('admin-' + purpose + '-v1').digest();
+  const body = Buffer.from(JSON.stringify(data)).toString('base64url');
+  return body + '.' + crypto.createHmac('sha256', key).update(body).digest('base64url');
+};
+const page = (p, cookie) => fetch(srv.url + p, { headers: cookie ? { Cookie: cookie } : {}, redirect: 'manual' });
+const verify = (t, { origin = ORIGIN, ip = nextIp() } = {}) => fetch(srv.url + '/api/auth/verify', { method: 'POST', redirect: 'manual', headers: { 'Content-Type': 'application/x-www-form-urlencoded', Origin: origin, 'X-Real-IP': ip }, body: new URLSearchParams({ t }).toString() });
+async function requestLink(email = ADMIN) {
+  const r = await post('/api/auth/request', { email });
+  const sent = mocks.state.resend.sent.filter(m => m.body.subject === 'Your sign-in link');
+  const m = sent.at(-1);
+  return { r, sent, token: m && new URL(m.body.text.match(/https:\/\/\S+\/admin\/auth\?t=\S+/)[0]).searchParams.get('t'), mail: m };
+}
+
+test('admin: signed-out visitors get the sign-in page, never the tools; admin pages are private and not indexed', async () => {
+  const r = await page('/admin');
+  assert.equal(r.status, 200);
+  const h = await r.text();
+  assert.equal((h.match(/<main\b/g) || []).length, 1, 'one main landmark');
+  assert.match(h, /Email me a sign-in link/); assert.doesNotMatch(h, /Signed in as/);
+  assert.equal(r.headers.get('cache-control'), 'no-store'); assert.match(r.headers.get('x-robots-tag'), /noindex/);
+  const s = await page('/admin/signature');
+  assert.equal(s.status, 401); assert.doesNotMatch(await s.text(), /data-sig-form/);
+  for (const p of ['/.admin/index.html', '/.admin/signature.html', '/.admin/confirm.html']) assert.equal((await page(p)).status, 404, p);
+});
+
+test('admin: a link is emailed only to an admin address, and the answer is the same for anyone else', async () => {
+  const other = await requestLink('someone@example.com');
+  assert.equal(other.r.status, 200); assert.equal(other.sent.length, 0, 'no email for unknown addresses');
+  const mine = await requestLink(ADMIN.toUpperCase());
+  assert.equal(mine.r.status, 200); assert.equal(mine.r.j.message, other.r.j.message);
+  assert.equal(mine.sent.length, 1); assert.deepEqual(mine.mail.body.to, [ADMIN]);
+  assert.match(mine.mail.body.html, /href="https:\/\/aakashpriyadarshi\.com\/admin\/auth\?t=/);
+  assert.ok(mine.token);
+  assert.equal((await post('/api/auth/request', { email: 'not-an-email' })).status, 400);
+});
+
+test('admin: opening the link only shows a confirm button; confirming signs in once, sets a safe cookie, and the link cannot be reused', async () => {
+  const { token } = await requestLink();
+  for (let i = 0; i < 2; i++) { // mail scanners may open the link first: that must not use it up
+    const c = await page('/admin/auth?t=' + encodeURIComponent(token));
+    assert.equal(c.status, 200); assert.equal(c.headers.get('referrer-policy'), 'no-referrer');
+    assert.ok((await c.text()).includes(`name="t" value="${token}"`));
+  }
+  const v = await verify(token);
+  assert.equal(v.status, 303); assert.equal(v.headers.get('location'), '/admin');
+  const set = v.headers.get('set-cookie');
+  assert.match(set, /^__Host-ap_admin=[^;]+; Path=\/; HttpOnly; SameSite=Lax; Max-Age=1209600; Secure$/);
+  const cookie = set.split(';')[0];
+  const home = await page('/admin', cookie);
+  assert.match(await home.text(), new RegExp(`Signed in as <strong>${ADMIN}</strong>`));
+  const tool = await page('/admin/signature', cookie);
+  assert.equal(tool.status, 200); assert.match(await tool.text(), /data-sig-form/);
+  const again = await verify(token);
+  assert.equal(again.status, 400, 'a link works once'); assert.doesNotMatch(String(again.headers.get('set-cookie')), /ap_admin=/);
+  assert.equal((await page('/admin/auth?t=' + encodeURIComponent(token))).status, 400);
+});
+
+test('admin: tampered, expired, wrong-purpose and cross-site attempts are refused', async () => {
+  const { token } = await requestLink();
+  const [body, sig] = token.split('.');
+  assert.equal((await verify(body + '.' + (sig[0] === 'A' ? 'B' : 'A') + sig.slice(1))).status, 400, 'tampered signature');
+  assert.equal((await verify(sealAs('link', { e: ADMIN, n: 'x1', x: Date.now() - 1000, k: 'l' }))).status, 400, 'expired link');
+  assert.equal((await verify(sealAs('link', { e: 'someone@example.com', n: 'x2', x: Date.now() + 60e3, k: 'l' }))).status, 400, 'not an admin');
+  assert.equal((await verify(sealAs('session', { e: ADMIN, x: Date.now() + 60e3, k: 's' }))).status, 400, 'a session token is not a link');
+  assert.equal((await verify(token, { origin: 'https://evil.example' })).status, 403, 'cross-site form post');
+  const forged = (d) => page('/admin', '__Host-ap_admin=' + sealAs('session', d)).then(r => r.text());
+  assert.match(await forged({ e: ADMIN, x: Date.now() + 60e3, k: 's' }), /Signed in as/, 'a valid session works');
+  assert.doesNotMatch(await forged({ e: ADMIN, x: Date.now() - 1, k: 's' }), /Signed in as/, 'expired session');
+  assert.doesNotMatch(await forged({ e: ADMIN, n: 'x', x: Date.now() + 60e3, k: 'l' }), /Signed in as/, 'a link token is not a session');
+  const session = sealAs('session', { e: ADMIN, x: Date.now() + 60e3, k: 's' }), i = session.lastIndexOf('.') + 1; // the first signature character is all signature bits
+  assert.doesNotMatch(await page('/admin', '__Host-ap_admin=' + session.slice(0, i) + (session[i] === 'A' ? 'B' : 'A') + session.slice(i + 1)).then(r => r.text()), /Signed in as/, 'tampered session');
+});
+
+test('admin: signing out clears the cookie; requests are rate limited', async () => {
+  const out = await fetch(srv.url + '/api/auth/logout', { method: 'POST', redirect: 'manual', headers: { 'Content-Type': 'application/x-www-form-urlencoded', Origin: ORIGIN, 'X-Real-IP': nextIp() } });
+  assert.equal(out.status, 303); assert.match(out.headers.get('set-cookie'), /^__Host-ap_admin=; Path=\/; HttpOnly; SameSite=Lax; Max-Age=0; Secure$/);
+  const ip = nextIp(); let last;
+  for (let i = 0; i < 6; i++) last = await post('/api/auth/request', { email: 'someone@example.com' }, { ip });
+  assert.equal(last.status, 429);
+});
+
+test('admin: when the sign-in email fails, the answer says so and the failed attempts do not use up the hourly limit', async () => {
+  mocks.state.resend.failTimes = 100;
+  const failed = await post('/api/auth/request', { email: ADMIN });
+  assert.equal(failed.status, 502); assert.match(failed.j.error, /couldn't be sent/);
+  for (let i = 0; i < 5; i++) await post('/api/auth/request', { email: ADMIN });
+  mocks.state.resend.failTimes = 0;
+  const ok = await requestLink();
+  assert.equal(ok.r.status, 200); assert.equal(ok.sent.length, 1, 'still allowed after failed attempts');
 });

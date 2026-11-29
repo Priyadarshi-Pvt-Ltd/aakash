@@ -307,6 +307,105 @@ function verifyPrefs(token) {
   try { const d = JSON.parse(Buffer.from(body, 'base64url').toString()); return d.x > Date.now() && EMAIL.test(d.e) && Array.isArray(d.i) && d.i.length && d.i.every(k => Object.hasOwn(TAGS, k)) ? d : null; } catch { return null; }
 }
 
+/* ---------- private admin area: one-time email sign-in links and signed session cookies ----------
+   Only addresses in ADMIN_EMAILS can sign in. A link is valid once, for 15 minutes; opening it shows a confirm button
+   (so mail scanners that prefetch links cannot use it up), and pressing it sets an HttpOnly session cookie for 14 days.
+   Both are HMAC-signed with keys derived from AUTH_SECRET; changing AUTH_SECRET signs everyone out. Admin pages live in
+   the build's .admin dotfolder, which the static handler never serves. */
+const ADMIN_EMAILS = new Set(list(env('ADMIN_EMAILS')).map(e => e.toLowerCase()));
+const AUTH_SECRET = env('AUTH_SECRET');
+const AUTH_ON = ADMIN_EMAILS.size > 0 && AUTH_SECRET.length >= 32;
+const authKey = purpose => crypto.createHmac('sha256', AUTH_SECRET || crypto.randomUUID()).update('admin-' + purpose + '-v1').digest();
+const LINK_KEY = authKey('link'), SESSION_KEY = authKey('session');
+const LINK_TTL = 15 * 60e3, SESSION_TTL = 14 * 86400e3;
+const COOKIE = IS_PROD ? '__Host-ap_admin' : 'ap_admin'; // __Host- binds the cookie to this exact host, HTTPS only
+const TOKEN_SHAPE = /^[A-Za-z0-9_-]{10,600}\.[A-Za-z0-9_-]{43}$/;
+function sealAuth(key, data) { const body = b64u(JSON.stringify(data)); return body + '.' + b64u(crypto.createHmac('sha256', key).update(body).digest()); }
+function openAuth(key, token) {
+  if (!AUTH_ON || typeof token !== 'string' || !TOKEN_SHAPE.test(token)) return null;
+  const [body, sig] = token.split('.');
+  const want = crypto.createHmac('sha256', key).update(body).digest(), got = Buffer.from(sig, 'base64url');
+  if (got.length !== want.length || !crypto.timingSafeEqual(got, want)) return null;
+  try { const d = JSON.parse(Buffer.from(body, 'base64url').toString()); return d && typeof d.e === 'string' && d.x > Date.now() && ADMIN_EMAILS.has(d.e) ? d : null; } catch { return null; }
+}
+const usedLinks = new Map(); // nonce → expiry: a link works once (per instance; links expire in 15 minutes anyway)
+setInterval(() => { const now = Date.now(); for (const [n, x] of usedLinks) if (x < now) usedLinks.delete(n); }, 300e3).unref();
+const cookies = req => { const out = {}; for (const part of String(req.headers.cookie || '').split(';')) { const i = part.indexOf('='); if (i > 0) out[part.slice(0, i).trim()] = part.slice(i + 1).trim(); } return out; };
+const sessionCookie = (v, ms) => `${COOKIE}=${v}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${Math.floor(ms / 1000)}${IS_PROD ? '; Secure' : ''}`;
+const adminOf = req => { const d = openAuth(SESSION_KEY, cookies(req)[COOKIE]); return d && d.k === 's' ? d.e : null; };
+function sendAdmin(req, res, name, status = 200, swap = s => s) {
+  const entry = load(path.join(DIST, '.admin', name + '.html'));
+  if (!entry) return json(res, 500, { error: 'Server error' });
+  const body = Buffer.from(swap(entry.body.toString('utf8')));
+  res.writeHead(status, { ...SECURITY, 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store', 'X-Robots-Tag': 'noindex, nofollow', 'Referrer-Policy': 'no-referrer', 'Content-Length': body.length });
+  res.end(req.method === 'HEAD' ? undefined : body);
+}
+function readForm(req, limit = 4096) {
+  return new Promise((ok, no) => {
+    const ct = String(req.headers['content-type'] || '').split(';')[0].trim().toLowerCase();
+    if (ct !== 'application/x-www-form-urlencoded') { req.resume(); return no(fail('bad_content_type', 415)); }
+    let size = 0; const chunks = [];
+    req.on('data', c => { size += c.length; if (size <= limit) chunks.push(c); });
+    req.on('end', () => size > limit ? no(fail('too_large', 413)) : ok(new URLSearchParams(Buffer.concat(chunks).toString('utf8'))));
+    req.on('error', () => no(fail('bad_request')));
+  });
+}
+const LINK_MSG = 'If that address can sign in, a link is on its way. It works once, for 15 minutes.';
+const linkSends = new Map(); // sha(email) → timestamps of links actually sent in the last hour (failed sends don't count)
+async function authRequest(req, res) {
+  if (!originOk(req)) return json(res, 403, { error: 'Forbidden' });
+  if (limited('authreq:' + clientIp(req), 5, 15 * 60e3)) return json(res, 429, { error: 'Too many requests. Please wait a few minutes and try again.' });
+  let email;
+  try { email = str(await readJson(req, 2048), 'email', 254).trim().toLowerCase(); } catch (e) { return json(res, e.status || 400, { error: 'Please enter a valid email address.' }); }
+  if (!EMAIL.test(email)) return json(res, 400, { error: 'Please enter a valid email address.' });
+  if (!AUTH_ON) { log('auth_not_configured', {}); return json(res, 503, { error: 'Sign-in is not set up yet.' }); }
+  // Checked before the address, so the answer is the same for everyone while email is unavailable.
+  if (!RESEND_KEY || !resendReady) { log('auth_mail_unavailable', { key: !!RESEND_KEY, ready: resendReady }); return json(res, 503, { error: 'Sign-in emails can\'t be sent right now. Please try again later.' }); }
+  const key = sha(email), now = Date.now(), recentSends = (linkSends.get(key) || []).filter(t => now - t < 3600e3);
+  // Same answer whether or not the address may sign in, so the form cannot be used to discover admin addresses.
+  if (!ADMIN_EMAILS.has(email) || recentSends.length >= 5) { log('auth_request', { sent: false }); await sleep(150 + Math.random() * 250); return json(res, 200, { ok: true, message: LINK_MSG }); }
+  const n = crypto.randomBytes(16).toString('base64url');
+  const link = `${CANONICAL.origin}/admin/auth?t=${sealAuth(LINK_KEY, { e: email, n, x: Date.now() + LINK_TTL, k: 'l' })}`;
+  const text = `Here is your link to sign in to the admin area of ${CANONICAL.host}:\n\n${link}\n\nIt works once, for the next 15 minutes. If you didn't ask for it, you can ignore this email; nobody can sign in without it.`;
+  const html = `<div style="font-family:system-ui,sans-serif;font-size:15px;line-height:1.6;color:#1a1c24"><p>Here is your link to sign in to the admin area of ${escHtml(CANONICAL.host)}.</p><p><a href="${escHtml(link)}" style="display:inline-block;padding:10px 18px;border-radius:999px;background:#12141C;color:#F2B35B;text-decoration:none;font-weight:600">Sign in</a></p><p style="color:#666;font-size:13px">It works once, for the next 15 minutes. If you didn't ask for it, you can ignore this email; nobody can sign in without it.</p></div>`;
+  const r = await sendMail({ to: [email], subject: 'Your sign-in link', text, html, idem: sha('auth|' + n) });
+  log('auth_request', { sent: r.ok, status: r.status || null });
+  // An honest error when delivery fails. It can only reveal that an address is an admin while Resend is failing, and
+  // the admin address is the public contact address anyway. Failed sends don't count towards the hourly limit.
+  if (!r.ok) return json(res, 502, { error: 'The sign-in email couldn\'t be sent just now. Please try again in a minute.' });
+  recentSends.push(now); linkSends.set(key, recentSends);
+  return json(res, 200, { ok: true, message: LINK_MSG });
+}
+async function authVerify(req, res) {
+  if (!originOk(req)) { res.writeHead(403, SECURITY); return res.end(); }
+  if (limited('authver:' + clientIp(req), 20, 15 * 60e3)) return sendAdmin(req, res, 'link-error', 429);
+  let t; try { t = (await readForm(req)).get('t'); } catch (e) { return sendAdmin(req, res, 'link-error', e.status || 400); }
+  const d = openAuth(LINK_KEY, t);
+  if (!d || d.k !== 'l' || typeof d.n !== 'string' || usedLinks.has(d.n)) { log('auth_verify', { ok: false }); return sendAdmin(req, res, 'link-error', 400); }
+  usedLinks.set(d.n, d.x);
+  log('auth_verify', { ok: true });
+  res.writeHead(303, { ...SECURITY, Location: '/admin', 'Cache-Control': 'no-store', 'Set-Cookie': sessionCookie(sealAuth(SESSION_KEY, { e: d.e, x: Date.now() + SESSION_TTL, k: 's' }), SESSION_TTL) });
+  res.end();
+}
+function authLogout(req, res) {
+  if (!originOk(req)) { res.writeHead(403, SECURITY); return res.end(); }
+  res.writeHead(303, { ...SECURITY, Location: '/admin', 'Cache-Control': 'no-store', 'Set-Cookie': sessionCookie('', 0) });
+  res.end();
+}
+function adminRoute(req, res, url) {
+  const p = url.pathname;
+  if (p === '/admin/auth') {
+    const t = url.searchParams.get('t'), d = openAuth(LINK_KEY, t);
+    if (!d || d.k !== 'l' || usedLinks.has(d.n)) return sendAdmin(req, res, 'link-error', 400);
+    return sendAdmin(req, res, 'confirm', 200, s => s.replace('__TOKEN__', t)); // t matched TOKEN_SHAPE: only URL-safe characters
+  }
+  const who = adminOf(req);
+  if (!who) return sendAdmin(req, res, 'login', p === '/admin' ? 200 : 401);
+  if (p === '/admin') return sendAdmin(req, res, 'index', 200, s => s.replace('__EMAIL__', escHtml(who)));
+  if (p === '/admin/signature') return sendAdmin(req, res, 'signature');
+  return sendFile(req, res, load(path.join(DIST, '404.html')), 404, { 'Cache-Control': 'no-store' });
+}
+
 // Applies only the outstanding additions of a freshly read subscriber, recording progress in the field. Always called
 // inside serial(email). Returns { left: additions still outstanding, saved: whether progress was recorded in Kit }.
 // When the progress write fails, the caller keeps the work queued: the next pass re-reads, skips tags already held and
@@ -551,9 +650,9 @@ async function ensureResendDomain() {
   } catch (e) { log('resend', { state: 'error', msg: e.name }); setTimeout(ensureResendDomain, 10 * 60e3).unref(); }
 }
 const escHtml = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-async function sendMail({ subject, text, replyTo, idem, to }) {
+async function sendMail({ subject, text, replyTo, idem, to, html: htmlBody }) {
   if (!RESEND_KEY) return { ok: false, status: 0 };
-  const html = `<div style="font-family:system-ui,sans-serif;font-size:15px;line-height:1.6;color:#1a1c24">${escHtml(text).replace(/\n/g, '<br>')}</div>`;
+  const html = htmlBody || `<div style="font-family:system-ui,sans-serif;font-size:15px;line-height:1.6;color:#1a1c24">${escHtml(text).replace(/\n/g, '<br>')}</div>`;
   // The idempotency key makes retries safe: Resend sends at most one email per key.
   const r = await resendApi('POST', '/emails', { from: MAIL_FROM, to: to || MAIL_TO, subject, text, html, ...(replyTo ? { reply_to: replyTo } : {}) }, idem ? { 'Idempotency-Key': idem.slice(0, 64) } : {});
   if (!r.ok) log('mail_error', { status: r.status, err: r.error || null });
@@ -646,12 +745,16 @@ const server = http.createServer(async (req, res) => {
       if (p === '/api/subscribe') return await subscribe(req, res);
       if (p === '/api/event') return await event(req, res);
       if (p === '/api/contact') return await contact(req, res);
+      if (p === '/api/auth/request') return await authRequest(req, res);
+      if (p === '/api/auth/verify') return await authVerify(req, res);
+      if (p === '/api/auth/logout') return authLogout(req, res);
       return json(res, 404, { error: 'Not found' });
     }
     if (req.method !== 'GET' && req.method !== 'HEAD') { res.writeHead(405, { Allow: 'GET, HEAD', ...SECURITY }); return res.end(); }
     if (host.startsWith('www.')) { res.writeHead(301, { Location: 'https://' + host.slice(4) + req.url, ...SECURITY }); return res.end(); }
     if (Object.hasOwn(REDIRECTS, p)) { res.writeHead(301, { Location: REDIRECTS[p] + url.search, ...SECURITY }); return res.end(); }
     if (p.length > 1 && p.endsWith('/')) { res.writeHead(301, { Location: p.replace(/\/+$/, '') + url.search, ...SECURITY }); return res.end(); }
+    if (p === '/admin' || p.startsWith('/admin/')) return adminRoute(req, res, url);
     const file = resolve(p);
     const entry = file && load(file);
     if (entry) {
@@ -666,7 +769,7 @@ const server = http.createServer(async (req, res) => {
 });
 server.requestTimeout = 20000; server.headersTimeout = 15000;
 server.listen(PORT, '0.0.0.0', () => {
-  log('start', { port: PORT, prod: IS_PROD, kit: KIT_KEY ? 'configured' : 'missing_key', form: KIT_FORM, resend: RESEND_KEY ? 'configured' : 'missing_key', turnstile: TS_SECRET ? 'configured' : 'missing_secret' });
+  log('start', { port: PORT, prod: IS_PROD, kit: KIT_KEY ? 'configured' : 'missing_key', form: KIT_FORM, resend: RESEND_KEY ? 'configured' : 'missing_key', turnstile: TS_SECRET ? 'configured' : 'missing_secret', admin: AUTH_ON ? 'configured' : 'off' });
   ensureResendDomain(); turnstileSelfCheck();
   if (KIT_KEY && env('KIT_RECONCILE', 'on') !== 'off') { setTimeout(reconcileTags, Number(env('KIT_RECONCILE_DELAY_MS', 120000))).unref(); setInterval(reconcileTags, Number(env('KIT_RECONCILE_INTERVAL_MS', 6 * 3600e3))).unref(); }
 });
