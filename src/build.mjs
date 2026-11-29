@@ -89,11 +89,15 @@ function header(mode, current) {
 <div class="nav-links" id="nav-links">${links}${cta}</div>
 </nav></div><div class="progress" aria-hidden="true"></div></header>`;
 }
-const footArt = `<svg class="foot-art" viewBox="0 0 300 230" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">
-<path d="M50 228h22M61 228V52M61 52c0-14 9-22 22-22h6"/><path d="M84 30h18l-4 16H88z"/><path d="M93 46v4"/>
-<path d="M88 50 56 150M98 50l40 100" stroke-dasharray="2 6" opacity=".6"/>
+const footArt = `<div class="foot-scene" aria-hidden="true"><div class="foot-fog"><i></i><i></i></div>
+<div class="foot-lamp"><svg class="foot-art" viewBox="0 0 300 230" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round" focusable="false">
+<defs><linearGradient id="fl-cone" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ffd58a" stop-opacity=".5"/><stop offset=".55" stop-color="#f2b35b" stop-opacity=".16"/><stop offset="1" stop-color="#f2b35b" stop-opacity=".04"/></linearGradient>
+<radialGradient id="fl-bulb"><stop offset="0" stop-color="#fff1cf" stop-opacity=".95"/><stop offset=".25" stop-color="#ffd58a" stop-opacity=".5"/><stop offset="1" stop-color="#f2b35b" stop-opacity="0"/></radialGradient>
+<radialGradient id="fl-pool"><stop offset="0" stop-color="#ffd58a" stop-opacity=".42"/><stop offset="1" stop-color="#f2b35b" stop-opacity="0"/></radialGradient></defs>
+<g class="fl-light" stroke="none"><path d="M88 49 22 228h170L98 49z" fill="url(#fl-cone)"/><ellipse cx="107" cy="228" rx="96" ry="9" fill="url(#fl-pool)"/><circle cx="93" cy="50" r="30" fill="url(#fl-bulb)"/></g>
+<g class="fl-lines"><path d="M50 228h22M61 228V52M61 52c0-14 9-22 22-22h6"/><path d="M84 30h18l-4 16H88z"/><path d="M93 46v4"/>
 <path d="M150 204h130M150 190h130M158 204v24M272 204v24M154 190v-30M276 190v-30M154 162h122M154 172h122"/>
-<path d="M2 228h296" opacity=".5"/></svg>`;
+<path d="M2 228h296" opacity=".5"/></g></svg><div class="foot-fog foot-fog-lit"><i></i><i></i></div></div></div>`;
 function footer(mode) {
   const L = P.links, dev = mode === 'developer';
   const a = (href, label, me = false) => `<a href="${esc(href)}"${me ? ' rel="me"' : ''}>${esc(label)}</a>`;
@@ -105,11 +109,10 @@ function footer(mode) {
     ? [col('Work', NAV.developer.map(([h, l]) => a(h, l.replace(/^\.\//, '').replace(/^./, c => c.toUpperCase())))), col('Get in touch', [a('/developer/contact', 'Contact'), a('/', 'Author side'), a('/privacy', 'Privacy')]), col('Connect', connect)]
     : [col('Read', [a('/book', 'The book'), a('/journal', 'Journal'), a('/quotes', 'Thoughts')]), col('About me', [a('/about', 'About'), a('/journey', 'Journey'), a('/press', 'Press'), a('/events', 'Events'), a('/contact', 'Contact')]), col('Connect', connect)];
   const book = dev ? '' : `<a class="foot-book" href="/book">${pic('book-cover', `Cover of ${B.title}`, { w: 640, h: 906 })}<span class="foot-book-cap"><span>${esc(REL)}</span><span class="foot-more">Discover the book</span></span></a>`;
-  return `<footer class="site-footer"><div class="container foot-top">
-<div class="foot-sign"><p class="foot-name">Aakash <em>Priyadarshi</em></p><p class="foot-line">${dev ? 'AI has to be correct, not just confident.' : 'What we carry, and never let anyone see.'}</p></div>
+  return `<footer class="site-footer">${dev ? '' : footArt}<div class="container foot-top">
+<div class="foot-sign"><p class="foot-name">Aakash <em>Priyadarshi</em></p><p class="foot-line">${dev ? 'AI has to be correct, not just confident.' : 'Engineer by day, storyteller by night.'}</p></div>
 <nav class="foot-cols" aria-label="Footer">${cols.join('')}</nav>
 ${book}</div>
-${dev ? '' : footArt}
 <div class="container foot-base"><p>© ${new Date().getFullYear()} ${esc(P.name)} · ${esc(P.locationLine)}</p><p>${dev ? '<a href="/">Author side</a>' : '<a href="/developer">Developer side</a>'}<a href="/privacy">Privacy</a></p></div>
 </footer>`;
 }
