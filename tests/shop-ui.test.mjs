@@ -138,6 +138,11 @@ test('admin: orders list, order detail with address and letter, printing the let
   await page.click('[data-print-letter]');
   const printed = await page.evaluate(() => window.__printed);
   assert.ok(printed && printed.includes('Dear Didi, &lt;thank you&gt;.'), 'letter printed, escaped');
+  // "Send now" (no email service in development, so it stays unsent) must not wipe unsaved edits
+  await page.fill('[data-status-form] [name=note]', 'Wrap in tissue');
+  await page.locator('[data-retry-mail]').first().click();
+  await page.waitForFunction(() => !document.querySelector('[data-retry-mail][disabled]'));
+  assert.equal(await page.inputValue('[data-status-form] [name=note]'), 'Wrap in tissue');
   await shot(page, 'admin-order');
   await page.selectOption('[data-status-form] [name=status]', 'packed');
   await page.click('[data-status-form] button[type=submit]');

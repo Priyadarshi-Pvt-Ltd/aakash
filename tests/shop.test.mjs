@@ -410,3 +410,35 @@ test('shop: an unsent email can be retried at once from the admin', async () => 
   assert.equal(r.status, 200); assert.ok(r.j.outbox.find(x => x.kind === 'paid_buyer').sent_at);
   assert.equal((await call('POST', '/api/admin/outbox/retry', { id: o.order, kind: 'paid_buyer' }, { cookie: ADMIN_COOKIE() })).status, 404, 'nothing left to send');
 });
+
+test('shop: "Send now" is attempted even while another delivery is in flight', async () => {
+  mocks.state.resend.failTimes = 1000;
+  const stuck = await buy({ email: 'stuck@example.com' });
+  mocks.state.resend.failTimes = 0; mocks.state.resend.delayMs = 400; // the next order's emails keep a pass busy
+  const pending = buy({ email: 'busy@example.com' });
+  await new Promise(r => setTimeout(r, 150));
+  const r = await call('POST', '/api/admin/outbox/retry', { id: stuck.order, kind: 'paid_buyer' }, { cookie: ADMIN_COOKIE() });
+  await pending; mocks.state.resend.delayMs = 0;
+  assert.equal(r.status, 200); assert.ok(r.j.outbox.find(x => x.kind === 'paid_buyer').sent_at, 'sent, not skipped');
+});
+
+test('store: a database from an earlier version is upgraded in place', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ap-shop-old-'));
+  const { DatabaseSync } = await import('node:sqlite');
+  const old = new DatabaseSync(path.join(dir, 'shop.sqlite'));
+  old.exec(`CREATE TABLE orders (id TEXT PRIMARY KEY, access TEXT NOT NULL, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL, status TEXT NOT NULL, product TEXT NOT NULL, qty INTEGER NOT NULL,
+    unit_paise INTEGER NOT NULL, subtotal_paise INTEGER NOT NULL, discount_paise INTEGER NOT NULL DEFAULT 0, shipping_paise INTEGER NOT NULL DEFAULT 0, total_paise INTEGER NOT NULL,
+    coupon TEXT, partner_id INTEGER, commission_paise INTEGER NOT NULL DEFAULT 0, name TEXT NOT NULL, email TEXT NOT NULL, phone TEXT NOT NULL, addr1 TEXT NOT NULL, addr2 TEXT, city TEXT NOT NULL,
+    state TEXT NOT NULL, pincode TEXT NOT NULL, country TEXT NOT NULL, rzp_order TEXT UNIQUE, rzp_payment TEXT, paid_at INTEGER, packed_at INTEGER, shipped_at INTEGER, delivered_at INTEGER, cancelled_at INTEGER,
+    courier TEXT, tracking TEXT, edition_no INTEGER, note TEXT);
+    CREATE TABLE partners (id INTEGER PRIMARY KEY, email TEXT NOT NULL UNIQUE, name TEXT NOT NULL, handle TEXT, active INTEGER NOT NULL DEFAULT 1, discount_pct INTEGER NOT NULL, commission_pct INTEGER NOT NULL, max_codes INTEGER NOT NULL DEFAULT 3, created_at INTEGER NOT NULL);
+    CREATE TABLE payouts (id INTEGER PRIMARY KEY, partner_id INTEGER NOT NULL REFERENCES partners(id), amount_paise INTEGER NOT NULL, note TEXT, at INTEGER NOT NULL);
+    INSERT INTO partners (email, name, discount_pct, commission_pct, created_at) VALUES ('old@example.com', 'Old Partner', 10, 10, 1);
+    INSERT INTO payouts (partner_id, amount_paise, note, at) VALUES (1, 500, 'old', 1);`);
+  old.close();
+  const up = await startServer(env({ DATA_DIR: dir }));
+  try {
+    const r = await (await fetch(up.url + '/api/admin/partners', { headers: { Cookie: sessionFor(ADMIN) } })).json();
+    assert.equal(r.partners.find(p => p.email === 'old@example.com').stats.paid_out, 500, 'old rows read as test mode');
+  } finally { await up.stop(); }
+});

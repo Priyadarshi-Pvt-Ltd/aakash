@@ -207,7 +207,7 @@
           '<h3 class="h3 adm-h">Update</h3><form class="adm-form" data-status-form><label class="adm-label">Status<select class="adm-input" name="status"><option value="' + esc(o.status) + '">' + esc(o.status) + ' (now)</option>' + r.j.next.map(function (n) { return '<option>' + esc(n) + '</option>'; }).join('') + '</select></label>' +
           '<label class="adm-label">Courier<input class="adm-input" name="courier" value="' + esc(o.courier || '') + '" maxlength="60" placeholder="India Post, Delhivery…"></label><label class="adm-label">Tracking number<input class="adm-input" name="tracking" value="' + esc(o.tracking || '') + '" maxlength="80"></label>' +
           '<label class="adm-label">Private note<input class="adm-input" name="note" value="' + esc(o.note || '') + '" maxlength="500"></label><button class="btn btn-primary" type="submit">Save</button><p class="form-status" role="status" aria-live="polite"></p><p class="muted adm-note">Marking an order shipped emails the customer the tracking number.</p></form>' +
-          '<h3 class="h3 adm-h">Emails</h3><ul class="adm-list">' + (r.j.outbox || []).map(function (m) { return '<li>' + esc(m.kind.replace('_', ' ')) + ': ' + (m.sent_at ? 'sent ' + esc(when(m.sent_at)) : 'not sent yet (' + esc(m.attempts) + ' tries, retrying automatically) <button class="btn btn-ghost" type="button" data-retry-mail="' + esc(m.kind) + '">Send now</button>') + '</li>'; }).join('') + '</ul>' +
+          '<h3 class="h3 adm-h">Emails</h3><ul class="adm-list" data-mails>' + (r.j.outbox || []).map(function (m) { return '<li>' + esc(m.kind.replace('_', ' ')) + ': ' + (m.sent_at ? 'sent ' + esc(when(m.sent_at)) : 'not sent yet (' + esc(m.attempts) + ' tries, retrying automatically) <button class="btn btn-ghost" type="button" data-retry-mail="' + esc(m.kind) + '">Send now</button>') + '</li>'; }).join('') + '</ul>' +
           '<h3 class="h3 adm-h">History</h3><ul class="adm-list">' + r.j.log.map(function (x) { return '<li>' + esc(when(x.at)) + ' · ' + esc(x.kind) + (x.detail ? ': ' + esc(x.detail) : '') + '</li>'; }).join('') + '</ul>';
         var addr = [o.name, o.addr1, o.addr2, o.city + ', ' + o.state + ' ' + o.pincode, o.country, o.phone].filter(Boolean).join('\n');
         detail.querySelector('[data-close]').onclick = function () { dlg.close(); };
@@ -215,7 +215,13 @@
         var pl = detail.querySelector('[data-print-letter]');
         // A blank window we write into ourselves (noopener would return no handle); the opener link is cut before printing.
         if (pl) pl.onclick = function () { var w = window.open('', '_blank'); if (!w) return; try { w.opener = null; } catch (e) {} w.document.write('<!doctype html><title>Letter ' + esc(o.id) + '</title><body style="font:18px/1.7 Georgia,serif;max-width:34em;margin:3em auto;white-space:pre-wrap">' + esc(l.body) + '</body>'); w.document.close(); w.focus(); w.print(); };
-        Array.prototype.forEach.call(detail.querySelectorAll('[data-retry-mail]'), function (b) { b.onclick = function () { b.disabled = true; api('/api/admin/outbox/retry', { id: o.id, kind: b.getAttribute('data-retry-mail') }).then(function () { openOrder(o.id); }); }; });
+        // "Send now" refreshes only the email list, so unsaved edits in the form below are kept.
+        var mailList = function (box) { return (box || []).map(function (m) { return '<li>' + esc(m.kind.replace('_', ' ')) + ': ' + (m.sent_at ? 'sent ' + esc(when(m.sent_at)) : 'not sent yet (' + esc(m.attempts) + ' tries, retrying automatically) <button class="btn btn-ghost" type="button" data-retry-mail="' + esc(m.kind) + '">Send now</button>') + '</li>'; }).join(''); };
+        var mails = detail.querySelector('[data-mails]');
+        mails.addEventListener('click', function (e) {
+          var b = e.target.closest('[data-retry-mail]'); if (!b) return; b.disabled = true;
+          api('/api/admin/outbox/retry', { id: o.id, kind: b.getAttribute('data-retry-mail') }).then(function (r) { if (r.ok) mails.innerHTML = mailList(r.j.outbox); else b.disabled = false; });
+        });
         var sf = detail.querySelector('[data-status-form]');
         sf.addEventListener('submit', function (e) {
           e.preventDefault(); var d = formData(sf); d.id = o.id; var st = sf.querySelector('.form-status'); say(st, '', 'Saving…');

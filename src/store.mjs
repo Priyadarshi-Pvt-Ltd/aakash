@@ -17,8 +17,6 @@ CREATE TABLE IF NOT EXISTS orders (
   rzp_order TEXT UNIQUE, rzp_payment TEXT, paid_at INTEGER, packed_at INTEGER, shipped_at INTEGER, delivered_at INTEGER, cancelled_at INTEGER,
   courier TEXT, tracking TEXT, edition_no INTEGER, note TEXT, mode TEXT NOT NULL DEFAULT 'test'
 );
-CREATE INDEX IF NOT EXISTS orders_status ON orders(mode, status, product);
-CREATE INDEX IF NOT EXISTS orders_partner ON orders(partner_id);
 CREATE TABLE IF NOT EXISTS letters (
   order_id TEXT PRIMARY KEY REFERENCES orders(id), mode TEXT NOT NULL, body TEXT, send_copy INTEGER NOT NULL DEFAULT 0,
   updated_at INTEGER NOT NULL, copy_sent_at INTEGER, purged_at INTEGER
@@ -68,6 +66,10 @@ export async function openStore({ dataDir, prod, log = () => {} }) {
     db = new sqlite.DatabaseSync(file);
     db.exec('PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON; PRAGMA busy_timeout = 5000;');
     db.exec(SCHEMA);
+    // Idempotent upgrades for databases created by earlier versions, before any index or query uses the new columns.
+    const has = (table, col) => db.prepare(`PRAGMA table_info(${table})`).all().some(c => c.name === col);
+    for (const [table, col] of [['orders', 'mode'], ['payouts', 'mode']]) if (!has(table, col)) db.exec(`ALTER TABLE ${table} ADD COLUMN ${col} TEXT NOT NULL DEFAULT 'test'`);
+    db.exec('CREATE INDEX IF NOT EXISTS orders_status ON orders(mode, status, product); CREATE INDEX IF NOT EXISTS orders_partner ON orders(partner_id);');
     db.prepare('SELECT COUNT(*) FROM orders').get();
   } catch (e) {
     try { db && db.close(); } catch {}

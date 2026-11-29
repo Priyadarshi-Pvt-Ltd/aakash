@@ -192,9 +192,11 @@ export function createShop(ctx) {
     return null;
   }
   let flushing = null;
+  // One pass at a time. A caller arriving mid-pass waits for it and then runs its own pass, so anything queued or
+  // retried meanwhile (e.g. "Send now") is always attempted.
   function flush() {
     if (!store) return Promise.resolve();
-    if (flushing) return flushing;
+    if (flushing) return flushing.then(() => flush());
     flushing = (async () => {
       for (const row of store.due(Date.now())) {
         const order = store.order(row.order_id), mail = order && emailFor(row.kind, order);
