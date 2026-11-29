@@ -414,11 +414,19 @@ test('shop: an unsent email can be retried at once from the admin', async () => 
 test('shop: "Send now" is attempted even while another delivery is in flight', async () => {
   mocks.state.resend.failTimes = 1000;
   const stuck = await buy({ email: 'stuck@example.com' });
-  mocks.state.resend.failTimes = 0; mocks.state.resend.delayMs = 400; // the next order's emails keep a pass busy
-  const pending = buy({ email: 'busy@example.com' });
-  await new Promise(r => setTimeout(r, 150));
-  const r = await call('POST', '/api/admin/outbox/retry', { id: stuck.order, kind: 'paid_buyer' }, { cookie: ADMIN_COOKIE() });
-  await pending; mocks.state.resend.delayMs = 0;
+  mocks.state.resend.failTimes = 0;
+  // hold the next delivery open, and know when it has started
+  let release; mocks.state.resend.gate = new Promise(r => { release = r; });
+  const started = new Promise(r => { mocks.state.resend.onStart = r; });
+  const busy = buy({ email: 'busy@example.com' });
+  await started;
+  const retry = call('POST', '/api/admin/outbox/retry', { id: stuck.order, kind: 'paid_buyer' }, { cookie: ADMIN_COOKIE() });
+  // the retry has reached the server once its attempts are reset; it is now waiting behind the active pass
+  const outboxOf = async () => (await call('GET', '/api/admin/order?id=' + stuck.order, undefined, { cookie: ADMIN_COOKIE() })).j.outbox.find(x => x.kind === 'paid_buyer');
+  for (let i = 0; i < 100 && (await outboxOf()).attempts !== 0; i++) await new Promise(r => setTimeout(r, 20));
+  assert.equal((await outboxOf()).attempts, 0); assert.equal((await outboxOf()).sent_at, null, 'not sent while the other pass holds the line');
+  mocks.state.resend.gate = null; release();
+  const r = await retry; await busy;
   assert.equal(r.status, 200); assert.ok(r.j.outbox.find(x => x.kind === 'paid_buyer').sent_at, 'sent, not skipped');
 });
 
