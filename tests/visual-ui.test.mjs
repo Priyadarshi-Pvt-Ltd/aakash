@@ -534,9 +534,11 @@ test('sign-in page: one centred card in the site theme, fits a phone, and the fo
   for (const viewport of [{ width: 1280, height: 860 }, { width: 375, height: 740 }]) {
     const ctx = await browser.newContext({ viewport });
     const page = await ctx.newPage(); const errors = []; page.on('pageerror', e => errors.push(String(e)));
+    await page.route(/challenges\.cloudflare\.com|cloudflareinsights\.com/, r => r.abort()); // no third-party calls in tests
     await page.goto(srv.url + '/login');
     const card = page.locator('.auth-card');
     await card.waitFor();
+    await page.waitForFunction(() => document.querySelector('.auth-card').getAnimations().every(a => a.playState === 'finished')); // measured after it settles
     const box = await card.boundingBox();
     assert.ok(Math.abs(box.x + box.width / 2 - viewport.width / 2) < 3, 'card is centred');
     assert.ok(box.y >= 0 && box.y + box.height <= viewport.height, 'card fits on screen');
