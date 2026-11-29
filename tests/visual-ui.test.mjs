@@ -465,3 +465,20 @@ test('footer: the lamp is lit and fog drifts behind the links; reduced motion ho
   assert.equal(await r.page.locator('.foot-scene').count(), 0);
   assert.deepEqual(errors.concat(r.errors), []); await r.ctx.close();
 });
+
+test('performance: looping animations pause while off-screen and resume in view; the light specks exist only while the book is open', async () => {
+  const { page, ctx, errors } = await open('/', { width: 1440, height: 900 });
+  const loops = () => page.evaluate(() => { const vis = e => { const r = e.getBoundingClientRect(); return r.bottom > 0 && r.top < innerHeight; };
+    const as = document.getAnimations().filter(a => a.playState === 'running' && a.effect.getComputedTiming().iterations === Infinity && a.timeline === document.timeline);
+    return { on: as.filter(a => vis(a.effect.target)).length, off: as.filter(a => !vis(a.effect.target)).map(a => a.animationName) }; });
+  await page.waitForFunction(() => document.querySelector('.foot-scene').classList.contains('idle'));
+  let l = await loops(); assert.deepEqual(l.off, [], 'nothing loops off-screen at the top'); assert.ok(l.on >= 1, 'the book still floats');
+  assert.equal(await page.evaluate(() => getComputedStyle(document.querySelector('.b3-motes')).display), 'none');
+  await page.evaluate(() => scrollTo(0, 700));
+  await page.waitForFunction(() => getComputedStyle(document.querySelector('.b3-motes')).display !== 'none', null, { timeout: 4000 });
+  await page.evaluate(() => scrollTo(0, document.documentElement.scrollHeight));
+  await page.waitForFunction(() => !document.querySelector('.foot-scene').classList.contains('idle') && document.querySelector('[data-book3d]').classList.contains('idle'), null, { timeout: 4000 });
+  l = await loops(); assert.deepEqual(l.off, [], 'nothing loops off-screen at the bottom'); assert.ok(l.on >= 5, 'fog and lamp run in view');
+  assert.equal(await page.evaluate(() => getComputedStyle(document.querySelector('.foot-fog i')).maskImage || 'none'), 'none');
+  assert.deepEqual(errors, []); await ctx.close();
+});

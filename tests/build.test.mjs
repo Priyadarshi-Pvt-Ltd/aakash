@@ -283,3 +283,26 @@ test("home headline and footer line are the author's own line, not the template 
   assert.match(home, /<p class="foot-line">Engineer by day, storyteller by night\.<\/p>/);
   assert.doesNotMatch(home, /reading all night/);
 });
+
+test('SEO: breadcrumbs on inner pages, FAQ data on the home page, preview-friendly robots meta, a heading on every quote page', () => {
+  const ld = f => JSON.parse(fs.readFileSync(path.join(DIST, f), 'utf8').match(/<script type="application\/ld\+json">([\s\S]*?)<\/script>/)[1])['@graph'];
+  const crumbs = f => ld(f).find(n => n['@type'] === 'BreadcrumbList').itemListElement.map(i => [i.name, i.item.replace('https://aakashpriyadarshi.com', '')]);
+  assert.deepEqual(crumbs('book/index.html'), [['Home', '/'], ['The book', '/book']]);
+  assert.deepEqual(crumbs('developer/projects/wevory/index.html'), [['Home', '/'], ['Developer', '/developer'], ['Wevory', '/developer/projects/wevory']]);
+  assert.equal(crumbs('quotes/2023-10-27-smile-and-cry/index.html')[1][0], 'Thoughts');
+  assert.equal(ld('index.html').some(n => n['@type'] === 'BreadcrumbList'), false, 'no breadcrumb on the home page');
+  const faq = ld('index.html').find(n => n['@type'] === 'FAQPage');
+  const home = fs.readFileSync(path.join(DIST, 'index.html'), 'utf8');
+  assert.equal(faq.mainEntity.length, (home.match(/<details class="faq/g) || []).length, 'FAQ data matches the visible questions');
+  for (const q of faq.mainEntity) { assert.ok(home.includes(q.name.replace(/'/g, '&#39;')) || home.includes(q.name)); assert.doesNotMatch(q.acceptedAnswer.text, /<|&#39;/); }
+  assert.match(home, /<meta name="robots" content="index, follow, max-image-preview:large, max-snippet:-1">/);
+  assert.match(fs.readFileSync(path.join(DIST, 'journal/index.html'), 'utf8'), /<meta name="robots" content="noindex, follow">/);
+  assert.match(ld('index.html').find(n => n['@type'] === 'Person').description, /A Happy Man Who Didn't Cry/);
+  for (const d of fs.readdirSync(path.join(DIST, 'quotes'))) { const f = path.join(DIST, 'quotes', d, 'index.html'); if (fs.existsSync(f)) assert.equal((fs.readFileSync(f, 'utf8').match(/<h1/g) || []).length, 1, d); }
+  for (const f of ['events/index.html', 'press/index.html']) assert.match(fs.readFileSync(path.join(DIST, f), 'utf8'), /<meta name="description" content="[^"]{110,}"/, f);
+});
+
+test('the italic display font is preloaded only on pages whose main heading uses it', () => {
+  const pre = f => /rel="preload" href="\/assets\/fonts\/fraunces-italic\.woff2"/.test(fs.readFileSync(path.join(DIST, f), 'utf8'));
+  assert.equal(pre('index.html'), true); assert.equal(pre('privacy/index.html'), false); assert.equal(pre('developer/index.html'), false);
+});

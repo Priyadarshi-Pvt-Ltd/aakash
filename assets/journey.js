@@ -45,7 +45,7 @@
   }
   var ticking = false;
   window.addEventListener('scroll', function () { if (ticking) return; ticking = true; requestAnimationFrame(function () { ticking = false; sweep(); }); }, { passive: true });
-  setInterval(sweep, 1000);
+  var sweepTimer = setInterval(function () { sweep(); if (!pending.length) clearInterval(sweepTimer); }, 1000);
   var src = tl.getAttribute('data-motion');
   new Promise(function (res, rej) {
     if (window.Motion) return res(window.Motion);

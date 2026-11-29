@@ -681,14 +681,16 @@ details.faq p{margin:14px 0 0;color:var(--muted)}
 .foot-scene{position:absolute;inset:0;overflow:hidden;pointer-events:none}
 .foot-lamp{position:absolute;left:max(8px,calc(50% - 720px));bottom:64px;width:230px}
 .foot-art{display:block;width:100%;height:auto;color:var(--accent)}
-.fl-lines{opacity:.3}
+.foot-lamp .fl-lines{position:absolute;inset:0;opacity:.3}
 .fl-light{animation:lampglow 7s ease-in-out infinite}
 @keyframes lampglow{0%,100%{opacity:1}46%{opacity:.86}50%{opacity:.7}54%{opacity:.9}}
-.foot-fog{position:absolute;left:0;right:0;bottom:0;height:min(300px,70%);-webkit-mask-image:linear-gradient(transparent,#000 45%);mask-image:linear-gradient(transparent,#000 45%)}
-.foot-fog i{position:absolute;top:0;bottom:0;left:0;width:200%;background-repeat:repeat-x;background-size:50% 100%;will-change:transform,opacity}
-.foot-fog i:nth-child(1){background-image:radial-gradient(ellipse 22% 38% at 18% 78%,rgba(196,206,230,.13),transparent),radial-gradient(ellipse 30% 30% at 58% 88%,rgba(196,206,230,.10),transparent),radial-gradient(ellipse 18% 26% at 88% 70%,rgba(196,206,230,.09),transparent);animation:fogdrift 70s linear infinite,fogbreath 23s ease-in-out infinite}
-.foot-fog i:nth-child(2){background-image:radial-gradient(ellipse 26% 30% at 36% 92%,rgba(210,214,228,.11),transparent),radial-gradient(ellipse 20% 42% at 74% 80%,rgba(210,214,228,.08),transparent);animation:fogdrift 110s linear infinite reverse,fogbreath 31s ease-in-out -9s infinite}
-.foot-fog-lit{left:0;right:0;top:0;bottom:0;height:auto;-webkit-mask-image:none;mask-image:none;clip-path:polygon(29% 21%,33% 21%,64% 99.5%,7% 99.5%)}
+/* Fog: two wide strips that only ever move (transform) and fade (opacity), so the browser slides ready-made layers
+   instead of repainting. No masks; the gradients fade out by themselves. */
+.foot-fog{position:absolute;left:0;right:0;bottom:0;height:min(240px,60%)}
+.foot-fog i{position:absolute;top:0;bottom:0;left:0;width:200%;background-repeat:repeat-x;background-size:50% 100%}
+.foot-fog i:nth-child(1){background-image:radial-gradient(ellipse 22% 34% at 18% 82%,rgba(196,206,230,.13),transparent),radial-gradient(ellipse 30% 28% at 58% 92%,rgba(196,206,230,.10),transparent),radial-gradient(ellipse 18% 24% at 88% 76%,rgba(196,206,230,.09),transparent);animation:fogdrift 70s linear infinite,fogbreath 23s ease-in-out infinite}
+.foot-fog i:nth-child(2){background-image:radial-gradient(ellipse 26% 28% at 36% 96%,rgba(210,214,228,.11),transparent),radial-gradient(ellipse 20% 36% at 74% 84%,rgba(210,214,228,.08),transparent);animation:fogdrift 110s linear infinite reverse,fogbreath 31s ease-in-out -9s infinite}
+.foot-fog-lit{left:0;right:0;top:0;bottom:0;height:auto;clip-path:polygon(29% 21%,33% 21%,64% 99.5%,7% 99.5%)}
 .foot-fog-lit i:nth-child(1){background-size:25% 100%;background-image:radial-gradient(ellipse 30% 30% at 25% 70%,rgba(255,214,150,.34),transparent),radial-gradient(ellipse 24% 24% at 72% 45%,rgba(255,214,150,.24),transparent);animation-duration:38s,13s}
 .foot-fog-lit i:nth-child(2){background-size:25% 100%;background-image:radial-gradient(ellipse 28% 26% at 50% 88%,rgba(255,224,170,.3),transparent),radial-gradient(ellipse 20% 30% at 90% 60%,rgba(255,224,170,.2),transparent);animation-duration:55s,17s}
 @keyframes fogdrift{to{transform:translateX(-50%)}}
@@ -719,3 +721,9 @@ details.faq p{margin:14px 0 0;color:var(--muted)}
 .b3-motes i{position:absolute;left:var(--x);bottom:0;width:var(--s);height:var(--s);border-radius:50%;background:#ffd896;box-shadow:0 0 8px 2px rgba(255,200,120,.55);opacity:0;animation:mote var(--d) linear var(--w) infinite}
 @keyframes mote{0%{transform:translate(0,0);opacity:0}15%{opacity:.9}70%{opacity:.6}100%{transform:translate(18px,-340px);opacity:0}}
 @media (prefers-reduced-motion:reduce){.b3-motes{display:none}}
+/* ===== Keep animation cheap =====
+   Looping animations stop while their section is off-screen (site.js adds .idle), and the hero's light specks only
+   exist while the book is open. Nothing changes visually; the browser just stops doing work nobody can see. */
+.idle,.idle *{animation-play-state:paused!important}
+.book3d:not(.is-open) .b3-motes{display:none}
+.book3d.touched .b3-hint svg,.book3d.is-open .b3-hint svg{animation:none}
