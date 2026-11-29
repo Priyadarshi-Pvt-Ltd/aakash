@@ -408,6 +408,21 @@
     paint();
   });
 
+  /* ---------- footer cover: where it waits on the sign-up card ---------- */
+  (function () {
+    var fb = doc.querySelector('.site-footer .foot-book'), card = doc.querySelector('main > #newsletter:last-child .cta-band');
+    if (!fb || !card) return;
+    var top = function (n) { var y = 0; while (n) { y += n.offsetTop; n = n.offsetParent; } return y; };
+    var left = function (n) { var x = 0; while (n) { x += n.offsetLeft; n = n.offsetParent; } return x; };
+    var place = function () {
+      if (!fb.offsetHeight) return;
+      fb.style.setProperty('--hy', Math.round(top(card) + card.offsetHeight / 2 - (top(fb) + fb.offsetHeight / 2)) + 'px');
+      fb.style.setProperty('--hx', Math.round(left(card) + card.offsetWidth - 28 - (left(fb) + fb.offsetWidth)) + 'px');
+    };
+    place(); window.addEventListener('resize', place); window.addEventListener('load', place);
+    if ('ResizeObserver' in window) new ResizeObserver(place).observe(card);
+  })();
+
   /* ---------- contact form ---------- */
   doc.querySelectorAll('form[data-contact]').forEach(function (form) {
     var card = form, stage = form.parentElement, t0 = Date.now(), started = false, ts = tsMount(form);

@@ -432,3 +432,36 @@ test('hero: a drag that is still going when the book opens ends, and the open bo
   assert.ok(Math.abs(((ry % 360) + 360) % 360) < 3 || Math.abs(((ry % 360) + 360) % 360 - 360) < 3, `faces the reader, got ${ry}`);
   assert.deepEqual(errors, []); await ctx.close();
 });
+
+test('footer: the cover waits in the vertical middle of the sign-up card with a dark caption, then rests in the footer', async () => {
+  const { page, ctx, errors } = await open('/', { width: 1440, height: 900 });
+  if (await page.evaluate(() => CSS.supports('animation-timeline: view()'))) {
+    await page.waitForFunction(() => document.querySelector('.foot-book').style.getPropertyValue('--hy') !== '');
+    await page.evaluate(() => document.querySelector('#newsletter .cta-band').scrollIntoView({ block: 'center' }));
+    await page.waitForFunction(() => { const c = document.querySelector('#newsletter .cta-band').getBoundingClientRect(), b = document.querySelector('.foot-book').getBoundingClientRect();
+      return Math.abs((c.top + c.height / 2) - (b.top + b.height / 2)) < 24 && b.right < c.right && b.top > c.top && b.bottom < c.bottom; }, null, { timeout: 4000 });
+    const ink = await page.evaluate(() => { const probe = document.createElement('i'); probe.style.color = 'var(--accent-ink)'; document.querySelector('.cta-band').append(probe); const v = getComputedStyle(probe).color; probe.remove(); return v; });
+    assert.equal(await page.evaluate(() => getComputedStyle(document.querySelector('.foot-book-cap')).color), ink, 'caption is dark on the gold card');
+    assert.equal(await page.evaluate(() => getComputedStyle(document.querySelector('.foot-more')).color), ink);
+    await page.evaluate(() => scrollTo(0, document.documentElement.scrollHeight));
+    await page.waitForFunction(() => Math.abs(new DOMMatrix(getComputedStyle(document.querySelector('.foot-book')).transform).m42) < 1, null, { timeout: 4000 });
+    assert.notEqual(await page.evaluate(() => getComputedStyle(document.querySelector('.foot-book-cap')).color), ink);
+  }
+  assert.deepEqual(errors, []); await ctx.close();
+});
+
+test('footer: the lamp is lit and fog drifts behind the links; reduced motion holds it still; developer footer has no scene', async () => {
+  const { page, ctx, errors } = await open('/', { width: 1440, height: 900 });
+  assert.equal(await page.locator('.foot-scene[aria-hidden="true"] .fl-light').count(), 1);
+  const s = await page.evaluate(() => ({ fog: getComputedStyle(document.querySelector('.foot-fog i')).animationName, pe: getComputedStyle(document.querySelector('.foot-scene')).pointerEvents }));
+  await page.locator('.foot-cols a').first().scrollIntoViewIfNeeded();
+  await page.waitForFunction(() => { const a = document.querySelector('.foot-cols a').getBoundingClientRect(), e = document.elementFromPoint(a.left + 3, a.top + 3); return e && e.tagName === 'A'; }, null, { timeout: 4000 });
+  s.over = 'A';
+  assert.match(s.fog, /fogdrift/); assert.equal(s.pe, 'none'); assert.equal(s.over, 'A', 'links stay clickable above the scene');
+  await ctx.close();
+  const r = await open('/', { reduce: true, width: 1440, height: 900 });
+  assert.equal(await r.page.evaluate(() => getComputedStyle(document.querySelector('.foot-fog i')).animationName), 'none');
+  await r.page.goto(srv.url + '/developer');
+  assert.equal(await r.page.locator('.foot-scene').count(), 0);
+  assert.deepEqual(errors.concat(r.errors), []); await r.ctx.close();
+});
