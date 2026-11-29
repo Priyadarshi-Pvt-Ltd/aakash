@@ -106,7 +106,7 @@ function footer(mode) {
     : [col('Read', [a('/book', 'The book'), a('/journal', 'Journal'), a('/quotes', 'Thoughts')]), col('About me', [a('/about', 'About'), a('/journey', 'Journey'), a('/press', 'Press'), a('/events', 'Events'), a('/contact', 'Contact')]), col('Connect', connect)];
   const book = dev ? '' : `<a class="foot-book" href="/book">${pic('book-cover', `Cover of ${B.title}`, { w: 640, h: 906 })}<span class="foot-book-cap"><span>${esc(REL)}</span><span class="foot-more">Discover the book</span></span></a>`;
   return `<footer class="site-footer"><div class="container foot-top">
-<div class="foot-sign"><p class="foot-name">Aakash <em>Priyadarshi</em></p><p class="foot-line">${dev ? 'AI has to be correct, not just confident.' : 'Stories that keep you reading all night.'}</p></div>
+<div class="foot-sign"><p class="foot-name">Aakash <em>Priyadarshi</em></p><p class="foot-line">${dev ? 'AI has to be correct, not just confident.' : 'What we carry, and never let anyone see.'}</p></div>
 <nav class="foot-cols" aria-label="Footer">${cols.join('')}</nav>
 ${book}</div>
 ${dev ? '' : footArt}
@@ -241,7 +241,7 @@ const home = page({
 <div class="hero-pin" data-hero-pin><section id="home" class="container hero-sec"><div class="split">
 <div class="stack">
 <p class="eyebrow in">Debut novella · <span style="white-space:nowrap">${esc(REL)}</span></p>
-<h1 class="h1">${words('Stories that keep you reading all night.', { load: true, hi: [5, 6], italic: true })}</h1>
+<h1 class="h1">${words('What we carry, and never let anyone see.', { load: true, hi: [4, 5, 6, 7], italic: true })}</h1>
 <p class="lead in d5" style="max-width:500px">I spend my days building AI systems and my nights writing fiction. My first book is a novella about silence, love, and the courage to heal.</p>
 <div class="row in d6"><a class="btn btn-primary" href="/book">Discover the book</a><a class="btn btn-ghost" href="#newsletter">Notify me at launch</a></div>
 <div class="row in" style="animation-delay:.84s;gap:14px">${pic('author-smile', 'Aakash smiling', { w: 52, h: 52, cls: '', eager: false }).replace('<img ', '<img style="width:52px;height:52px;border-radius:50%;object-fit:cover;border:2px solid var(--accent)" ')}<p class="muted" style="margin:0;font-size:14px">Written by <strong style="color:var(--fg)">Aakash Priyadarshi</strong></p></div>
