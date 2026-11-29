@@ -38,7 +38,7 @@ export function createShop(ctx) {
   const shopOn = !!(cfg.enabled && payReady && RZP_HOOK);
   // A signed-in admin may place orders before launch, but only with Razorpay test keys.
   const previewPay = payReady && MODE === 'test';
-  const publicOn = !!(cfg.enabled && store); // the catalogue, terms and applications follow the enabled switch
+  const publicOn = shopOn; // the catalogue and applications go public only when the whole shop is ready
   const HOLD = (cfg.holdMinutes || 30) * 60e3;
   const RETRY_MS = Number(ctx.env('OUTBOX_RETRY_MS', '60000')) || 60000, FLUSH_MS = Number(ctx.env('OUTBOX_INTERVAL_MS', '120000')) || 120000; // shorter only in tests
   const L = cfg.letters, P = cfg.partners;
@@ -432,6 +432,12 @@ export function createShop(ctx) {
         if (!pt || !(amount > 0)) return json(res, 400, { error: 'Choose a partner and a positive amount.' });
         store.addPayout(pt.id, amount, String(b.note || '').slice(0, 200));
         return json(res, 200, { ok: true });
+      }
+      if (p === 'outbox/retry') {
+        const n = store.retryNow(String(b.id || ''), String(b.kind || ''));
+        if (!n) return json(res, 404, { error: 'Nothing waiting to be sent.' });
+        await flush();
+        return json(res, 200, { ok: true, outbox: store.outboxOf(String(b.id)) });
       }
       if (p === 'application') {
         const a = store.application(Number(b.id)); if (!a) return json(res, 404, { error: 'Not found' });

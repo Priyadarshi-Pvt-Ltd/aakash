@@ -359,7 +359,7 @@ function readForm(req, limit = 4096) {
     req.on('error', () => no(fail('bad_request')));
   });
 }
-const LINK_MSG = 'If that address can sign in, a link is on its way. It works once, for 15 minutes.';
+const LINK_MSG = 'If that address can sign in, we’re sending a link now. It works once, for 15 minutes. If nothing arrives in a few minutes, check Updates and Spam, then try again.';
 const linkSends = new Map(); // sha(email) → timestamps of links actually sent in the last hour (failed sends don't count)
 async function authRequest(req, res) {
   if (!originOk(req)) return json(res, 403, { error: 'Forbidden' });
@@ -384,7 +384,10 @@ async function authRequest(req, res) {
   // An honest error when delivery fails. It can only reveal that an address is an admin while Resend is failing, and
   // the admin address is the public contact address anyway. Failed sends don't count towards the hourly limit.
   // Only admins (whose address is public anyway) get the honest failure; for partners the answer stays the generic one.
-  if (!r.ok) return ADMIN_EMAILS.has(email) ? json(res, 502, { error: 'The sign-in email couldn\'t be sent just now. Please try again in a minute.' }) : json(res, 200, { ok: true, message: LINK_MSG });
+  // Admins (whose address is public) get the honest failure. Everyone else gets the same conditional message as any
+  // address, which stays true when a send fails ("if nothing arrives, try again"); operators see the failure in the log.
+  if (!r.ok && !ADMIN_EMAILS.has(email)) { log('auth_send_failed', { status: r.status || null }); return json(res, 200, { ok: true, message: LINK_MSG }); }
+  if (!r.ok) return json(res, 502, { error: 'The sign-in email couldn\'t be sent just now. Please try again in a minute.' });
   recentSends.push(now); linkSends.set(key, recentSends);
   return json(res, 200, { ok: true, message: LINK_MSG });
 }

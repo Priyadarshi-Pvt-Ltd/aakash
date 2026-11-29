@@ -156,10 +156,10 @@ them, and place orders only with `rzp_test_` keys (with live keys the preview is
   arrives, exactly once. Orders remember the key mode: test orders never count against live stock, numbering, coupon
   limits or commission, and their emails say `[TEST]`. Unpaid checkouts hold stock (and one-use codes) for
   `holdMinutes`. A payment that arrives after an edition filled is kept but left unnumbered, logged as
-  `order_oversold_error` and flagged in the author's alert, to refund or fulfil.
+  `order_oversold_error` and flagged in the author's alert, to refund or fulfil. Cancelling a numbered order releases its number; the next paid box takes the lowest free number.
 - **Emails**: confirmation to the buyer (with their private order link), new-order alert to `CONTACT_TO`, a tracking
   email when an order is marked shipped. These are written to an outbox in the same transaction as the change and
-  retried with backoff (fixed idempotency keys) until Resend accepts them; the order detail shows their state. Also:
+  retried with backoff (fixed idempotency keys, capped at a few hours, never abandoned) until Resend accepts them; the order detail shows their state and has **Send now**. Also:
   the letter copy on request and partner invitations.
 - **Letters** (Collector's Box only): written after payment on the order page; unticked or empty = the generic letter
   from Aakash; "email me a copy" sends their text to them; editable until the order is packed; the text is deleted

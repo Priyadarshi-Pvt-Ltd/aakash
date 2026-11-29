@@ -303,8 +303,9 @@ test('shop: a box paid after the edition filled is kept, left unnumbered, and fl
   await fetch(srv.url + '/api/shop/webhook', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Razorpay-Signature': crypto.createHmac('sha256', HOOK_SECRET).update(body).digest('hex') }, body });
   const v = (await call('GET', `/api/shop/order?o=${heldBox.order}&k=${heldBox.access}`)).j;
   assert.equal(v.status, 'paid'); assert.equal(v.edition, null, 'never "number 4 of 3"');
-  await new Promise(r => setTimeout(r, 400));
-  const alert = mocks.state.resend.sent.find(m => m.body.subject.includes(heldBox.order) && m.body.subject.includes('New order'));
+  const isAlert = m => m.body.subject.includes(heldBox.order) && m.body.subject.includes('New order');
+  for (let i = 0; i < 50 && !mocks.state.resend.sent.some(isAlert); i++) await new Promise(r => setTimeout(r, 100)); // bounded wait for the outbox
+  const alert = mocks.state.resend.sent.find(isAlert);
   assert.match(alert.body.text, /EDITION FILLED/);
   assert.doesNotMatch(mocks.state.resend.sent.find(m => m.body.subject.endsWith(`${heldBox.order} confirmed`)).body.text, /number \d+ of/);
 });
@@ -358,7 +359,19 @@ test('shop: live keys make the admin preview read-only; no webhook secret keeps 
     assert.equal(r.status, 404, 'no live payment from the preview');
   } finally { await live.stop(); }
   const noHook = await startServer(env({ DATA_DIR: fs.mkdtempSync(path.join(os.tmpdir(), 'ap-shop-nohook-')), RAZORPAY_WEBHOOK_SECRET: '' }));
-  try { assert.equal((await fetch(noHook.url + '/book/buy')).status, 404); } finally { await noHook.stop(); }
+  try {
+    assert.equal((await fetch(noHook.url + '/book/buy')).status, 404);
+    assert.deepEqual((await (await fetch(noHook.url + '/api/shop/config')).json()).products, [], 'no public catalogue until the shop is fully ready');
+  } finally { await noHook.stop(); }
+  // payouts recorded during a test-key rehearsal never reduce live balances
+  const testPaid = (await call('GET', '/api/admin/partners', undefined, { cookie: ADMIN_COOKIE() })).j.partners.find(p => p.email === 'meera@example.com').stats.paid_out;
+  assert.ok(testPaid > 0);
+  const liveSame = await startServer(env({ RAZORPAY_KEY_ID: 'rzp_live_key' }));
+  try {
+    const lp = await (await fetch(liveSame.url + '/api/admin/partners', { headers: { Cookie: sessionFor(ADMIN) } })).json();
+    const m = lp.partners.find(p => p.email === 'meera@example.com');
+    assert.equal(m.stats.paid_out, 0); assert.equal(m.stats.orders, 0, 'test orders are not live sales');
+  } finally { await liveSame.stop(); }
 });
 
 test('shop: a damaged database never takes the site down', async () => {
@@ -371,4 +384,29 @@ test('shop: a damaged database never takes the site down', async () => {
     assert.ok(bad.logs.some(l => l.type === 'store_unavailable' && l.reason === 'open_failed'));
     assert.equal(fs.readFileSync(path.join(dir, 'shop.sqlite'), 'utf8').startsWith('this is not'), true, 'the file is left alone');
   } finally { await bad.stop(); }
+});
+
+test('shop: cancelling a numbered box gives its number back; the next paid box takes the lowest free number', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ap-shop-num-'));
+  const c = shopCfg(); c.products.find(p => p.id === 'collector').limit = 2; const f = path.join(dir, 'shop.json'); fs.writeFileSync(f, JSON.stringify(c));
+  const s2 = await startServer(env({ SHOP_CONFIG: f, DATA_DIR: dir })), prev = srv; srv = s2;
+  try {
+    const a = await buy({ product: 'collector', email: 'n1@example.com' }), b = await buy({ product: 'collector', email: 'n2@example.com' });
+    assert.deepEqual([a.view.edition, b.view.edition], [1, 2]);
+    assert.equal((await call('POST', '/api/shop/checkout', buyer({ product: 'collector' }))).status, 409);
+    await call('POST', '/api/admin/order', { id: a.order, status: 'cancelled' }, { cookie: ADMIN_COOKIE() });
+    const n = await buy({ product: 'collector', email: 'n3@example.com' });
+    assert.equal(n.view.edition, 1, 'number 1 is reused, never 3 of 2');
+  } finally { srv = prev; await s2.stop(); }
+});
+
+test('shop: an unsent email can be retried at once from the admin', async () => {
+  mocks.state.resend.failTimes = 1000;
+  const o = await buy({ email: 'later@example.com' });
+  const d1 = await call('GET', '/api/admin/order?id=' + o.order, undefined, { cookie: ADMIN_COOKIE() });
+  assert.equal(d1.j.outbox.find(x => x.kind === 'paid_buyer').sent_at, null);
+  mocks.state.resend.failTimes = 0;
+  const r = await call('POST', '/api/admin/outbox/retry', { id: o.order, kind: 'paid_buyer' }, { cookie: ADMIN_COOKIE() });
+  assert.equal(r.status, 200); assert.ok(r.j.outbox.find(x => x.kind === 'paid_buyer').sent_at);
+  assert.equal((await call('POST', '/api/admin/outbox/retry', { id: o.order, kind: 'paid_buyer' }, { cookie: ADMIN_COOKIE() })).status, 404, 'nothing left to send');
 });

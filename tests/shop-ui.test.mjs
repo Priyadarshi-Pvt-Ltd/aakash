@@ -178,11 +178,15 @@ test('letter page: a discarded long draft does not block the generic letter; typ
   await page.click('[data-letter-form] button[type=submit]');
   await page.waitForFunction(() => /letter from Aakash/.test(document.querySelector('[data-letter-form] .form-status').textContent));
   // a slow save: keep typing while it is in flight
-  await page.route('**/api/shop/letter', async r => { await new Promise(x => setTimeout(x, 700)); await r.continue(); });
+  // hold the save explicitly: release it only after the extra typing is done
+  let release, seen; const gate = new Promise(r => { release = r; }), intercepted = new Promise(r => { seen = r; });
+  await page.route('**/api/shop/letter', async r => { seen(); await gate; await r.continue(); });
   await page.check('[name=personal]');
   await page.fill('#letter-text', 'First thought.');
   await page.click('[data-letter-form] button[type=submit]');
+  await intercepted;
   await page.locator('#letter-text').pressSequentially(' And another.');
+  release();
   await page.waitForFunction(() => /Your letter is saved/.test(document.querySelector('[data-letter-form] .form-status').textContent));
   assert.equal(await page.inputValue('#letter-text'), 'First thought. And another.', 'newer typing survives the save');
   assert.deepEqual(errors, []); await ctx.close();

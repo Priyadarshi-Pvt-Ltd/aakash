@@ -36,7 +36,8 @@ CREATE TABLE IF NOT EXISTS clicks (
   UNIQUE (code, day, visitor)
 );
 CREATE TABLE IF NOT EXISTS payouts (
-  id INTEGER PRIMARY KEY, partner_id INTEGER NOT NULL REFERENCES partners(id), amount_paise INTEGER NOT NULL, note TEXT, at INTEGER NOT NULL
+  id INTEGER PRIMARY KEY, partner_id INTEGER NOT NULL REFERENCES partners(id), amount_paise INTEGER NOT NULL, note TEXT, at INTEGER NOT NULL,
+  mode TEXT NOT NULL DEFAULT 'test'
 );
 CREATE TABLE IF NOT EXISTS applications (
   id INTEGER PRIMARY KEY, name TEXT NOT NULL, email TEXT NOT NULL, handles TEXT NOT NULL, audience TEXT, message TEXT,
@@ -101,6 +102,8 @@ export async function openStore({ dataDir, prod, log = () => {} }) {
     setStatus: (id, status, extra = {}) => {
       if (extra.notify) { const n = extra.notify; delete extra.notify; return tx(() => { store.setStatus(id, status, extra); store.queue(id, n); })(); }
       const stamp = { packed: 'packed_at', shipped: 'shipped_at', delivered: 'delivered_at', cancelled: 'cancelled_at' }[status];
+      // A cancelled box gives its number back, so reservations and numbering always count the same boxes.
+      if (status === 'cancelled') { const o = store.order(id); if (o && o.edition_no) { q('UPDATE orders SET edition_no = NULL WHERE id = ?').run(id); store.logOrder(id, 'number_released', '#' + o.edition_no); } }
       q(`UPDATE orders SET status = :status, updated_at = :now${stamp ? `, ${stamp} = COALESCE(${stamp}, :now)` : ''}, courier = COALESCE(:courier, courier), tracking = COALESCE(:tracking, tracking), note = COALESCE(:note, note) WHERE id = :id`)
         .run({ id, status, now: Date.now(), courier: extra.courier ?? null, tracking: extra.tracking ?? null, note: extra.note ?? null });
     },
@@ -109,9 +112,12 @@ export async function openStore({ dataDir, prod, log = () => {} }) {
     couponUses: (code, holdSince) => q(`SELECT COUNT(*) AS n FROM orders WHERE mode = ? AND coupon = ? AND (status IN ('paid','packed','shipped','delivered') OR (status = 'pending' AND created_at >= ?))`).get(mode, code, holdSince).n,
     // ---- outbox ----
     queue: (orderId, kind) => q('INSERT OR IGNORE INTO outbox (order_id, kind, created_at, next_at) VALUES (?, ?, ?, ?)').run(orderId, kind, Date.now(), Date.now()),
-    due: now => q('SELECT * FROM outbox WHERE sent_at IS NULL AND next_at <= ? AND attempts < 12 ORDER BY id LIMIT 20').all(now),
+    // Never given up on: after the backoff reaches its cap, an unsent email is retried every few hours, and the admin
+    // can retry it at once from the order.
+    due: now => q('SELECT * FROM outbox WHERE sent_at IS NULL AND next_at <= ? ORDER BY next_at, id LIMIT 20').all(now),
+    retryNow: (orderId, kind) => q('UPDATE outbox SET next_at = ?, attempts = 0 WHERE order_id = ? AND kind = ? AND sent_at IS NULL').run(Date.now(), orderId, kind).changes,
     outboxSent: (id, status) => q('UPDATE outbox SET sent_at = ?, last_status = ?, attempts = attempts + 1 WHERE id = ?').run(Date.now(), status, id),
-    outboxFailed: (id, status, attempts, base = 60e3) => q('UPDATE outbox SET attempts = attempts + 1, last_status = ?, next_at = ? WHERE id = ?').run(status, Date.now() + Math.min(6 * 3600e3, base * 2 ** attempts), id),
+    outboxFailed: (id, status, attempts, base = 60e3) => q('UPDATE outbox SET attempts = attempts + 1, last_status = ?, next_at = ? WHERE id = ?').run(status, Date.now() + Math.min(6 * 3600e3, base * 2 ** Math.min(attempts, 20)), id),
     outboxOf: orderId => q('SELECT kind, attempts, sent_at, last_status FROM outbox WHERE order_id = ? ORDER BY id').all(orderId),
     // ---- letters ----
     letter: orderId => q('SELECT * FROM letters WHERE order_id = ?').get(orderId),
@@ -143,13 +149,13 @@ export async function openStore({ dataDir, prod, log = () => {} }) {
         COALESCE(SUM(commission_paise),0) AS commission,
         COALESCE(SUM(CASE WHEN status = 'delivered' THEN commission_paise ELSE 0 END),0) AS payable
         FROM orders WHERE mode = ? AND partner_id = ? AND status IN ('paid','packed','shipped','delivered')`).get(mode, id);
-      const paid = q('SELECT COALESCE(SUM(amount_paise),0) AS n FROM payouts WHERE partner_id = ?').get(id).n;
+      const paid = q('SELECT COALESCE(SUM(amount_paise),0) AS n FROM payouts WHERE partner_id = ? AND mode = ?').get(id, mode).n;
       return { clicks, ...o, paid_out: paid, balance: o.payable - paid };
     },
     partnerOrders: id => q(`SELECT id, created_at, status, product, qty, subtotal_paise - discount_paise AS sales_paise, commission_paise, coupon
       FROM orders WHERE mode = ? AND partner_id = ? AND status IN ('paid','packed','shipped','delivered','cancelled') ORDER BY created_at DESC LIMIT 200`).all(mode, id),
-    addPayout: (partnerId, amount, note) => q('INSERT INTO payouts (partner_id, amount_paise, note, at) VALUES (?, ?, ?, ?)').run(partnerId, amount, note, Date.now()),
-    payouts: partnerId => q('SELECT amount_paise, note, at FROM payouts WHERE partner_id = ? ORDER BY at DESC').all(partnerId),
+    addPayout: (partnerId, amount, note) => q('INSERT INTO payouts (partner_id, amount_paise, note, at, mode) VALUES (?, ?, ?, ?, ?)').run(partnerId, amount, note, Date.now(), mode),
+    payouts: partnerId => q('SELECT amount_paise, note, at FROM payouts WHERE partner_id = ? AND mode = ? ORDER BY at DESC').all(partnerId, mode),
     // ---- applications ----
     insertApplication: a => q('INSERT INTO applications (name, email, handles, audience, message, at) VALUES (:name, :email, :handles, :audience, :message, :now)').run({ ...a, now: Date.now() }).lastInsertRowid,
     applications: () => q('SELECT * FROM applications ORDER BY at DESC LIMIT 300').all(),
@@ -162,7 +168,11 @@ export async function openStore({ dataDir, prod, log = () => {} }) {
     const o = store.order(id);
     if (!o || o.status !== 'pending' && o.status !== 'cancelled' || o.paid_at) return { changed: false, order: o };
     let edition = null, over = false;
-    if (limit) { const next = q(`SELECT COUNT(*) AS n FROM orders WHERE mode = ? AND product = ? AND edition_no IS NOT NULL`).get(o.mode, o.product).n + 1; if (next <= limit) edition = next; else over = true; }
+    if (limit) {
+      const used = new Set(q(`SELECT edition_no AS n FROM orders WHERE mode = ? AND product = ? AND edition_no IS NOT NULL`).all(o.mode, o.product).map(r => r.n));
+      for (let n = 1; n <= limit; n++) if (!used.has(n)) { edition = n; break; }
+      over = edition === null;
+    }
     q(`UPDATE orders SET status = 'paid', paid_at = :now, updated_at = :now, rzp_payment = :payment, edition_no = :edition, cancelled_at = NULL WHERE id = :id`)
       .run({ id, now: Date.now(), payment, edition });
     store.logOrder(id, 'paid', payment);
