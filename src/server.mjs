@@ -351,6 +351,7 @@ function readForm(req, limit = 4096) {
   });
 }
 const LINK_MSG = 'If that address can sign in, a link is on its way. It works once, for 15 minutes.';
+const linkSends = new Map(); // sha(email) → timestamps of links actually sent in the last hour (failed sends don't count)
 async function authRequest(req, res) {
   if (!originOk(req)) return json(res, 403, { error: 'Forbidden' });
   if (limited('authreq:' + clientIp(req), 5, 15 * 60e3)) return json(res, 429, { error: 'Too many requests. Please wait a few minutes and try again.' });
@@ -358,14 +359,21 @@ async function authRequest(req, res) {
   try { email = str(await readJson(req, 2048), 'email', 254).trim().toLowerCase(); } catch (e) { return json(res, e.status || 400, { error: 'Please enter a valid email address.' }); }
   if (!EMAIL.test(email)) return json(res, 400, { error: 'Please enter a valid email address.' });
   if (!AUTH_ON) { log('auth_not_configured', {}); return json(res, 503, { error: 'Sign-in is not set up yet.' }); }
+  // Checked before the address, so the answer is the same for everyone while email is unavailable.
+  if (!RESEND_KEY || !resendReady) { log('auth_mail_unavailable', { key: !!RESEND_KEY, ready: resendReady }); return json(res, 503, { error: 'Sign-in emails can\'t be sent right now. Please try again later.' }); }
+  const key = sha(email), now = Date.now(), recentSends = (linkSends.get(key) || []).filter(t => now - t < 3600e3);
   // Same answer whether or not the address may sign in, so the form cannot be used to discover admin addresses.
-  if (!ADMIN_EMAILS.has(email) || limited('authmail:' + sha(email), 5, 3600e3)) { log('auth_request', { sent: false }); await sleep(150 + Math.random() * 250); return json(res, 200, { ok: true, message: LINK_MSG }); }
+  if (!ADMIN_EMAILS.has(email) || recentSends.length >= 5) { log('auth_request', { sent: false }); await sleep(150 + Math.random() * 250); return json(res, 200, { ok: true, message: LINK_MSG }); }
   const n = crypto.randomBytes(16).toString('base64url');
   const link = `${CANONICAL.origin}/admin/auth?t=${sealAuth(LINK_KEY, { e: email, n, x: Date.now() + LINK_TTL, k: 'l' })}`;
   const text = `Here is your link to sign in to the admin area of ${CANONICAL.host}:\n\n${link}\n\nIt works once, for the next 15 minutes. If you didn't ask for it, you can ignore this email; nobody can sign in without it.`;
   const html = `<div style="font-family:system-ui,sans-serif;font-size:15px;line-height:1.6;color:#1a1c24"><p>Here is your link to sign in to the admin area of ${escHtml(CANONICAL.host)}.</p><p><a href="${escHtml(link)}" style="display:inline-block;padding:10px 18px;border-radius:999px;background:#12141C;color:#F2B35B;text-decoration:none;font-weight:600">Sign in</a></p><p style="color:#666;font-size:13px">It works once, for the next 15 minutes. If you didn't ask for it, you can ignore this email; nobody can sign in without it.</p></div>`;
-  const r = RESEND_KEY && resendReady ? await sendMail({ to: [email], subject: 'Your sign-in link', text, html, idem: sha('auth|' + n) }) : { ok: false, status: 0 };
+  const r = await sendMail({ to: [email], subject: 'Your sign-in link', text, html, idem: sha('auth|' + n) });
   log('auth_request', { sent: r.ok, status: r.status || null });
+  // An honest error when delivery fails. It can only reveal that an address is an admin while Resend is failing, and
+  // the admin address is the public contact address anyway. Failed sends don't count towards the hourly limit.
+  if (!r.ok) return json(res, 502, { error: 'The sign-in email couldn\'t be sent just now. Please try again in a minute.' });
+  recentSends.push(now); linkSends.set(key, recentSends);
   return json(res, 200, { ok: true, message: LINK_MSG });
 }
 async function authVerify(req, res) {

@@ -564,6 +564,7 @@ test('admin: signed-out visitors get the sign-in page, never the tools; admin pa
   const r = await page('/admin');
   assert.equal(r.status, 200);
   const h = await r.text();
+  assert.equal((h.match(/<main\b/g) || []).length, 1, 'one main landmark');
   assert.match(h, /Email me a sign-in link/); assert.doesNotMatch(h, /Signed in as/);
   assert.equal(r.headers.get('cache-control'), 'no-store'); assert.match(r.headers.get('x-robots-tag'), /noindex/);
   const s = await page('/admin/signature');
@@ -615,7 +616,8 @@ test('admin: tampered, expired, wrong-purpose and cross-site attempts are refuse
   assert.match(await forged({ e: ADMIN, x: Date.now() + 60e3, k: 's' }), /Signed in as/, 'a valid session works');
   assert.doesNotMatch(await forged({ e: ADMIN, x: Date.now() - 1, k: 's' }), /Signed in as/, 'expired session');
   assert.doesNotMatch(await forged({ e: ADMIN, n: 'x', x: Date.now() + 60e3, k: 'l' }), /Signed in as/, 'a link token is not a session');
-  assert.doesNotMatch(await page('/admin', '__Host-ap_admin=' + sealAs('session', { e: ADMIN, x: Date.now() + 60e3, k: 's' }).replace(/.$/, c => c === 'A' ? 'B' : 'A')).then(r => r.text()), /Signed in as/, 'tampered session');
+  const session = sealAs('session', { e: ADMIN, x: Date.now() + 60e3, k: 's' }), i = session.lastIndexOf('.') + 1; // the first signature character is all signature bits
+  assert.doesNotMatch(await page('/admin', '__Host-ap_admin=' + session.slice(0, i) + (session[i] === 'A' ? 'B' : 'A') + session.slice(i + 1)).then(r => r.text()), /Signed in as/, 'tampered session');
 });
 
 test('admin: signing out clears the cookie; requests are rate limited', async () => {
@@ -624,4 +626,14 @@ test('admin: signing out clears the cookie; requests are rate limited', async ()
   const ip = nextIp(); let last;
   for (let i = 0; i < 6; i++) last = await post('/api/auth/request', { email: 'someone@example.com' }, { ip });
   assert.equal(last.status, 429);
+});
+
+test('admin: when the sign-in email fails, the answer says so and the failed attempts do not use up the hourly limit', async () => {
+  mocks.state.resend.failTimes = 100;
+  const failed = await post('/api/auth/request', { email: ADMIN });
+  assert.equal(failed.status, 502); assert.match(failed.j.error, /couldn't be sent/);
+  for (let i = 0; i < 5; i++) await post('/api/auth/request', { email: ADMIN });
+  mocks.state.resend.failTimes = 0;
+  const ok = await requestLink();
+  assert.equal(ok.r.status, 200); assert.equal(ok.sent.length, 1, 'still allowed after failed attempts');
 });

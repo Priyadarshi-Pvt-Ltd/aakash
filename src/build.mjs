@@ -984,7 +984,7 @@ const contactPage = mode => page({
 const adminPage = (route, title, body, { signedIn = true } = {}) => page({
   route, title: `${title} — Admin`, desc: 'Private admin area.', noindex: true, bare: true,
   body: `<header class="adm-bar"><div class="container adm-bar-in"><a class="adm-brand" href="/admin">Aakash Priyadarshi <span>Admin</span></a>${signedIn ? `<nav class="adm-nav" aria-label="Admin"><a href="/admin">Home</a><a href="/admin/signature">Email signature</a><form method="post" action="/api/auth/logout"><button type="submit" class="btn btn-ghost adm-out">Sign out</button></form></nav>` : '<a class="adm-back" href="/">Back to the website</a>'}</div></header>
-<main class="adm-main">${body}</main>${script('admin.js')}`
+<div class="adm-main">${body}</div>${script('admin.js')}`
 });
 const adminLogin = adminPage('/admin/login', 'Sign in', `<section class="container adm-narrow">
 <p class="eyebrow">Private</p><h1 class="h2">Sign in</h1>
