@@ -149,7 +149,9 @@ const bool = (b, k) => { const v = b[k]; if (v === undefined || v === null) retu
 const num = (b, k) => { const v = b[k]; if (v === undefined || v === null) return 0; if (typeof v !== 'number' || !Number.isFinite(v)) throw fail('bad_field'); return v; };
 function originOk(req) {
   const o = req.headers.origin;
-  if (!o) return !IS_PROD || req.headers['sec-fetch-site'] === 'same-origin';
+  // Browsers send "Origin: null" for some same-origin form posts (privacy settings, no-referrer pages). Treat it like a
+  // missing Origin: trusted only when the browser itself says the request came from this site.
+  if (!o || o === 'null') return !IS_PROD || req.headers['sec-fetch-site'] === 'same-origin';
   if (ORIGINS.has(o)) return true;
   return !IS_PROD && DEV_ORIGIN.test(o);
 }
@@ -337,7 +339,7 @@ function sendAdmin(req, res, name, status = 200, swap = s => s) {
   const entry = load(path.join(DIST, '.admin', name + '.html'));
   if (!entry) return json(res, 500, { error: 'Server error' });
   const body = Buffer.from(swap(entry.body.toString('utf8')));
-  res.writeHead(status, { ...SECURITY, 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store', 'X-Robots-Tag': 'noindex, nofollow', 'Referrer-Policy': 'no-referrer', 'Content-Length': body.length });
+  res.writeHead(status, { ...SECURITY, 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store', 'X-Robots-Tag': 'noindex, nofollow', 'Referrer-Policy': 'same-origin', 'Content-Length': body.length });
   res.end(req.method === 'HEAD' ? undefined : body);
 }
 function readForm(req, limit = 4096) {
@@ -355,9 +357,11 @@ const linkSends = new Map(); // sha(email) → timestamps of links actually sent
 async function authRequest(req, res) {
   if (!originOk(req)) return json(res, 403, { error: 'Forbidden' });
   if (limited('authreq:' + clientIp(req), 5, 15 * 60e3)) return json(res, 429, { error: 'Too many requests. Please wait a few minutes and try again.' });
-  let email;
-  try { email = str(await readJson(req, 2048), 'email', 254).trim().toLowerCase(); } catch (e) { return json(res, e.status || 400, { error: 'Please enter a valid email address.' }); }
+  let email, token;
+  try { const b = await readJson(req, 6144); email = str(b, 'email', 254).trim().toLowerCase(); token = str(b, 'turnstile', 4096); } catch (e) { return json(res, e.status || 400, { error: 'Please enter a valid email address.' }); }
   if (!EMAIL.test(email)) return json(res, 400, { error: 'Please enter a valid email address.' });
+  const ts = await turnstileOk(token, 'login', clientIp(req));
+  if (!ts.ok) { log(ts.reason === 'not_configured' ? 'auth_blocked_config' : 'auth_blocked', { reason: ts.reason }); return json(res, 403, { error: BOT_MSG, code: 'turnstile' }); }
   if (!AUTH_ON) { log('auth_not_configured', {}); return json(res, 503, { error: 'Sign-in is not set up yet.' }); }
   // Checked before the address, so the answer is the same for everyone while email is unavailable.
   if (!RESEND_KEY || !resendReady) { log('auth_mail_unavailable', { key: !!RESEND_KEY, ready: resendReady }); return json(res, 503, { error: 'Sign-in emails can\'t be sent right now. Please try again later.' }); }
@@ -365,7 +369,7 @@ async function authRequest(req, res) {
   // Same answer whether or not the address may sign in, so the form cannot be used to discover admin addresses.
   if (!ADMIN_EMAILS.has(email) || recentSends.length >= 5) { log('auth_request', { sent: false }); await sleep(150 + Math.random() * 250); return json(res, 200, { ok: true, message: LINK_MSG }); }
   const n = crypto.randomBytes(16).toString('base64url');
-  const link = `${CANONICAL.origin}/admin/auth?t=${sealAuth(LINK_KEY, { e: email, n, x: Date.now() + LINK_TTL, k: 'l' })}`;
+  const link = `${CANONICAL.origin}/login/verify?t=${sealAuth(LINK_KEY, { e: email, n, x: Date.now() + LINK_TTL, k: 'l' })}`;
   const text = `Here is your link to sign in to the admin area of ${CANONICAL.host}:\n\n${link}\n\nIt works once, for the next 15 minutes. If you didn't ask for it, you can ignore this email; nobody can sign in without it.`;
   const html = `<div style="font-family:system-ui,sans-serif;font-size:15px;line-height:1.6;color:#1a1c24"><p>Here is your link to sign in to the admin area of ${escHtml(CANONICAL.host)}.</p><p><a href="${escHtml(link)}" style="display:inline-block;padding:10px 18px;border-radius:999px;background:#12141C;color:#F2B35B;text-decoration:none;font-weight:600">Sign in</a></p><p style="color:#666;font-size:13px">It works once, for the next 15 minutes. If you didn't ask for it, you can ignore this email; nobody can sign in without it.</p></div>`;
   const r = await sendMail({ to: [email], subject: 'Your sign-in link', text, html, idem: sha('auth|' + n) });
@@ -377,7 +381,7 @@ async function authRequest(req, res) {
   return json(res, 200, { ok: true, message: LINK_MSG });
 }
 async function authVerify(req, res) {
-  if (!originOk(req)) { res.writeHead(403, SECURITY); return res.end(); }
+  if (!originOk(req)) { log('auth_verify', { ok: false, reason: 'origin' }); return sendAdmin(req, res, 'link-error', 403); }
   if (limited('authver:' + clientIp(req), 20, 15 * 60e3)) return sendAdmin(req, res, 'link-error', 429);
   let t; try { t = (await readForm(req)).get('t'); } catch (e) { return sendAdmin(req, res, 'link-error', e.status || 400); }
   const d = openAuth(LINK_KEY, t);
@@ -389,18 +393,27 @@ async function authVerify(req, res) {
 }
 function authLogout(req, res) {
   if (!originOk(req)) { res.writeHead(403, SECURITY); return res.end(); }
-  res.writeHead(303, { ...SECURITY, Location: '/admin', 'Cache-Control': 'no-store', 'Set-Cookie': sessionCookie('', 0) });
+  res.writeHead(303, { ...SECURITY, Location: '/login', 'Cache-Control': 'no-store', 'Set-Cookie': sessionCookie('', 0) });
   res.end();
 }
-function adminRoute(req, res, url) {
+const redirect = (res, to) => { res.writeHead(303, { ...SECURITY, Location: to, 'Cache-Control': 'no-store' }); res.end(); };
+// /login is the one sign-in address for the site (admin now, other accounts later); /admin/* holds the private tools.
+function loginRoute(req, res, url) {
   const p = url.pathname;
-  if (p === '/admin/auth') {
+  if (p === '/login/verify') {
     const t = url.searchParams.get('t'), d = openAuth(LINK_KEY, t);
     if (!d || d.k !== 'l' || usedLinks.has(d.n)) return sendAdmin(req, res, 'link-error', 400);
     return sendAdmin(req, res, 'confirm', 200, s => s.replace('__TOKEN__', t)); // t matched TOKEN_SHAPE: only URL-safe characters
   }
+  if (p !== '/login' && p !== '/login/') return sendFile(req, res, load(path.join(DIST, '404.html')), 404, { 'Cache-Control': 'no-store' });
+  if (adminOf(req)) return redirect(res, '/admin');
+  return sendAdmin(req, res, 'login');
+}
+function adminRoute(req, res, url) {
+  const p = url.pathname;
+  if (p === '/admin/auth') return redirect(res, '/login/verify' + url.search); // links emailed before the move to /login
   const who = adminOf(req);
-  if (!who) return sendAdmin(req, res, 'login', p === '/admin' ? 200 : 401);
+  if (!who) return redirect(res, '/login');
   if (p === '/admin') return sendAdmin(req, res, 'index', 200, s => s.replace('__EMAIL__', escHtml(who)));
   if (p === '/admin/signature') return sendAdmin(req, res, 'signature');
   return sendFile(req, res, load(path.join(DIST, '404.html')), 404, { 'Cache-Control': 'no-store' });
@@ -754,6 +767,7 @@ const server = http.createServer(async (req, res) => {
     if (host.startsWith('www.')) { res.writeHead(301, { Location: 'https://' + host.slice(4) + req.url, ...SECURITY }); return res.end(); }
     if (Object.hasOwn(REDIRECTS, p)) { res.writeHead(301, { Location: REDIRECTS[p] + url.search, ...SECURITY }); return res.end(); }
     if (p.length > 1 && p.endsWith('/')) { res.writeHead(301, { Location: p.replace(/\/+$/, '') + url.search, ...SECURITY }); return res.end(); }
+    if (p === '/login' || p.startsWith('/login/')) return loginRoute(req, res, url);
     if (p === '/admin' || p.startsWith('/admin/')) return adminRoute(req, res, url);
     const file = resolve(p);
     const entry = file && load(file);
