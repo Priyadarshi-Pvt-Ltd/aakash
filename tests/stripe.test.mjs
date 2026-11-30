@@ -167,3 +167,32 @@ test('stripe: with no payment keys, or a provider chosen without its keys, check
     assert.equal(mocks.state.calls.some(x => x.svc === 'razorpay' || (x.svc === 'stripe' && x.method === 'POST')), false);
   } finally { await none.stop(); await pick.stop(); await dropSchema(dbName(tmp + '-none')); await dropSchema(dbName(tmp + '-pick')); }
 });
+
+test('stripe: a box stays reserved for as long as its Stripe page can still take the payment, even past a shorter hold', async () => {
+  // holdMinutes is 0.01 (under a second); a Stripe page lasts at least 30 minutes, so the hold must follow the page.
+  const file = path.join(tmp, 'shop-hold.json'), c = shopCfg(); c.holdMinutes = 0.01; fs.writeFileSync(file, JSON.stringify(c));
+  const key = tmp + '-hold', s = await startServer(env({ SHOP_CONFIG: file, DATA_DIR: key }));
+  try {
+    const boxes = [];
+    for (let i = 0; i < 3; i++) { const r = await call(s, 'POST', '/api/shop/checkout', buyer({ product: 'collector', email: `hold${i}@example.com` })); assert.equal(r.status, 200); boxes.push(r.j); }
+    const created = Date.now();
+    await sleep(1200); // well past the configured hold
+    const late = await call(s, 'POST', '/api/shop/checkout', buyer({ product: 'collector', email: 'hold-late@example.com' }));
+    assert.equal(late.status, 409, 'the three open payment pages still hold all three boxes');
+    const sess = sessionOf(boxes[0]);
+    assert.ok(sess.expires_at * 1000 < created + 33 * 60e3 + 5000, 'the page closes before the reservation is released (31 min page, 33 min hold)');
+    assert.match(late.j.error, /released after 33 minutes/);
+  } finally { await s.stop(); await dropSchema(dbName(key)); }
+});
+
+test('stripe: a Stripe API address that is not HTTPS is refused, so the key is never sent in clear text', async () => {
+  const key = tmp + '-plain', s = await startServer(env({ STRIPE_API_BASE: 'http://api.example.com', DATA_DIR: key }));
+  try {
+    assert.ok(s.logs.some(l => l.msg === 'payments_refused' || l.event === 'payments_refused' || JSON.stringify(l).includes('payments_refused')), 'logged at start-up');
+    const a = await call(s, 'GET', '/api/admin/settings', undefined, { cookie: ADMIN_COOKIE() });
+    assert.equal(a.j.provider, null); assert.equal(a.j.selling, false);
+    assert.ok(a.j.blockers.some(b => /STRIPE_API_BASE is not an https/.test(b)), JSON.stringify(a.j.blockers));
+    assert.equal((await call(s, 'POST', '/api/shop/checkout', buyer())).status, 404, 'nothing is sold');
+    assert.equal(mocks.state.calls.some(x => x.svc === 'stripe'), false);
+  } finally { await s.stop(); await dropSchema(dbName(key)); }
+});

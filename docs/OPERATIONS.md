@@ -188,7 +188,7 @@ place orders only with test keys (`sk_test_…` / `rzp_test_…`; with live keys
   no SDK, no Stripe script on the site) for the exact total; the buyer pays there and returns to the order page; the
   order is marked paid only when Stripe reports that session paid for this order's amount and currency, either on the
   return or through the signed webhook (`Stripe-Signature`, five-minute tolerance). The order's access key is kept in the
-  buyer's browser and never sent to Stripe. An expired, unpaid session releases its reservation at once. With
+  buyer's browser and never sent to Stripe. An expired, unpaid session releases its reservation at once. A Stripe page stays open at least 31 minutes, so with Stripe connected the stock hold is at least 33 minutes (a unit stays reserved while it can still be paid for). `STRIPE_API_BASE` / `RAZORPAY_API_BASE` (tests only) must be `https://` (or a loopback address); anything else switches that provider off, so a key is never sent in clear text. With
   **Razorpay**, it creates the Razorpay order; the browser opens Razorpay Checkout; the order is marked paid only when
   the HMAC signature checks out **and** Razorpay reports the payment captured (an authorised payment is captured for
   the exact amount), or when a signed webhook for a captured payment arrives. Either way, exactly once. Each order

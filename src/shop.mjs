@@ -44,7 +44,13 @@ export async function createShop(ctx) {
   const RZP_API = ctx.env('RAZORPAY_API_BASE', 'https://api.razorpay.com');
   const STRIPE_KEY = ctx.env('STRIPE_SECRET_KEY'), STRIPE_HOOK = ctx.env('STRIPE_WEBHOOK_SECRET');
   const STRIPE_API = ctx.env('STRIPE_API_BASE', 'https://api.stripe.com');
-  const rzpKeys = !!(RZP_ID && RZP_SECRET), stripeKeys = !!STRIPE_KEY;
+  // A secret key is only ever sent over HTTPS. Plain HTTP is accepted for a local test endpoint (loopback) and nothing else;
+  // any other address switches that provider off and says so.
+  const safeBase = u => /^https:\/\/[^/]/i.test(u) || /^http:\/\/(127\.0\.0\.1|localhost|\[::1\])(:\d+)?(\/|$)/i.test(u);
+  const rzpBaseOk = safeBase(RZP_API), stripeBaseOk = safeBase(STRIPE_API);
+  if (RZP_ID && !rzpBaseOk) log('payments_refused', { provider: 'razorpay', reason: 'api_base_not_https' });
+  if (STRIPE_KEY && !stripeBaseOk) log('payments_refused', { provider: 'stripe', reason: 'api_base_not_https' });
+  const rzpKeys = !!(RZP_ID && RZP_SECRET && rzpBaseOk), stripeKeys = !!(STRIPE_KEY && stripeBaseOk);
   // Which provider takes new payments: PAYMENT_PROVIDER when set (stripe or razorpay), otherwise Stripe if its key is set, then Razorpay.
   // Nothing is taken until the chosen provider's keys are in Railway. Orders keep the provider they were made with.
   const WANT = String(ctx.env('PAYMENT_PROVIDER', '') || '').trim().toLowerCase();
@@ -81,6 +87,8 @@ export async function createShop(ctx) {
   const blockers = () => [
     ...(cfg.visible ? [] : ['Shop pages are switched off, so nobody can reach the checkout.']),
     ...(store ? [] : ['Storage for orders is not connected (DATABASE_URL, the Railway Postgres database).']),
+    ...(STRIPE_KEY && !stripeBaseOk ? ['STRIPE_API_BASE is not an https:// address, so the Stripe key is not used. Remove it from Railway.'] : []),
+    ...(RZP_ID && !rzpBaseOk ? ['RAZORPAY_API_BASE is not an https:// address, so the Razorpay keys are not used. Remove it from Railway.'] : []),
     ...(PROVIDER ? [] : ['No payment provider is connected: add the Stripe keys (or, once approved, the Razorpay keys) in Railway. See the setup checklist.']),
     ...(PROVIDER === 'stripe' && !stripeKeys ? ['PAYMENT_PROVIDER is stripe, but the Stripe secret key is not set in Railway (STRIPE_SECRET_KEY).'] : []),
     ...(PROVIDER === 'razorpay' && !rzpKeys ? ['PAYMENT_PROVIDER is razorpay, but the Razorpay keys are not set in Railway (RAZORPAY_KEY_ID, RAZORPAY_KEY_SECRET).'] : []),
@@ -98,7 +106,11 @@ export async function createShop(ctx) {
   const publicOn = () => showcase(); // with Shop pages off, only the author can open them; checkout cannot sell without them (see blockers)
   const joinOpen = () => !!(store && showcase() && P.open);
   const termsReady = () => cfg.shipDays > 0 && cfg.returnDays > 0;
-  const HOLD = (cfg.holdMinutes || 30) * 60e3;
+  // How long an unpaid checkout keeps its units (and one-use codes). A Stripe payment page can't close sooner than 30 minutes,
+  // so with Stripe connected the hold always outlasts the page (plus two minutes): a unit stays reserved for as long as it can be paid for.
+  const BASE_HOLD = (cfg.holdMinutes || 30) * 60e3;
+  const STRIPE_TTL = Math.min(86000, Math.max(31 * 60, Math.ceil(BASE_HOLD / 1000))); // seconds; Stripe allows 30 minutes to 24 hours
+  const HOLD = stripeKeys ? Math.max(BASE_HOLD, (STRIPE_TTL + 120) * 1000) : BASE_HOLD;
   const RETRY_MS = Number(ctx.env('OUTBOX_RETRY_MS', '60000')) || 60000, FLUSH_MS = Number(ctx.env('OUTBOX_INTERVAL_MS', '120000')) || 120000, SETTINGS_MS = Number(ctx.env('SETTINGS_REFRESH_MS', '60000')) || 60000; // shorter only in tests
   const CLAIM_MS = 15 * 60e3, HOLD_AFTER_MS = 20 * 3600e3; // an email is not sent again by itself after 20 hours: Resend remembers a key for 24
   const retailerUrl = name => ((site.book.retailers || []).find(r => r.name === name) || {}).url || '';
@@ -212,7 +224,7 @@ export async function createShop(ctx) {
       return true;
     });
     if (reserved === 'coupon') return json(res, 409, { error: 'That code has just been fully used.', fields: { coupon: 'That code has just been fully used.' } });
-    if (!reserved) return json(res, 409, { error: 'Sorry, the last ones are reserved or sold. Please check back: unpaid reservations are released after ' + (cfg.holdMinutes || 30) + ' minutes.', code: 'sold_out' });
+    if (!reserved) return json(res, 409, { error: 'Sorry, the last ones are reserved or sold. Please check back: unpaid reservations are released after ' + Math.ceil(HOLD / 60e3) + ' minutes.', code: 'sold_out' });
     const unavailable = async (step, status) => {
       await store.setStatus(id, 'cancelled', { note: 'payment order could not be created' }); await store.logOrder(id, PROVIDER + '_error', String(status));
       log('checkout_error', { step, status });
@@ -221,7 +233,7 @@ export async function createShop(ctx) {
     if (PROVIDER === 'stripe') {
       // Stripe's hosted payment page. The buyer comes back to the order page; the access key stays in their browser (never sent to Stripe),
       // and the confirmation email carries the full link. The page lasts at least as long as the stock hold (Stripe allows 30 minutes to 24 hours).
-      const origin = CANONICAL.origin, ttl = Math.min(86000, Math.max(31 * 60, Math.ceil(HOLD / 1000)));
+      const origin = CANONICAL.origin, ttl = STRIPE_TTL;
       const s = await stripe('POST', '/v1/checkout/sessions', {
         mode: 'payment', client_reference_id: id, customer_email: f.email,
         line_items: [{ quantity: 1, price_data: { currency: cfg.currency.toLowerCase(), unit_amount: q.total,
