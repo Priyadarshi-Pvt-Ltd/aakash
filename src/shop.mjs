@@ -87,8 +87,9 @@ export async function createShop(ctx) {
   const blockers = () => [
     ...(cfg.visible ? [] : ['Shop pages are switched off, so nobody can reach the checkout.']),
     ...(store ? [] : ['Storage for orders is not connected (DATABASE_URL, the Railway Postgres database).']),
-    ...(STRIPE_KEY && !stripeBaseOk ? ['STRIPE_API_BASE is not an https:// address, so the Stripe key is not used. Remove it from Railway.'] : []),
-    ...(RZP_ID && !rzpBaseOk ? ['RAZORPAY_API_BASE is not an https:// address, so the Razorpay keys are not used. Remove it from Railway.'] : []),
+    // A refused address matters only for the provider that would take payments; the other one is not used.
+    ...(STRIPE_KEY && !stripeBaseOk && (PROVIDER === 'stripe' || !PROVIDER) ? ['STRIPE_API_BASE is not an https:// address, so the Stripe key is not used. Remove it from Railway.'] : []),
+    ...(RZP_ID && !rzpBaseOk && (PROVIDER === 'razorpay' || !PROVIDER) ? ['RAZORPAY_API_BASE is not an https:// address, so the Razorpay keys are not used. Remove it from Railway.'] : []),
     ...(PROVIDER ? [] : ['No payment provider is connected: add the Stripe keys (or, once approved, the Razorpay keys) in Railway. See the setup checklist.']),
     ...(PROVIDER === 'stripe' && !stripeKeys ? ['PAYMENT_PROVIDER is stripe, but the Stripe secret key is not set in Railway (STRIPE_SECRET_KEY).'] : []),
     ...(PROVIDER === 'razorpay' && !rzpKeys ? ['PAYMENT_PROVIDER is razorpay, but the Razorpay keys are not set in Railway (RAZORPAY_KEY_ID, RAZORPAY_KEY_SECRET).'] : []),
@@ -341,7 +342,7 @@ export async function createShop(ctx) {
   // Stripe: the return from the hosted page carries the Checkout Session id; Stripe itself is asked whether it is paid, and for how much.
   async function confirmStripe(o, b, res) {
     const sid = typeof b.stripe_session === 'string' ? b.stripe_session : '';
-    if (!STRIPE_KEY || !sid || sid !== o.rzp_order) { log('confirm_rejected', { order: o.id }); await store.logOrder(o.id, 'bad_session');
+    if (!STRIPE_KEY || !stripeBaseOk || !sid || sid !== o.rzp_order) { log('confirm_rejected', { order: o.id }); await store.logOrder(o.id, 'bad_session');
       return json(res, 400, { error: 'We couldn’t confirm this payment. If you were charged, it will be confirmed automatically within a few minutes, or refunded.' }); }
     const s = await stripeSession(sid);
     const v = stripePaid(s, o);
@@ -365,6 +366,7 @@ export async function createShop(ctx) {
     out.append(key, String(v)); return out;
   };
   async function stripe(method, p, params, idem) {
+    if (!STRIPE_KEY || !stripeBaseOk) return { ok: false, status: 0, data: null }; // the key is never sent to a refused address
     for (let attempt = 0; ; attempt++) {
       let r = null, data = null;
       try {
@@ -403,6 +405,7 @@ export async function createShop(ctx) {
   const rzpAuth = () => ({ Authorization: 'Basic ' + Buffer.from(RZP_ID + ':' + RZP_SECRET).toString('base64') });
   async function captured(paymentId, o) {
     if (!/^pay_[A-Za-z0-9]{1,40}$/.test(paymentId)) return { ok: false, reason: 'bad_id' };
+    if (!rzpBaseOk) return { ok: false, reason: 'api_base_refused' }; // the order stays pending until the address is corrected
     const r = await call(RZP_API, 'GET', '/v1/payments/' + paymentId, null, rzpAuth(), { label: 'razorpay', retries: 1 });
     const pay = r.ok && r.data;
     if (!pay || pay.order_id !== o.rzp_order || pay.amount !== o.total_paise) return { ok: false, reason: r.ok ? 'mismatch' : 'lookup_' + r.status };

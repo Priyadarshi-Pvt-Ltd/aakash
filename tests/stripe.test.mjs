@@ -196,3 +196,13 @@ test('stripe: a Stripe API address that is not HTTPS is refused, so the key is n
     assert.equal(mocks.state.calls.some(x => x.svc === 'stripe'), false);
   } finally { await s.stop(); await dropSchema(dbName(key)); }
 });
+
+test('stripe: a refused address for the unused provider does not stop the one in use', async () => {
+  const key = tmp + '-other', s = await startServer(env({ RAZORPAY_KEY_ID: 'rzp_test_other', RAZORPAY_KEY_SECRET: 'other', RAZORPAY_API_BASE: 'http://api.example.com', DATA_DIR: key }));
+  try {
+    const a = await call(s, 'GET', '/api/admin/settings', undefined, { cookie: ADMIN_COOKIE() });
+    assert.equal(a.j.provider, 'stripe'); assert.deepEqual(a.j.blockers, []); assert.equal(a.j.selling, true);
+    assert.equal((await call(s, 'POST', '/api/shop/checkout', buyer())).status, 200, 'Stripe still sells');
+    assert.equal(mocks.state.calls.some(x => x.svc === 'razorpay'), false);
+  } finally { await s.stop(); await dropSchema(dbName(key)); }
+});
