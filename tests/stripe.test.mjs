@@ -138,7 +138,7 @@ test('stripe: the admin setup checklist says what is connected without showing a
   assert.match(r.j.blockers.join('\n'), /Live Stripe credentials are required for public checkout/);
   const step = id => r.j.setup.find(x => x.id === id);
   assert.equal(step('storage').done, true);
-  assert.equal(step('stripe').done, true); assert.deepEqual(step('stripe').have, { STRIPE_SECRET_KEY: true, STRIPE_WEBHOOK_SECRET: true });
+  assert.equal(step('stripe').done, true); assert.deepEqual(step('stripe').have, { STRIPE_TEST_SECRET_KEY: false, STRIPE_TEST_WEBHOOK_SECRET: false, STRIPE_SECRET_KEY: true, STRIPE_WEBHOOK_SECRET: true, STRIPE_MODE: false });
   assert.ok(step('stripe').steps.some(x => x.includes(ORIGIN + '/api/shop/stripe-webhook')), 'the exact webhook address');
   assert.equal(step('razorpay').done, false); assert.equal(step('razorpay').optional, true, 'Razorpay is optional while Stripe is in use');
   assert.ok(step('razorpay').steps.some(x => x.includes(ORIGIN + '/api/shop/webhook')));
@@ -261,4 +261,51 @@ test('stripe and razorpay: after a restart with a non-HTTPS API address, an exis
     assert.equal(w.status, 202); assert.equal(w.j.status, 'pending');
     assert.equal(mocks.state.calls.some(x => x.svc === 'razorpay'), false, 'the Razorpay keys were not sent');
   } finally { await s?.stop(); await r?.stop(); await dropSchema(dbName(sk)); await dropSchema(dbName(rk)); }
+});
+
+test('stripe: sandbox and live credentials sit side by side; STRIPE_MODE picks one, and every order keeps using its own', async () => {
+  const both = { STRIPE_SECRET_KEY: 'rk_live_side_by_side', STRIPE_WEBHOOK_SECRET: 'whsec_live_side', STRIPE_TEST_SECRET_KEY: 'sk_test_sandbox_side', STRIPE_TEST_WEBHOOK_SECRET: 'whsec_sandbox_side' };
+  const key = tmp + '-both'; let s = null;
+  const hook = (srv2, body, secret) => { const x = signed(body, { secret }); return call(srv2, 'POST', '/api/shop/stripe-webhook', undefined, { raw: x.raw, headers: x.headers, origin: null }); };
+  try {
+    // With a sandbox key present and no STRIPE_MODE, the sandbox takes payments (the live key is kept, unused).
+    s = await startServer(env({ ...both, DATA_DIR: key }));
+    let a = (await call(s, 'GET', '/api/admin/settings', undefined, { cookie: ADMIN_COOKIE() })).j;
+    assert.equal(a.provider, 'stripe'); assert.equal(a.mode, 'test'); assert.equal(a.previewPay, true);
+    const st = a.setup.find(x => x.id === 'stripe');
+    assert.deepEqual(st.have, { STRIPE_TEST_SECRET_KEY: true, STRIPE_TEST_WEBHOOK_SECRET: true, STRIPE_SECRET_KEY: true, STRIPE_WEBHOOK_SECRET: true, STRIPE_MODE: false });
+    assert.match(st.steps[0], /In use now: sandbox/);
+    const c = (await checkout({ email: 'side@example.com' }, s)).j;
+    const made = mocks.state.calls.find(x => x.svc === 'stripe' && x.method === 'POST');
+    assert.equal(made.headers.authorization, 'Bearer sk_test_sandbox_side', 'the sandbox key creates the session');
+    const sess = sessionOf(c);
+    assert.equal((await hook(s, event('checkout.session.completed', markPaid(sess)), 'whsec_wrong')).status, 400);
+    assert.equal((await hook(s, event('checkout.session.completed', sess), 'whsec_sandbox_side')).status, 200, 'the sandbox endpoint’s secret is accepted');
+    assert.equal((await call(s, 'GET', `/api/shop/order?o=${c.order}&k=${c.access}`)).j.status, 'paid');
+    const c2 = (await checkout({ email: 'side2@example.com' }, s)).j;
+    await s.stop(); s = null;
+    // Launch: STRIPE_MODE=live switches new payments to the live key; the sandbox order made before still confirms with the sandbox key.
+    s = await startServer(env({ ...both, STRIPE_MODE: 'live', DATA_DIR: key }));
+    a = (await call(s, 'GET', '/api/admin/settings', undefined, { cookie: ADMIN_COOKIE() })).j;
+    assert.equal(a.mode, 'live'); assert.equal(a.previewPay, false); assert.deepEqual(a.blockers.filter(b => /secret|key/i.test(b)), []);
+    mocks.state.calls.length = 0;
+    const s2 = markPaid(sessionOf(c2));
+    assert.equal((await call(s, 'POST', '/api/shop/confirm', { order: c2.order, access: c2.access, stripe_session: s2.id })).status, 200);
+    const look = mocks.state.calls.find(x => x.svc === 'stripe' && x.method === 'GET');
+    assert.equal(look.headers.authorization, 'Bearer sk_test_sandbox_side', 'a sandbox session is looked up with the sandbox key, never the live one');
+    assert.equal((await hook(s, event('checkout.session.completed', s2), 'whsec_live_side')).status, 200, 'the live endpoint’s secret is accepted too');
+    assert.equal(JSON.stringify(a).includes('sk_test_sandbox_side') || JSON.stringify(a).includes('rk_live_side_by_side'), false, 'no key value in admin');
+  } finally { await s?.stop(); await dropSchema(dbName(key)); }
+});
+
+test('stripe: a live key put in the sandbox slot is refused, so a “test” can never charge real money', async () => {
+  const key = tmp + '-slot'; let s = null;
+  try {
+    s = await startServer(env({ STRIPE_SECRET_KEY: '', STRIPE_WEBHOOK_SECRET: '', STRIPE_TEST_SECRET_KEY: 'sk_live_wrong_slot', STRIPE_TEST_WEBHOOK_SECRET: 'whsec_x', DATA_DIR: key }));
+    const a = (await call(s, 'GET', '/api/admin/settings', undefined, { cookie: ADMIN_COOKIE() })).j;
+    assert.equal(a.previewPay, false); assert.equal(a.selling, false);
+    assert.ok(a.blockers.some(b => /STRIPE_TEST_SECRET_KEY holds a live key/.test(b)), JSON.stringify(a.blockers));
+    assert.equal((await checkout({}, s)).status !== 200, true);
+    assert.equal(mocks.state.calls.some(x => x.svc === 'stripe'), false, 'the live key was never used');
+  } finally { await s?.stop(); await dropSchema(dbName(key)); }
 });
