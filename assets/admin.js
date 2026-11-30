@@ -130,3 +130,171 @@
     });
   });
 })();
+
+/* Partner dashboard, admin orders and admin partners. Data comes from the JSON APIs; everything is escaped. */
+(function () {
+  'use strict';
+  var doc = document;
+  var $ = function (s, r) { return (r || doc).querySelector(s); };
+  var esc = function (s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); };
+  var inr = function (p) { var r = (p || 0) / 100; return '₹' + r.toLocaleString('en-IN', { minimumFractionDigits: r % 1 ? 2 : 0, maximumFractionDigits: 2 }); };
+  var day = function (t) { return t ? new Date(t).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' }) : ''; };
+  var when = function (t) { return t ? new Date(t).toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) : ''; };
+  var api = function (url, body) {
+    return fetch(url, body ? { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body), credentials: 'same-origin' } : { credentials: 'same-origin' })
+      .then(function (r) { if (r.status === 401) { location.href = '/login'; return new Promise(function () {}); } return r.json().catch(function () { return {}; }).then(function (j) { return { ok: r.ok, j: j }; }); });
+  };
+  var say = function (el, state, text) { if (!el) return; el.dataset.state = state; el.textContent = text; };
+  var statN = 0;
+  var stat = function (label, value, hint) { return '<div class="adm-stat" style="--i:' + (statN++ % 8) + '"><p class="adm-stat-v" data-count="' + esc(value) + '">' + esc(value) + '</p><p class="adm-stat-l">' + esc(label) + '</p>' + (hint ? '<p class="adm-stat-h">' + esc(hint) + '</p>' : '') + '</div>'; };
+  var copy = function (text, btn) {
+    var done = function () { var t = btn.textContent; btn.textContent = 'Copied'; btn.classList.remove('copied'); void btn.offsetWidth; btn.classList.add('copied'); setTimeout(function () { btn.textContent = t; }, 1500); };
+    if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(text).then(done, function () {}); else { var ta = doc.createElement('textarea'); ta.value = text; doc.body.appendChild(ta); ta.select(); try { doc.execCommand('copy'); done(); } catch (e) {} ta.remove(); }
+  };
+  // Numbers count up the first time a set of tiles appears; rows and cards arrive one after another.
+  var counted = typeof WeakSet === 'function' ? new WeakSet() : null;
+  var animateIn = function (root) {
+    if (!root) return;
+    Array.prototype.forEach.call(root.querySelectorAll('[data-count]'), function (el) { if (counted && counted.has(el)) return; if (counted) counted.add(el); if (window.apCountUp) window.apCountUp(el, el.getAttribute('data-count'), 900); });
+    Array.prototype.forEach.call(root.querySelectorAll('tbody tr'), function (tr, i) { tr.style.setProperty('--i', i); });
+    Array.prototype.forEach.call(root.querySelectorAll('.adm-code'), function (c, i) { c.style.setProperty('--i', i); });
+  };
+  var formData = function (f) { var d = {}; Array.prototype.forEach.call(f.elements, function (el) { if (!el.name) return; d[el.name] = el.type === 'checkbox' ? el.checked : el.value.trim(); }); return d; };
+
+  /* ---------- partner dashboard ---------- */
+  var pr = $('[data-partner]');
+  if (pr) {
+    var render = function (d) {
+      $('[data-p-hello]').textContent = 'Hello, ' + d.name.split(' ')[0] + '.';
+      $('[data-p-terms]').textContent = 'Your followers get ' + d.discountPct + '% off with your codes and link. You earn ' + d.commissionPct + '% of each sale.';
+      $('[data-p-off]').hidden = d.shopOn;
+      var s = d.stats;
+      $('[data-p-stats]').innerHTML = stat('Link visits', s.clicks) + stat('Orders', s.orders, s.units + ' copies') + stat('Sales through you', inr(s.sales)) + stat('Commission earned', inr(s.commission)) + stat('Payable now', inr(s.balance), 'delivered orders, minus payouts');
+      $('[data-p-codes]').innerHTML = d.codes.length ? d.codes.map(function (c) {
+        return '<div class="adm-code' + (c.active ? '' : ' off') + '"><p class="adm-code-c">' + esc(c.code) + '</p><p class="muted">' + esc(c.pct) + '% off · used ' + esc(c.uses) + '×' + (c.active ? '' : ' · paused') + '</p>' +
+          '<p class="adm-code-l">' + esc(c.link) + '</p><div class="adm-row"><button class="btn btn-ghost" type="button" data-copy-text="' + esc(c.link) + '">Copy link</button><button class="btn btn-ghost" type="button" data-copy-text="' + esc(c.code) + '">Copy code</button></div></div>';
+      }).join('') : '<p class="muted">Create your first code below. It also becomes your link: aakashpriyadarshi.com/r/YOURCODE.</p>';
+      $('[data-p-newcode]').hidden = d.codes.length >= d.maxCodes;
+      $('[data-p-orders] tbody').innerHTML = d.orders.length ? d.orders.map(function (o) { return '<tr><td>' + esc(day(o.created_at)) + '</td><td>' + esc(o.id) + '</td><td>' + esc(o.product) + (o.qty > 1 ? ' × ' + esc(o.qty) : '') + '</td><td>' + esc(o.status) + '</td><td>' + esc(inr(o.sales_paise)) + '</td><td>' + esc(o.status === 'cancelled' ? '—' : inr(o.commission_paise)) + '</td></tr>'; }).join('') : '<tr><td colspan="6" class="muted">No orders yet.</td></tr>';
+      animateIn(pr);
+      $('[data-p-payouts]').innerHTML = d.payouts.length ? '<ul class="adm-list">' + d.payouts.map(function (p) { return '<li>' + esc(day(p.at)) + ': ' + esc(inr(p.amount_paise)) + (p.note ? ' · ' + esc(p.note) : '') + '</li>'; }).join('') + '</ul>' : 'None yet.';
+    };
+    var loadP = function () { api('/api/partner/me').then(function (r) { if (r.ok) render(r.j); }); };
+    pr.addEventListener('click', function (e) { var b = e.target.closest('[data-copy-text]'); if (b) copy(b.getAttribute('data-copy-text'), b); });
+    var nc = $('[data-p-newcode]');
+    nc.addEventListener('submit', function (e) {
+      e.preventDefault(); var st = nc.querySelector('.form-status');
+      api('/api/partner/code', { code: nc.code.value.trim().toUpperCase() }).then(function (r) { if (r.ok) { nc.reset(); say(st, 'success', 'Code created.'); render(r.j); } else say(st, 'error', r.j.error || 'Could not create the code.'); });
+    });
+    loadP();
+  }
+
+  /* ---------- admin: orders ---------- */
+  var ao = $('[data-adm-orders]');
+  if (ao) {
+    var filters = {}, dlg = $('[data-order-dialog]'), detail = $('[data-order-detail]');
+    var loadO = function () {
+      var qs = Object.keys(filters).filter(function (k) { return filters[k]; }).map(function (k) { return k + '=' + encodeURIComponent(filters[k]); }).join('&');
+      api('/api/admin/orders' + (qs ? '?' + qs : '')).then(function (r) {
+        if (!r.ok) return;
+        var st = $('[data-shop-state]');
+        st.hidden = r.j.shopOn; st.textContent = r.j.shopOn ? '' : r.j.payReady ? 'The shop is not public yet. You can place test orders from the shop preview.' : 'The shop is off: it needs DATA_DIR, Razorpay keys and "enabled": true in content/shop.json.';
+        $('[data-summary]').innerHTML = Object.keys(r.j.summary).map(function (k) { var s = r.j.summary[k]; return stat(k === 'collector' ? 'Collector’s Boxes sold' : 'Hardcovers sold', s.limit ? s.sold + ' / ' + s.limit : s.sold); }).join('');
+        $('[data-orders] tbody').innerHTML = r.j.orders.length ? r.j.orders.map(function (o) {
+          return '<tr tabindex="0" data-id="' + esc(o.id) + '"><td>' + esc(when(o.created_at)) + '</td><td>' + esc(o.id) + (o.edition_no ? ' <span class="muted">#' + esc(o.edition_no) + '</span>' : '') + (o.mode === 'test' ? ' <span class="adm-pill">test</span>' : '') + '</td><td>' + esc(o.productName) + '</td><td>' + esc(o.qty) + '</td><td>' + esc(o.name) + '</td><td>' + esc(o.city) + '</td><td>' + esc(inr(o.total_paise)) + '</td><td><span class="adm-pill s-' + esc(o.status) + '">' + esc(o.status) + '</span></td></tr>';
+        }).join('') : '<tr><td colspan="8" class="muted">No orders yet.</td></tr>';
+        animateIn(ao);
+      });
+    };
+    var openOrder = function (id) {
+      api('/api/admin/order?id=' + encodeURIComponent(id)).then(function (r) {
+        if (!r.ok) return;
+        var o = r.j.order, l = r.j.letter;
+        var letter = o.product !== 'collector' ? '' : '<h3 class="h3 adm-h">Letter</h3>' + (!l || l.mode !== 'personal' ? '<p>Generic letter from Aakash' + (l ? '' : ' (no choice made yet)') + '.</p>' : l.purged_at ? '<p class="muted">Deleted after shipping, as promised.</p>' : '<div class="adm-letter">' + esc(l.body) + '</div><div class="adm-row"><button class="btn btn-ghost" type="button" data-print-letter>Print letter</button></div>');
+        detail.innerHTML = '<div class="adm-dialog-head"><h2 class="h3">' + esc(o.id) + (o.edition_no ? ' · Box #' + esc(o.edition_no) : '') + '</h2><button class="btn btn-ghost" type="button" data-close>Close</button></div>' +
+          '<p><span class="adm-pill s-' + esc(o.status) + '">' + esc(o.status) + '</span> ' + esc(o.productName) + ' × ' + esc(o.qty) + ' · ' + esc(inr(o.total_paise)) + (o.coupon ? ' · code ' + esc(o.coupon) + (o.partner ? ' (' + esc(o.partner) + ')' : '') : '') + '</p>' +
+          '<div class="adm-addr"><p><strong>' + esc(o.name) + '</strong><br>' + esc(o.addr1) + (o.addr2 ? '<br>' + esc(o.addr2) : '') + '<br>' + esc(o.city) + ', ' + esc(o.state) + ' ' + esc(o.pincode) + '<br>' + esc(o.country) + '</p><p>' + esc(o.phone) + '<br>' + esc(o.email) + '</p><button class="btn btn-ghost" type="button" data-copy-addr>Copy address</button></div>' +
+          letter +
+          '<h3 class="h3 adm-h">Update</h3><form class="adm-form" data-status-form><label class="adm-label">Status<select class="adm-input" name="status"><option value="' + esc(o.status) + '">' + esc(o.status) + ' (now)</option>' + r.j.next.map(function (n) { return '<option>' + esc(n) + '</option>'; }).join('') + '</select></label>' +
+          '<label class="adm-label">Courier<input class="adm-input" name="courier" value="' + esc(o.courier || '') + '" maxlength="60" placeholder="India Post, Delhivery…"></label><label class="adm-label">Tracking number<input class="adm-input" name="tracking" value="' + esc(o.tracking || '') + '" maxlength="80"></label>' +
+          '<label class="adm-label">Private note<input class="adm-input" name="note" value="' + esc(o.note || '') + '" maxlength="500"></label><button class="btn btn-primary" type="submit">Save</button><p class="form-status" role="status" aria-live="polite"></p><p class="muted adm-note">Marking an order shipped emails the customer the tracking number.</p></form>' +
+          '<h3 class="h3 adm-h">Emails</h3><ul class="adm-list" data-mails>' + (r.j.outbox || []).map(function (m) { return '<li>' + esc(m.kind.replace('_', ' ')) + ': ' + (m.sent_at ? 'sent ' + esc(when(m.sent_at)) : 'not sent yet (' + esc(m.attempts) + ' tries, retrying automatically) <button class="btn btn-ghost" type="button" data-retry-mail="' + esc(m.kind) + '">Send now</button>') + '</li>'; }).join('') + '</ul>' +
+          '<h3 class="h3 adm-h">History</h3><ul class="adm-list">' + r.j.log.map(function (x) { return '<li>' + esc(when(x.at)) + ' · ' + esc(x.kind) + (x.detail ? ': ' + esc(x.detail) : '') + '</li>'; }).join('') + '</ul>';
+        var addr = [o.name, o.addr1, o.addr2, o.city + ', ' + o.state + ' ' + o.pincode, o.country, o.phone].filter(Boolean).join('\n');
+        detail.querySelector('[data-close]').onclick = function () { dlg.close(); };
+        detail.querySelector('[data-copy-addr]').onclick = function (e) { copy(addr, e.target); };
+        var pl = detail.querySelector('[data-print-letter]');
+        // A blank window we write into ourselves (noopener would return no handle); the opener link is cut before printing.
+        if (pl) pl.onclick = function () { var w = window.open('', '_blank'); if (!w) return; try { w.opener = null; } catch (e) {} w.document.write('<!doctype html><title>Letter ' + esc(o.id) + '</title><body style="font:18px/1.7 Georgia,serif;max-width:34em;margin:3em auto;white-space:pre-wrap">' + esc(l.body) + '</body>'); w.document.close(); w.focus(); w.print(); };
+        // "Send now" refreshes only the email list, so unsaved edits in the form below are kept.
+        var mailList = function (box) { return (box || []).map(function (m) { return '<li>' + esc(m.kind.replace('_', ' ')) + ': ' + (m.sent_at ? 'sent ' + esc(when(m.sent_at)) : 'not sent yet (' + esc(m.attempts) + ' tries, retrying automatically) <button class="btn btn-ghost" type="button" data-retry-mail="' + esc(m.kind) + '">Send now</button>') + '</li>'; }).join(''); };
+        var mails = detail.querySelector('[data-mails]');
+        mails.addEventListener('click', function (e) {
+          var b = e.target.closest('[data-retry-mail]'); if (!b) return; b.disabled = true;
+          api('/api/admin/outbox/retry', { id: o.id, kind: b.getAttribute('data-retry-mail') }).then(function (r) { if (r.ok) mails.innerHTML = mailList(r.j.outbox); else b.disabled = false; });
+        });
+        var sf = detail.querySelector('[data-status-form]');
+        sf.addEventListener('submit', function (e) {
+          e.preventDefault(); var d = formData(sf); d.id = o.id; var st = sf.querySelector('.form-status'); say(st, '', 'Saving…');
+          api('/api/admin/order', d).then(function (r2) { if (r2.ok) { say(st, 'success', 'Saved.'); loadO(); setTimeout(function () { openOrder(o.id); }, 600); } else say(st, 'error', r2.j.error || 'Could not save.'); });
+        });
+        if (!dlg.open) dlg.showModal();
+      });
+    };
+    ao.addEventListener('change', function (e) { var f = e.target.closest('[data-filter]'); if (f) { filters[f.getAttribute('data-filter')] = f.value; loadO(); } });
+    $('[data-orders]').addEventListener('click', function (e) { var tr = e.target.closest('tr[data-id]'); if (tr) openOrder(tr.getAttribute('data-id')); });
+    $('[data-orders]').addEventListener('keydown', function (e) { var tr = e.target.closest('tr[data-id]'); if (tr && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); openOrder(tr.getAttribute('data-id')); } });
+    dlg.addEventListener('click', function (e) { if (e.target === dlg) dlg.close(); });
+    loadO();
+  }
+
+  /* ---------- admin: partners ---------- */
+  var ap = $('[data-adm-partners]');
+  if (ap) {
+    var pform = $('[data-partner-form]'), data = null;
+    var loadA = function () {
+      api('/api/admin/partners').then(function (r) {
+        if (!r.ok) return; data = r.j;
+        var names = {}; r.j.partners.forEach(function (p) { names[p.id] = p.name; });
+        $('[data-partners] tbody').innerHTML = r.j.partners.length ? r.j.partners.map(function (p) {
+          var s = p.stats;
+          return '<tr class="' + (p.active ? '' : 'off') + '"><td><strong>' + esc(p.name) + '</strong><br><span class="muted">' + esc(p.handle || '') + ' ' + esc(p.email) + '</span></td><td>' + (p.codes.map(function (c) { return esc(c.code); }).join(', ') || '<span class="muted">none yet</span>') + '</td>' +
+            '<td>' + esc(p.discount_pct) + '%</td><td>' + esc(p.commission_pct) + '%</td><td>' + esc(s.clicks) + '</td><td>' + esc(s.orders) + '</td><td>' + esc(inr(s.sales)) + '</td><td>' + esc(inr(s.balance)) + '</td>' +
+            '<td><button class="btn btn-ghost" type="button" data-toggle-partner="' + esc(p.id) + '" data-active="' + (p.active ? 1 : 0) + '">' + (p.active ? 'Pause' : 'Resume') + '</button></td></tr>';
+        }).join('') : '<tr><td colspan="9" class="muted">No partners yet.</td></tr>';
+        $('[data-partner-select]').innerHTML = r.j.partners.map(function (p) { return '<option value="' + esc(p.id) + '">' + esc(p.name) + ' (payable ' + esc(inr(p.stats.balance)) + ')</option>'; }).join('');
+        $('[data-coupons] tbody').innerHTML = r.j.coupons.length ? r.j.coupons.map(function (c) {
+          return '<tr class="' + (c.active ? '' : 'off') + '"><td><strong>' + esc(c.code) + '</strong></td><td>' + esc(c.partner_id ? names[c.partner_id] || '' : 'General') + '</td><td>' + esc(c.pct) + '%</td><td>' + esc(c.max_uses || '—') + '</td><td>' + esc(c.expires_at ? day(c.expires_at) : '—') + '</td>' +
+            '<td><button class="btn btn-ghost" type="button" data-toggle-coupon="' + esc(c.code) + '" data-active="' + (c.active ? 1 : 0) + '">' + (c.active ? 'Pause' : 'Resume') + '</button></td></tr>';
+        }).join('') : '<tr><td colspan="6" class="muted">No codes yet.</td></tr>';
+        var apps = r.j.applications.filter(function (a) { return a.status === 'new'; });
+        $('[data-applications]').innerHTML = apps.length ? apps.map(function (a) {
+          return '<div class="adm-app"><p><strong>' + esc(a.name) + '</strong> · ' + esc(a.email) + ' · ' + esc(day(a.at)) + '</p><p>' + esc(a.handles) + (a.audience ? ' · ' + esc(a.audience) : '') + '</p>' + (a.message ? '<p class="muted">' + esc(a.message) + '</p>' : '') +
+            '<div class="adm-row"><button class="btn btn-primary" type="button" data-approve="' + esc(a.id) + '">Approve…</button><button class="btn btn-ghost" type="button" data-decline="' + esc(a.id) + '">Decline</button></div></div>';
+        }).join('') : 'None waiting.';
+        animateIn(ap);
+      });
+    };
+    var submitTo = function (form, url, prep) {
+      form.addEventListener('submit', function (e) {
+        e.preventDefault(); var st = form.querySelector('.form-status'), d = formData(form); if (prep) prep(d); say(st, '', 'Saving…');
+        api(url, d).then(function (r) { if (r.ok) { say(st, 'success', 'Done.'); form.reset(); loadA(); } else say(st, 'error', r.j.error || 'Could not save.'); });
+      });
+    };
+    submitTo(pform, '/api/admin/partner', function (d) { d.discount_pct = Number(d.discount_pct); d.commission_pct = Number(d.commission_pct); d.code = d.code.toUpperCase(); if (!d.application) delete d.application; });
+    submitTo($('[data-payout-form]'), '/api/admin/payout', function (d) { d.amount = Number(d.amount); });
+    submitTo($('[data-coupon-form]'), '/api/admin/coupon', function (d) { d.pct = Number(d.pct); d.code = d.code.toUpperCase(); if (d.max_uses) d.max_uses = Number(d.max_uses); });
+    ap.addEventListener('click', function (e) {
+      var t = e.target.closest('button'); if (!t) return;
+      if (t.hasAttribute('data-toggle-partner')) api('/api/admin/partner/update', { id: Number(t.getAttribute('data-toggle-partner')), active: t.getAttribute('data-active') !== '1' }).then(loadA);
+      if (t.hasAttribute('data-toggle-coupon')) api('/api/admin/coupon', { code: t.getAttribute('data-toggle-coupon'), active: t.getAttribute('data-active') !== '1' }).then(loadA);
+      if (t.hasAttribute('data-decline')) api('/api/admin/application', { id: Number(t.getAttribute('data-decline')), status: 'declined' }).then(loadA);
+      if (t.hasAttribute('data-approve')) {
+        var a = data.applications.filter(function (x) { return String(x.id) === t.getAttribute('data-approve'); })[0]; if (!a) return;
+        pform.name.value = a.name; pform.email.value = a.email; pform.handle.value = (a.handles.match(/@[\w.]+/) || [''])[0]; pform.application.value = a.id;
+        $('[data-new-partner]').open = true; pform.scrollIntoView({ behavior: 'smooth', block: 'start' }); pform.code.focus();
+      }
+    });
+    loadA();
+  }
+})();

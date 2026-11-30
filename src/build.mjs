@@ -10,6 +10,7 @@ const pj = JSON.parse(fs.readFileSync(path.join(ROOT, 'content/projects.json'), 
 const QJ = JSON.parse(fs.readFileSync(path.join(ROOT, 'content/quotes.json'), 'utf8'));
 const ARCH = JSON.parse(fs.readFileSync(path.join(ROOT, 'content/architecture.json'), 'utf8'));
 const CAREER = JSON.parse(fs.readFileSync(path.join(ROOT, 'content/career.json'), 'utf8'));
+const SHOP = JSON.parse(fs.readFileSync(path.join(ROOT, 'content/shop.json'), 'utf8'));
 const PREVIEW_DRAFTS = process.env.BUILD_DRAFTS === '1'; // local review only: also renders journal drafts (noindex, never deployed)
 const B = site.book, P = site.person, URL0 = site.siteUrl.replace(/\/$/, '');
 const TODAY = new Date().toISOString().slice(0, 10);
@@ -983,7 +984,7 @@ const contactPage = mode => page({
    which the static file handler never serves) ---------------- */
 const adminPage = (route, title, body, { signedIn = true } = {}) => page({
   route, title: `${title} — Admin`, desc: 'Private admin area.', noindex: true, bare: true,
-  body: `<header class="adm-bar"><div class="container adm-bar-in"><a class="adm-brand" href="/admin">Aakash Priyadarshi <span>Admin</span></a>${signedIn ? `<nav class="adm-nav" aria-label="Admin"><a href="/admin">Home</a><a href="/admin/signature">Email signature</a><form method="post" action="/api/auth/logout"><button type="submit" class="btn btn-ghost adm-out">Sign out</button></form></nav>` : '<a class="adm-back" href="/">Back to the website</a>'}</div></header>
+  body: `<header class="adm-bar"><div class="container adm-bar-in"><a class="adm-brand" href="/admin">Aakash Priyadarshi <span>Admin</span></a>${signedIn ? `<nav class="adm-nav" aria-label="Admin"><a href="/admin">Home</a><a href="/admin/orders">Orders</a><a href="/admin/partners">Partners</a><a href="/admin/signature">Email signature</a><form method="post" action="/api/auth/logout"><button type="submit" class="btn btn-ghost adm-out">Sign out</button></form></nav>` : '<a class="adm-back" href="/">Back to the website</a>'}</div></header>
 <div class="adm-main">${body}</div>${script('admin.js')}`
 });
 /* Sign-in pages (/login): one quiet, lamp-lit card in the site's own type and colours, no admin chrome. */
@@ -1024,9 +1025,238 @@ const adminHome = adminPage('/admin', 'Admin', `<section class="container">
 <p class="muted">Signed in as <strong>__EMAIL__</strong>.</p>
 <div class="adm-tiles">
 <a class="adm-tile" href="/admin/signature"><h2 class="h3">Email signature</h2><p class="muted">Make an email signature with your photo or book, preview it, and copy it straight into Gmail.</p></a>
-<div class="adm-tile adm-soon"><h2 class="h3">Shop</h2><p class="muted">Collector's edition orders. Coming later.</p></div>
-<div class="adm-tile adm-soon"><h2 class="h3">Influencers</h2><p class="muted">Coupon codes and links for creators. Coming later.</p></div>
+<a class="adm-tile" href="/admin/orders"><h2 class="h3">Orders</h2><p class="muted">Hardcover and Collector's Box orders: addresses, letters, packing and tracking.</p></a>
+<a class="adm-tile" href="/admin/partners"><h2 class="h3">Partners</h2><p class="muted">Influencers, their codes and links, sales, commission and payouts. Applications too.</p></a>
+<a class="adm-tile" href="/book/buy"><h2 class="h3">Shop preview</h2><p class="muted">See the buy page as readers will. Only you can see it until the shop is switched on.</p></a>
 </div></section>`);
+/* ---------- shop, collector's letters and partners (served by the server only when switched on, or to a signed-in admin) ---------- */
+const shopFormats = SHOP.products;
+const shopPage = (route, title, desc, body, { index = false } = {}) => page({ route, title, desc, noindex: !index, body: body + script('shop.js') });
+// Each edition has a stage: the author's photo when one is set in shop.json ("image": "shop-collector" →
+// assets/img/shop-collector.jpg + .webp), otherwise an animated scene drawn in CSS around the real cover.
+const shopImg = p => p.image && ['jpg', 'webp'].every(x => fs.existsSync(path.join(ROOT, 'assets/img', `${p.image}.${x}`)));
+const coverImg = (cls = '') => pic('book-cover', '', { w: 640, h: 906, cls });
+const motes = n => `<span class="stg-motes" aria-hidden="true">${Array.from({ length: n }, (_, i) => `<i style="--x:${(8 + (i * 37) % 84)}%;--d:${(5.5 + (i * 1.3) % 3.4).toFixed(1)}s;--w:-${((i * 0.9) % 3).toFixed(1)}s;--s:${2 + (i % 3)}px"></i>`).join('')}</span>`;
+const stages = {
+  paperback: () => `<div class="stg stg-pb" aria-hidden="true"><span class="stg-glow"></span><span class="pb-book float">${coverImg()}<span class="pb-pages"></span></span><span class="stg-shadow"></span></div>`,
+  kindle: () => `<div class="stg stg-kd" aria-hidden="true"><span class="stg-glow"></span><span class="kd-device float"><span class="kd-screen">${coverImg()}<span class="kd-sheen"></span></span><span class="kd-bar"><i></i></span></span><span class="stg-shadow"></span></div>`,
+  hardcover: () => `<div class="stg stg-hc" aria-hidden="true"><span class="stg-glow"></span><span class="hc-book"><span class="hc-front">${coverImg()}<span class="hc-glare"></span></span><span class="hc-spine"></span><span class="hc-pages"></span><span class="hc-back"></span></span>
+<svg class="hc-sign" viewBox="0 0 220 70"><path d="M8 52c18-30 30-42 38-38s-14 40-4 40 22-34 30-34-6 30 4 30 18-22 26-22 2 18 10 18 14-12 22-12 4 10 12 10 20-8 30-14 22-6 34-12"/></svg><span class="stg-shadow"></span></div>`,
+  collector: () => `<div class="stg stg-box" aria-hidden="true" data-box><span class="stg-glow"></span>${motes(12)}
+<span class="bx"><span class="bx-inner"></span><span class="bx-light"></span><span class="bx-well"><span class="bx-book">${coverImg()}</span></span><span class="bx-front"><span class="bx-label">No. <b data-boxno>—</b> / ${esc(String((SHOP.products.find(x => x.id === 'collector') || {}).limit || 100))}</span></span><span class="bx-side"></span><span class="bx-lid"><span class="bx-mono">AP</span></span></span>
+<span class="bx-candle"><i class="bx-flame"></i></span><span class="bx-tag"><i></i>it's okay to feel</span><span class="stg-shadow"></span></div>`
+};
+const hasImg = name => !!name && ['jpg', 'webp'].every(x => fs.existsSync(path.join(ROOT, 'assets/img', `${name}.${x}`)));
+const LIMIT = String((SHOP.products.find(x => x.id === 'collector') || {}).limit || 100);
+// With a closed-box photo too, the box opens: the closed box lifts away and the open box is revealed from below.
+const unbox = p => `<div class="stg stg-box stg-unbox" data-box><span class="stg-glow" aria-hidden="true"></span>
+<span class="ub-frame"><span class="ub-open">${pic(p.image, `The ${p.edition || p.name}, open: ${(p.contents || []).slice(0, 4).join(', ')}`, { w: 1448, h: 1086, sizes: '(max-width:900px) 100vw, 55vw' })}</span><span class="ub-closed" aria-hidden="true">${pic(p.imageClosed, '', { w: 1254, h: 1254, sizes: '(max-width:900px) 100vw, 55vw' })}</span><span class="ub-light" aria-hidden="true"></span>${motes(12)}</span>
+<span class="ub-no" aria-hidden="true">No. <b data-boxno>—</b> / ${esc(LIMIT)}</span></div>`;
+const PHOTO_ALT = { paperback: 'The paperback edition', kindle: 'The book on a Kindle', hardcover: 'The hardcover edition' };
+const photoStage = p => `<div class="stg stg-photo stg-portrait msk"><span class="ph-in">${pic(p.image, `${PHOTO_ALT[p.id] || p.name} of ${B.title}`, { w: 1000, h: 1250, sizes: '(max-width:900px) 100vw, 33vw' })}</span><span class="ph-vig" aria-hidden="true"></span><span class="ph-sheen" aria-hidden="true"></span></div>`;
+const stageOf = p => shopImg(p) ? (hasImg(p.imageClosed) ? unbox(p) : photoStage(p)) : (stages[p.id] ? stages[p.id]() : '');
+// "Inside the box": the author's photos of the collector's edition, revealed as they scroll in.
+const insideBox = (() => {
+  const c = SHOP.products.find(x => x.id === 'collector'); const g = (c && c.gallery || []).filter(x => hasImg(x.image));
+  if (!g.length) return '';
+  const [first, ...rest] = g;
+  return `<section class="section unspoken" id="inside" aria-labelledby="inside-h"><div class="container">
+<div class="un-banner msk">${pic(first.image, first.alt, { w: first.w, h: first.h, sizes: '100vw' })}<span class="un-sheen" aria-hidden="true"></span></div>
+<header class="un-head"><p class="eyebrow rv">${esc(c.edition || c.name)}</p><h2 class="h2" id="inside-h">${words('What’s inside', {})} <em class="accent">${words('the box.', {})}</em></h2>
+<p class="lead muted rv">${esc(c.limit)} numbered boxes, each packed by hand by Aakash. ${esc(c.blurb)}</p></header>
+<div class="un-grid">${rest.map((x, i) => `<figure class="un-fig ${i % 2 ? 'un-b' : 'un-a'}"><div class="un-img msk">${pic(x.image, x.alt, { w: x.w, h: x.h, sizes: '(max-width:900px) 100vw, 50vw' })}</div>${x.caption ? `<figcaption class="rv">${esc(x.caption)}</figcaption>` : ''}</figure>`).join('')}</div>
+</div></section>`;
+})();
+// The wrapper carries the scroll-in (.fly); the card itself carries the pointer tilt, so the two transforms never fight.
+const fmtCard = (p, i) => `<div class="shop-cell fly${p.id === 'collector' ? ' shop-cell-hero' : ''}" style="--x:${p.id === 'collector' ? 0 : (i - 1) * 50}px;--y:${p.id === 'collector' ? 140 : 110}px"><article class="shop-card${p.id === 'collector' ? ' shop-card-hero' : ''}" data-format="${esc(p.id)}" data-tilt>
+<span class="shop-glare" aria-hidden="true"></span>
+${stageOf(p)}
+<div class="shop-copy">
+<p class="eyebrow">${esc(p.kind === 'retail' ? 'From bookshops' : p.id === 'collector' ? `${p.edition ? p.edition + ' · ' : ''}Limited to ${p.limit} numbered boxes` : 'Signed, from the author')}</p>
+<h2 class="shop-name">${esc(p.name)}</h2>
+<p class="muted shop-blurb">${esc(p.blurb)}</p>
+${p.id === 'collector' ? '<ul class="shop-contents" data-contents hidden></ul>' : ''}
+<div class="shop-foot" data-foot><p class="shop-price" data-price>${p.kind === 'retail' ? '' : 'Price coming soon'}</p></div>
+</div>
+</article></div>`;
+const buyPage = shopPage('/book/buy', `Buy ${B.title}`, `Choose your edition of ${B.title}: paperback, Kindle, a signed hardcover, or the limited Collector's Box.`, `<section class="section shop">
+<div class="container">
+<div class="shop-preview" data-preview hidden><strong>Preview.</strong> Only you can see this page; it goes live when the shop is switched on.</div>
+<div class="shop-hero">
+<header class="shop-head"><p class="eyebrow in">Own the book</p><h1 class="h1">${words('Choose your', { load: true })} <em class="accent">${words('edition.', { load: true, base: 0.24 })}</em></h1>
+<p class="lead muted in d3">${esc(B.title)}. ${esc(B.subtitleLine)}</p>
+<ul class="shop-chips in d4"><li>Signed by Aakash</li><li>${esc(String((SHOP.products.find(x => x.id === 'collector') || {}).limit || 100))} numbered boxes</li><li>Ships across ${esc(SHOP.shipsTo.join(', '))}</li></ul>
+<a class="shop-cue in d5" href="#editions"><span>See the editions</span><i aria-hidden="true"></i></a></header>
+<div class="shop-hero-book in d2">${book3d(`Cover of ${B.title}`)}</div>
+</div>
+<div class="shop-grid" id="editions">${shopFormats.map(fmtCard).join('')}</div>
+</div></section>
+${insideBox}
+<section class="section shop-checkout" id="checkout" hidden data-checkout>
+<div class="container shop-co">
+<form class="shop-form" data-co-form novalidate>
+<p class="eyebrow">Checkout</p><h2 class="h2" data-co-title>Your order</h2>
+<div class="shop-qty" data-qty-row hidden><label for="co-qty">Copies</label><select id="co-qty" name="qty"></select></div>
+<fieldset class="shop-fs"><legend>Contact</legend>
+<div class="shop-fields">
+<label class="shop-f shop-f-wide">Full name<input name="name" autocomplete="name" required maxlength="100"></label>
+<label class="shop-f">Email<input name="email" type="email" autocomplete="email" inputmode="email" required maxlength="254"></label>
+<label class="shop-f">Mobile<input name="phone" type="tel" autocomplete="tel-national" inputmode="tel" required maxlength="20" placeholder="10-digit mobile"></label>
+</div></fieldset>
+<fieldset class="shop-fs"><legend>Ship to</legend>
+<div class="shop-fields">
+<label class="shop-f shop-f-wide">Address<input name="addr1" autocomplete="address-line1" required maxlength="200" placeholder="House, street, area"></label>
+<label class="shop-f shop-f-wide">Address line 2 <span class="muted">(optional)</span><input name="addr2" autocomplete="address-line2" maxlength="200" placeholder="Landmark, apartment"></label>
+<label class="shop-f">City<input name="city" autocomplete="address-level2" required maxlength="80"></label>
+<label class="shop-f">State<input name="state" autocomplete="address-level1" required maxlength="60"></label>
+<label class="shop-f">PIN code<input name="pincode" autocomplete="postal-code" inputmode="numeric" required maxlength="6" pattern="[1-9][0-9]{5}"></label>
+<label class="shop-f">Country<input name="country" value="India" readonly></label>
+</div></fieldset>
+<p class="shop-note muted" data-letter-note hidden>Your box can carry a letter. You'll write it after payment, on your order page; it's optional.</p>
+<label class="check shop-consent"><input type="checkbox" name="consent"> <span>I agree to the <a href="/shop/terms" target="_blank" rel="noopener">shop terms</a>, including shipping and returns.</span></label>
+<div class="ts-slot" data-action="checkout"></div>
+<p class="form-status" role="status" aria-live="polite"></p>
+</form>
+<aside class="shop-sum" aria-label="Order summary">
+<div class="shop-sum-in">
+<p class="eyebrow">Summary</p>
+<dl class="shop-lines" data-lines></dl>
+<form class="shop-coupon" data-coupon><label for="co-code" class="sr-only">Discount code</label><input id="co-code" name="code" placeholder="Discount code" maxlength="16" autocapitalize="characters"><button class="btn btn-ghost" type="submit">Apply</button></form>
+<p class="shop-coupon-msg" data-coupon-msg role="status" aria-live="polite"></p>
+<button class="btn btn-primary shop-pay" type="button" data-pay>Pay securely</button>
+<p class="shop-secure muted">Payments by Razorpay: UPI, cards, netbanking and wallets. Your card details never reach this website.</p>
+</div></aside>
+</div></section>`, { index: !!SHOP.enabled });
+const orderPage = shopPage('/book/order', 'Your order', 'Your order.', `<section class="section shop-order"><div class="container shop-narrow" data-order>
+<div class="o-yay" data-o-yay hidden><button type="button" class="yay" data-o-yay-btn aria-label="Celebrate again"><span class="yay-ring" aria-hidden="true"></span><span class="yay-ring r2" aria-hidden="true"></span><svg class="yay-badge" viewBox="0 0 96 96" aria-hidden="true"><circle class="yay-disc" cx="48" cy="48" r="44"/><path class="yay-check" d="M29 49.5l12.5 12.5L68 35.5" fill="none" stroke-width="7" stroke-linecap="round" stroke-linejoin="round"/></svg></button></div>
+<p class="eyebrow in">Your order</p><h1 class="h2 o-title" data-o-title>Loading your order…</h1>
+<p class="muted" data-o-sub></p>
+<ol class="shop-steps" data-o-steps hidden><li data-s="paid">Paid</li><li data-s="packed">Packed</li><li data-s="shipped">Shipped</li><li data-s="delivered">Delivered</li></ol>
+<dl class="shop-lines" data-o-lines hidden></dl>
+<section class="shop-letter rv" data-letter hidden aria-labelledby="letter-h">
+<div class="lt-env" data-letter-env aria-hidden="true"><svg class="envelope" viewBox="0 0 220 150"><rect class="env-body" x="10" y="30" width="200" height="110" rx="10"/><path class="env-v" d="M10 40l100 62 100-62"/><path class="env-flap" d="M10 40l100-34 100 34"/><circle class="env-seal" cx="110" cy="100" r="13"/><text class="env-mono" x="110" y="105" text-anchor="middle">AP</text></svg></div>
+<div class="lt-stamp" data-letter-stamp aria-hidden="true"><span>A</span></div>
+<p class="eyebrow">The letter</p><h2 class="h3" id="letter-h">Something you never said.</h2>
+<p class="muted">Every Collector's Box carries a letter. If you'd like, it can be yours: words to someone you never said them to, or to yourself. We'll print it and seal it in your box. If you'd rather not, leave the box unticked and you'll receive a letter from Aakash.</p>
+<form data-letter-form novalidate>
+<label class="check"><input type="checkbox" name="personal"> <span>I want to write my own letter</span></label>
+<div class="shop-letter-body lt-paper" data-letter-body hidden>
+<label for="letter-text" class="sr-only">Your letter</label>
+<textarea id="letter-text" name="body" rows="10" placeholder="Dear…"></textarea>
+<p class="shop-count muted"><span data-count>0</span> / <span data-max>1500</span></p>
+<label class="check"><input type="checkbox" name="sendCopy"> <span>Email me a copy of what I wrote</span></label>
+</div>
+<p class="shop-privacy muted" data-privacy></p>
+<button class="btn btn-primary" type="submit">Save my choice</button>
+<p class="form-status" role="status" aria-live="polite"></p>
+</form>
+<p class="shop-help muted" data-help></p>
+</section>
+</div></section>`);
+const applyPage = shopPage('/partners', 'Partner with Aakash', `Creators and book lovers: share ${B.title} with your audience and earn on every copy.`, `<section class="section"><div class="container">
+<div class="shop-preview" data-preview hidden><strong>Preview.</strong> Only you can see this page; it goes live when applications open.</div>
+<div class="pa-hero">
+<div><p class="eyebrow in">Partners</p><h1 class="h1">${words('Share the book.', { load: true })} <em class="accent">${words('Earn with it.', { load: true, base: 0.32 })}</em></h1>
+<p class="lead muted in d4">If your audience would love ${esc(B.title)}, apply to be a partner. You'll get your own link and discount code for your followers, a commission on every signed hardcover and Collector's Box sold through them, and a simple page to see how it's going.</p></div>
+<div class="pa-cards" aria-hidden="true" data-pa-cards>
+<div class="pa-card pa-c1 in d2"><p class="eyebrow">Your code</p><p class="pa-code">YOURNAME10</p><p class="muted">Your followers save ${SHOP.partners.defaultDiscountPct}%</p></div>
+<div class="pa-card pa-c2 in d3"><p class="eyebrow">Your link</p><p class="pa-link">aakashpriyadarshi.com/r/<b>YOURNAME10</b></p></div>
+<div class="pa-card pa-c3 in d4"><span class="pa-cover">${coverImg()}</span><div><p class="eyebrow">You earn</p><p class="pa-pct">${SHOP.partners.defaultCommissionPct}%</p><p class="muted">of every sale</p></div></div>
+</div></div>
+<ol class="pa-steps"><li class="rv"><b>1</b><span><strong>Apply</strong> Tell Aakash about your audience.</span></li><li class="rv"><b>2</b><span><strong>Get your code</strong> Sign in to see your link and codes.</span></li><li class="rv"><b>3</b><span><strong>Share</strong> Your followers save; you earn on each copy.</span></li></ol>
+<form class="shop-form shop-apply rv" data-apply novalidate>
+<div class="shop-fields">
+<label class="shop-f">Name<input name="name" autocomplete="name" required maxlength="100"></label>
+<label class="shop-f">Email<input name="email" type="email" autocomplete="email" required maxlength="254"></label>
+<label class="shop-f shop-f-wide">Your profiles<input name="handles" required maxlength="400" placeholder="Instagram, YouTube, blog… links"></label>
+<label class="shop-f">Audience size <span class="muted">(optional)</span><input name="audience" maxlength="100" placeholder="e.g. 12k on Instagram"></label>
+<label class="shop-f shop-f-wide">Why this book? <span class="muted">(optional)</span><textarea name="message" rows="4" maxlength="1500"></textarea></label>
+</div>
+<div class="ts-slot" data-action="partner"></div>
+<button class="btn btn-primary" type="submit">Apply</button>
+<p class="form-status" role="status" aria-live="polite"></p>
+</form></div></section>`, { index: !!SHOP.partners.applicationsOpen });
+/* Shop terms: a draft for the author to review. The build refuses to switch the shop on while any [CONFIRM] remains. */
+const termsPage = shopPage('/shop/terms', 'Shop terms', 'Shipping, returns, cancellations and privacy for orders from aakashpriyadarshi.com.', `<section class="section"><div class="container shop-narrow prose">
+<p class="eyebrow">Shop</p><h1 class="h2">Shop terms</h1>
+<p>These terms cover signed hardcovers and Collector's Boxes bought on this website from ${esc(P.name)}. Paperback and Kindle editions are sold by the retailers linked on the buy page, under their own terms.</p>
+<h2 class="h3">Prices and payment</h2><p>Prices are in Indian rupees and include taxes where applicable. Payment is processed by Razorpay; this website never sees or stores your card or bank details.</p>
+<h2 class="h3">Shipping</h2><p>We ship within India only. Orders are packed and handed to a courier within [CONFIRM: number] working days of payment (or of the release date, for orders placed before release), and you'll get a tracking number by email.</p>
+<h2 class="h3">Cancellations and refunds</h2><p>You can cancel for a full refund until your order is packed by writing to <a href="mailto:${esc(P.email)}">${esc(P.email)}</a> with your order number. If your book arrives damaged, email a photo within [CONFIRM: number] days of delivery and we'll replace it or refund you. Refunds go back to the original payment method within 5–7 working days.</p>
+<h2 class="h3">Collector's Box and letters</h2><p>The Collector's Box is limited to ${SHOP.products.find(x => x.id === 'collector').limit} numbered boxes, numbered in the order payments are confirmed. The letter is optional. If you write one, only Aakash reads it: it is printed for your box, and the text is deleted from our records ${SHOP.letters.keepDaysAfterShipping} days after your box ships. If you ask, a copy is emailed to you.</p>
+<h2 class="h3">Your details</h2><p>We use your name, contact details and address only to fulfil and support your order. They are shared only with the services that do that work: Razorpay (payment), our email provider (order and shipping emails) and the courier (delivery). See the <a href="/privacy">privacy notice</a>.</p>
+<h2 class="h3">Contact</h2><p><a href="mailto:${esc(P.email)}">${esc(P.email)}</a></p>
+</div></section>`, { index: !!SHOP.enabled });
+if (SHOP.enabled && /\[CONFIRM/.test(termsPage)) throw new Error('content/shop.json: the shop cannot be enabled until every [CONFIRM] in the shop terms (src/build.mjs) is filled in');
+// Going live (or publishing the terms for Razorpay's review) needs every launch decision made explicitly.
+if (SHOP.termsPublic && /\[CONFIRM/.test(termsPage)) throw new Error('content/shop.json: termsPublic needs every [CONFIRM] in the shop terms filled in');
+if (SHOP.enabled) for (const x of SHOP.products.filter(x => x.kind === 'direct')) {
+  if (!(typeof x.price === 'number' && x.price >= 1)) throw new Error(`content/shop.json: ${x.id} needs a price before the shop is enabled`);
+  if (!(typeof x.shipping === 'number' && x.shipping >= 0)) throw new Error(`content/shop.json: ${x.id} needs shipping (0 for free) before the shop is enabled`);
+  if (x.contents && x.contentsConfirmed !== true) throw new Error(`content/shop.json: confirm the ${x.name} contents (contentsConfirmed) before enabling the shop`);
+}
+const partnerDash = page({ route: '/partner', title: 'Partner dashboard', desc: 'Your partner dashboard.', noindex: true, bare: true,
+  body: `<header class="adm-bar"><div class="container adm-bar-in"><a class="adm-brand" href="/partner">Aakash Priyadarshi <span>Partner</span></a><nav class="adm-nav" aria-label="Partner"><a href="/book">The book</a><form method="post" action="/api/auth/logout"><button type="submit" class="btn btn-ghost adm-out">Sign out</button></form></nav></div></header>
+<div class="adm-main"><section class="container" data-partner>
+<p class="eyebrow">Partner</p><h1 class="h2" data-p-hello>Your dashboard</h1>
+<p class="muted" data-p-terms></p>
+<p class="shop-preview" data-p-off hidden>The shop opens at launch. Your link and codes are ready now, so you can plan your posts; sales will appear here once it opens.</p>
+<div class="adm-stats" data-p-stats></div>
+<h2 class="h3 adm-h">Your codes and links</h2>
+<div class="adm-codes" data-p-codes></div>
+<form class="adm-inline" data-p-newcode novalidate><label class="sr-only" for="p-code">New code</label><input class="adm-input" id="p-code" name="code" placeholder="NEWCODE" maxlength="16" autocapitalize="characters"><button class="btn btn-ghost" type="submit">Create code</button><p class="form-status" role="status" aria-live="polite"></p></form>
+<h2 class="h3 adm-h">Orders through you</h2>
+<div class="adm-table-wrap"><table class="adm-table" data-p-orders><thead><tr><th>Date</th><th>Order</th><th>Edition</th><th>Status</th><th>Sale</th><th>Your commission</th></tr></thead><tbody></tbody></table></div>
+<p class="muted adm-note">Commission becomes payable once an order is delivered. Customer names and addresses are never shared.</p>
+<h2 class="h3 adm-h">Payouts</h2><div data-p-payouts class="muted">None yet.</div>
+</section></div>${script('admin.js')}` });
+const adminOrders = adminPage('/admin/orders', 'Orders', `<section class="container" data-adm-orders>
+<p class="eyebrow">Shop</p><h1 class="h2">Orders</h1>
+<p class="shop-preview" data-shop-state hidden></p>
+<div class="adm-stats" data-summary></div>
+<div class="adm-filters"><label>Status <select data-filter="status"><option value="">All</option>${['pending', 'paid', 'packed', 'shipped', 'delivered', 'cancelled'].map(x => `<option>${x}</option>`).join('')}</select></label>
+<label>Edition <select data-filter="product"><option value="">All</option>${SHOP.products.filter(x => x.kind === 'direct').map(x => `<option value="${esc(x.id)}">${esc(x.name)}</option>`).join('')}</select></label>
+<a class="btn btn-ghost" href="/api/admin/orders.csv" download>Download CSV</a></div>
+<div class="adm-table-wrap"><table class="adm-table adm-click" data-orders><thead><tr><th>Date</th><th>Order</th><th>Edition</th><th>Qty</th><th>Customer</th><th>City</th><th>Total</th><th>Status</th></tr></thead><tbody></tbody></table></div>
+<dialog class="adm-dialog" data-order-dialog><div class="adm-dialog-in" data-order-detail></div></dialog>
+</section>`);
+const adminPartners = adminPage('/admin/partners', 'Partners', `<section class="container" data-adm-partners>
+<p class="eyebrow">Programme</p><h1 class="h2">Partners</h1>
+<p class="muted">Partners sign in at /login with the email you add here. Each gets a discount code and a link (aakashpriyadarshi.com/r/CODE); you earn the sale, they earn commission once the order is delivered.</p>
+<details class="adm-panel" data-new-partner open><summary>Add a partner</summary>
+<form class="adm-form" data-partner-form novalidate>
+<label class="adm-label">Name<input class="adm-input" name="name" required maxlength="100"></label>
+<label class="adm-label">Email<input class="adm-input" name="email" type="email" required maxlength="254"></label>
+<label class="adm-label">Handle <span class="muted">(optional)</span><input class="adm-input" name="handle" maxlength="100" placeholder="@name"></label>
+<label class="adm-label">First code <span class="muted">(optional)</span><input class="adm-input" name="code" maxlength="16" placeholder="NAME10"></label>
+<label class="adm-label">Buyer discount %<input class="adm-input" name="discount_pct" type="number" min="0" max="${SHOP.partners.maxDiscountPct}" value="${SHOP.partners.defaultDiscountPct}"></label>
+<label class="adm-label">Commission %<input class="adm-input" name="commission_pct" type="number" min="0" max="50" value="${SHOP.partners.defaultCommissionPct}"></label>
+<input type="hidden" name="application">
+<label class="adm-check"><input type="checkbox" name="invite" checked> Email them an invitation</label>
+<button class="btn btn-primary" type="submit">Add partner</button><p class="form-status" role="status" aria-live="polite"></p>
+</form></details>
+<h2 class="h3 adm-h">Partners</h2>
+<div class="adm-table-wrap"><table class="adm-table" data-partners><thead><tr><th>Partner</th><th>Codes</th><th>Discount</th><th>Commission</th><th>Clicks</th><th>Orders</th><th>Sales</th><th>Payable</th><th></th></tr></thead><tbody></tbody></table></div>
+<details class="adm-panel"><summary>Record a payout</summary>
+<form class="adm-form" data-payout-form novalidate>
+<label class="adm-label">Partner<select class="adm-input" name="partner_id" data-partner-select></select></label>
+<label class="adm-label">Amount (₹)<input class="adm-input" name="amount" type="number" min="1" step="0.01"></label>
+<label class="adm-label">Note<input class="adm-input" name="note" maxlength="200" placeholder="UPI ref, date…"></label>
+<button class="btn btn-primary" type="submit">Record payout</button><p class="form-status" role="status" aria-live="polite"></p>
+</form></details>
+<details class="adm-panel"><summary>Make a general code</summary>
+<form class="adm-form" data-coupon-form novalidate>
+<label class="adm-label">Code<input class="adm-input" name="code" maxlength="16" placeholder="LAUNCH15"></label>
+<label class="adm-label">Discount %<input class="adm-input" name="pct" type="number" min="1" max="100"></label>
+<label class="adm-label">Max uses <span class="muted">(optional)</span><input class="adm-input" name="max_uses" type="number" min="1"></label>
+<label class="adm-label">Expires <span class="muted">(optional)</span><input class="adm-input" name="expires" type="date"></label>
+<button class="btn btn-primary" type="submit">Create code</button><p class="form-status" role="status" aria-live="polite"></p>
+</form></details>
+<h2 class="h3 adm-h">All codes</h2>
+<div class="adm-table-wrap"><table class="adm-table" data-coupons><thead><tr><th>Code</th><th>Partner</th><th>Discount</th><th>Limit</th><th>Expires</th><th></th></tr></thead><tbody></tbody></table></div>
+<h2 class="h3 adm-h">Applications</h2>
+<div data-applications class="muted">None yet.</div>
+</section>`);
 const sigDefaults = {
   name: P.name, email: P.email, website: URL0.replace(/^https?:\/\//, ''), bookTitle: B.title, bookUrl: URL0 + '/book', release: REL,
   photos: { author: URL0 + '/assets/img/email-signature.jpg', book: URL0 + '/assets/img/book-cover.jpg' },
@@ -1084,7 +1314,8 @@ function writeAll() {
   }
   fs.writeFileSync(path.join(OUT, '404.html'), notFound);
   fs.mkdirSync(path.join(OUT, '.admin'));
-  for (const [f, html] of [['login', adminLogin], ['confirm', adminConfirm], ['link-error', adminLinkError], ['index', adminHome], ['signature', adminSignature]]) fs.writeFileSync(path.join(OUT, '.admin', f + '.html'), html);
+  for (const [f, html] of [['login', adminLogin], ['confirm', adminConfirm], ['link-error', adminLinkError], ['index', adminHome], ['signature', adminSignature],
+    ['buy', buyPage], ['order', orderPage], ['partners-apply', applyPage], ['terms', termsPage], ['partner', partnerDash], ['orders', adminOrders], ['partners', adminPartners]]) fs.writeFileSync(path.join(OUT, '.admin', f + '.html'), html);
   fs.cpSync(path.join(ROOT, 'assets'), path.join(OUT, 'assets'), { recursive: true });
   if (A.ga4Id) fs.writeFileSync(path.join(OUT, 'assets/ga.js'), `window.dataLayer=window.dataLayer||[];function gtag(){dataLayer.push(arguments)}gtag('js',new Date());gtag('config',${JSON.stringify(A.ga4Id)},{anonymize_ip:true});`);
   if (A.posthogKey) fs.writeFileSync(path.join(OUT, 'assets/ph.js'), `!function(t,e){var o,n,p,r;e.__SV||(window.posthog=e,e._i=[],e.init=function(i,s,a){function g(t,e){var o=e.split(".");2==o.length&&(t=t[o[0]],e=o[1]),t[e]=function(){t.push([e].concat(Array.prototype.slice.call(arguments,0)))}}(p=t.createElement("script")).type="text/javascript",p.async=!0,p.src=s.api_host+"/static/array.js",(r=t.getElementsByTagName("script")[0]).parentNode.insertBefore(p,r);var u=e;for(void 0!==a?u=e[a]=[]:a="posthog",u.people=u.people||[],n="capture identify reset register".split(" "),o=0;o<n.length;o++)g(u,n[o]);e._i.push([i,s,a])},e.__SV=1)}(document,window.posthog||[]);posthog.init(${JSON.stringify(A.posthogKey)},{api_host:${JSON.stringify(A.posthogHost)},persistence:'memory',autocapture:false});`);
@@ -1153,7 +1384,7 @@ ${posts.some(p => !p.draft) ? `- [Journal](${URL0}/journal)\n` : ''}
     fs.writeFileSync(path.join(OUT, 'llms.txt'), md);
     fs.writeFileSync(path.join(OUT, 'llms.md'), md);
   }
-  fs.writeFileSync(path.join(OUT, 'robots.txt'), `User-agent: *\nAllow: /\nDisallow: /api/\nDisallow: /admin\nDisallow: /login\n\nSitemap: ${URL0}/sitemap.xml\n`);
+  fs.writeFileSync(path.join(OUT, 'robots.txt'), `User-agent: *\nAllow: /\nDisallow: /api/\nDisallow: /admin\nDisallow: /login\nDisallow: /book/order\nDisallow: /r/\n\nSitemap: ${URL0}/sitemap.xml\n`);
   if (PREVIEW_DRAFTS) console.log('DRAFT PREVIEW BUILD: never deploy this dist');
   // RSS 2.0 feed of published essays (drafts and scheduled essays are never included)
   const pub = posts.filter(p => !p.draft);

@@ -1,0 +1,245 @@
+// Browser tests for the shop: choosing an edition, paying (Razorpay's window replaced by a stand-in that answers like it),
+// writing the collector's letter, and the partner and admin screens. Development server, in-memory database.
+import { test, before, after } from 'node:test';
+import assert from 'node:assert/strict';
+import { chromium } from 'playwright';
+import crypto from 'node:crypto';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { startServer, startMocks, build, ROOT } from './helpers.mjs';
+
+const SECRET = 'ui-auth-secret-0123456789abcdefghijklmnopq', KEY_SECRET = 'rzp_ui_secret', ADMIN = 'author@aakashpriyadarshi.com';
+const SHOTS = process.env.SHOP_SHOTS || '';
+let srv, browser, mocks, tmp;
+before(async () => {
+  build();
+  tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'ap-shopui-'));
+  const c = JSON.parse(fs.readFileSync(path.join(ROOT, 'content/shop.json'), 'utf8'));
+  c.enabled = true; const hc = c.products.find(p => p.id === 'hardcover'); hc.price = 699; hc.shipping = 60;
+  const cb = c.products.find(p => p.id === 'collector'); cb.price = 2499; cb.contentsConfirmed = true;
+  fs.writeFileSync(path.join(tmp, 'shop.json'), JSON.stringify(c));
+  mocks = await startMocks();
+  srv = await startServer({ ADMIN_EMAILS: ADMIN, AUTH_SECRET: SECRET, SHOP_CONFIG: path.join(tmp, 'shop.json'), RAZORPAY_KEY_ID: 'rzp_test_ui', RAZORPAY_KEY_SECRET: KEY_SECRET, RAZORPAY_WEBHOOK_SECRET: 'ui_hook', RAZORPAY_API_BASE: mocks.base + '/razorpay' });
+  browser = await chromium.launch();
+});
+after(async () => { await browser?.close(); await srv?.stop(); await mocks?.close(); fs.rmSync(tmp, { recursive: true, force: true }); });
+
+const session = email => { const key = crypto.createHmac('sha256', SECRET).update('admin-session-v1').digest(); const body = Buffer.from(JSON.stringify({ e: email, x: Date.now() + 3600e3, k: 's' })).toString('base64url'); return body + '.' + crypto.createHmac('sha256', key).update(body).digest('base64url'); };
+async function open(p, { width = 1280, height = 900, cookieFor } = {}) {
+  const ctx = await browser.newContext({ viewport: { width, height } });
+  if (cookieFor) await ctx.addCookies([{ name: 'ap_admin', value: session(cookieFor), url: srv.url }]);
+  const page = await ctx.newPage(); const errors = [];
+  page.on('pageerror', e => { if (!/Transition was aborted because of invalid state/.test(String(e))) errors.push(String(e)); }); // Chromium noise on cross-document view transitions
+  await page.route(/challenges\.cloudflare\.com|cloudflareinsights\.com/, r => r.abort());
+  // Stand-in for Razorpay Checkout: records the options; the test completes the payment like Razorpay would.
+  await page.route('https://checkout.razorpay.com/v1/checkout.js', r => r.fulfill({ contentType: 'text/javascript', body: 'window.Razorpay=function(o){this.o=o;window.__rzp=o;};Razorpay.prototype.on=function(){};Razorpay.prototype.open=function(){window.__rzpOpen=true;};' }));
+  await page.goto(srv.url + p);
+  return { ctx, page, errors };
+}
+let seq = 0;
+const uniq = () => `${Date.now().toString(36)}${++seq}`;
+async function api(method, p, body, cookieFor) {
+  const r = await fetch(srv.url + p, { method, headers: { 'Content-Type': 'application/json', ...(cookieFor ? { Cookie: 'ap_admin=' + session(cookieFor) } : {}) }, body: body ? JSON.stringify(body) : undefined });
+  return { status: r.status, j: await r.json().catch(() => null) };
+}
+// A paid order made through the real API, as a browser would; returns its private order link.
+async function seedOrder(o = {}) {
+  const c = await api('POST', '/api/shop/checkout', { product: 'collector', qty: 1, name: 'Seed Reader', email: `seed${uniq()}@example.com`, phone: '9876543210', addr1: '7 Seed Lane', city: 'Gaya', state: 'Bihar', pincode: '823001', country: 'India', consent: true, ...o }, ADMIN);
+  assert.equal(c.status, 200, JSON.stringify(c.j));
+  const pay = 'pay_' + uniq();
+  mocks.state.razorpay.payments.set(pay, { order_id: c.j.rzp.order_id, amount: c.j.rzp.amount, status: 'captured' });
+  const v = await api('POST', '/api/shop/confirm', { order: c.j.order, access: c.j.access, razorpay_order_id: c.j.rzp.order_id, razorpay_payment_id: pay, razorpay_signature: crypto.createHmac('sha256', KEY_SECRET).update(`${c.j.rzp.order_id}|${pay}`).digest('hex') });
+  assert.equal(v.status, 200);
+  return { id: c.j.order, access: c.j.access, url: `/book/order?o=${c.j.order}&k=${c.j.access}` };
+}
+const shot = (page, name) => SHOTS ? page.screenshot({ path: path.join(SHOTS, name + '.png'), fullPage: true }) : null;
+const fill = async (page, o = {}) => {
+  const v = { name: 'Ria Sen', email: 'ria@example.com', phone: '9876543210', addr1: '12 Lake Road', city: 'Patna', state: 'Bihar', pincode: '800001', ...o };
+  for (const [k, val] of Object.entries(v)) await page.fill(`[data-co-form] [name=${k}]`, val);
+};
+async function pay(page) {
+  await page.waitForFunction(() => window.__rzpOpen === true);
+  const o = await page.evaluate(() => ({ order_id: window.__rzp.order_id, amount: window.__rzp.amount }));
+  const payment = 'pay_' + crypto.randomBytes(4).toString('hex');
+  mocks.state.razorpay.payments.set(payment, { order_id: o.order_id, amount: o.amount, status: 'captured' });
+  const signature = crypto.createHmac('sha256', KEY_SECRET).update(`${o.order_id}|${payment}`).digest('hex');
+  await page.evaluate(r => window.__rzp.handler(r), { razorpay_order_id: o.order_id, razorpay_payment_id: payment, razorpay_signature: signature });
+  await page.waitForURL(/\/book\/order\?o=AP-/);
+  return o;
+}
+
+test('buy page: four editions, retail ones link out, choosing one opens checkout with a live total', async () => {
+  for (const width of [1280, 375]) {
+    const { ctx, page, errors } = await open('/book/buy', { width, height: 860 });
+    await page.locator('.shop-card[data-format=hardcover] .btn-primary').waitFor();
+    assert.deepEqual(await page.$$eval('.shop-card', c => c.map(x => x.dataset.format)), ['paperback', 'kindle', 'hardcover', 'collector']);
+    assert.match(await page.locator('.shop-card[data-format=kindle] [data-price]').textContent(), /Coming soon/, 'no retailer link yet');
+    assert.match(await page.locator('.shop-card[data-format=collector]').innerText(), /100 of 100 left[\s\S]*|Candle/);
+    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true, 'no sideways scroll');
+    await shot(page, 'buy-' + width);
+    await page.click('.shop-card[data-format=hardcover] .btn-primary');
+    await page.locator('[data-checkout]').waitFor({ state: 'visible' });
+    await page.waitForFunction(() => /₹699/.test(document.querySelector('[data-lines]').textContent));
+    await page.selectOption('[name=qty]', '2');
+    await page.waitForFunction(() => /₹1,458/.test(document.querySelector('.shop-total').textContent));
+    assert.match(await page.locator('[data-pay]').innerText(), /Pay ₹1,458 securely/);
+    await page.fill('#co-code', 'NOPE'); await page.click('[data-coupon] button');
+    await page.waitForFunction(() => /isn’t valid/.test(document.querySelector('[data-coupon-msg]').textContent));
+    if (width === 1280) await shot(page, 'checkout');
+    assert.deepEqual(errors, []); await ctx.close();
+  }
+});
+
+test('checkout → payment → order page → letter: personal letter saved, generic when unticked', async () => {
+  const { ctx, page, errors } = await open('/book/buy');
+  await page.click('.shop-card[data-format=collector] .btn-primary');
+  assert.equal(await page.locator('[data-letter-note]').isVisible(), true);
+  await page.click('[data-pay]');
+  assert.equal(await page.locator('[data-co-form] [name=name]:invalid').count(), 1, 'the browser asks for missing details first');
+  await fill(page);
+  await page.click('[data-pay]');
+  assert.match(await page.locator('[data-co-form] .form-status').innerText(), /agree to the shop terms/);
+  await page.check('[name=consent]'); await page.click('[data-pay]');
+  const o = await pay(page);
+  assert.equal(o.amount, 249900);
+  await page.locator('[data-letter]').waitFor({ state: 'visible' });
+  assert.match(await page.locator('[data-o-title]').innerText(), /Thank you, Ria\./);
+  assert.match(await page.locator('[data-o-sub]').innerText(), /Box \d+ of 100/);
+  assert.equal(await page.locator('[data-letter-body]').isVisible(), false, 'the letter starts unticked');
+  await page.click('[data-letter-form] button[type=submit]');
+  await page.waitForFunction(() => /letter from Aakash/.test(document.querySelector('[data-letter-form] .form-status').textContent));
+  await page.check('[name=personal]');
+  await page.fill('#letter-text', 'Maa, I never said thank you for the tiffins. Thank you.');
+  assert.equal(await page.locator('[data-count]').innerText(), '55');
+  await page.check('[name=sendCopy]');
+  await shot(page, 'letter');
+  await page.click('[data-letter-form] button[type=submit]');
+  await page.waitForFunction(() => /Your letter is saved/.test(document.querySelector('[data-letter-form] .form-status').textContent));
+  await page.reload(); await page.locator('[data-letter]').waitFor({ state: 'visible' });
+  assert.equal(await page.inputValue('#letter-text'), 'Maa, I never said thank you for the tiffins. Thank you.');
+  assert.equal(await page.isChecked('[name=personal]'), true);
+  assert.match(await page.locator('[data-help]').innerText(), /Tele-MANAS 14416/);
+  assert.deepEqual(errors, []); await ctx.close();
+});
+
+test('admin: orders list, order detail with address and letter, printing the letter, marking packed; partners screen adds a partner', async () => {
+  const o = await seedOrder({ addr1: '21 Admin Street' });
+  assert.equal((await api('POST', '/api/shop/letter', { order: o.id, access: o.access, mode: 'personal', body: 'Dear Didi, <thank you>.' })).status, 200);
+  const { ctx, page, errors } = await open('/admin/orders', { cookieFor: ADMIN });
+  const row = page.locator(`[data-orders] tr[data-id="${o.id}"]`);
+  await row.waitFor();
+  assert.match(await page.locator('[data-summary]').innerText(), /\d+ \/ 100/);
+  await row.click();
+  await page.locator('[data-order-dialog][open]').waitFor();
+  assert.match(await page.locator('[data-order-detail]').innerText(), /21 Admin Street[\s\S]*Dear Didi, <thank you>\.[\s\S]*Emails[\s\S]*paid buyer/);
+  // printing writes the escaped letter into a fresh window and prints it
+  await page.evaluate(() => { window.__printed = null; window.open = function () { var html = ''; return { opener: 1, document: { write: function (h) { html += h; }, close: function () {} }, focus: function () {}, print: function () { window.__printed = html; } }; }; });
+  await page.click('[data-print-letter]');
+  const printed = await page.evaluate(() => window.__printed);
+  assert.ok(printed && printed.includes('Dear Didi, &lt;thank you&gt;.'), 'letter printed, escaped');
+  // "Send now" (no email service in development, so it stays unsent) must not wipe unsaved edits
+  await page.fill('[data-status-form] [name=note]', 'Wrap in tissue');
+  await page.locator('[data-retry-mail]').first().click();
+  await page.waitForFunction(() => !document.querySelector('[data-retry-mail][disabled]'));
+  assert.equal(await page.inputValue('[data-status-form] [name=note]'), 'Wrap in tissue');
+  await shot(page, 'admin-order');
+  await page.selectOption('[data-status-form] [name=status]', 'packed');
+  await page.click('[data-status-form] button[type=submit]');
+  await page.waitForFunction(() => /packed \(now\)/.test(document.querySelector('[data-status-form] select').textContent), null, { timeout: 5000 });
+  await page.click('[data-close]');
+  await page.goto(srv.url + '/admin/partners');
+  const code = 'ADM' + uniq().toUpperCase().slice(-8);
+  await page.fill('[data-partner-form] [name=name]', 'Admin Added'); await page.fill('[data-partner-form] [name=email]', `added${uniq()}@example.com`); await page.fill('[data-partner-form] [name=code]', code.toLowerCase());
+  await page.uncheck('[data-partner-form] [name=invite]');
+  await page.click('[data-partner-form] button[type=submit]');
+  await page.waitForFunction(() => /Admin Added/.test(document.querySelector('[data-partners]').textContent));
+  assert.ok((await page.locator('[data-coupons]').innerText()).includes(code));
+  await shot(page, 'admin-partners');
+  assert.deepEqual(errors, []); await ctx.close();
+});
+
+test('partner dashboard: stats, code cards with copyable links, creating a code', async () => {
+  const email = `meera${uniq()}@example.com`, code = 'MEERA' + uniq().toUpperCase().slice(-6);
+  assert.equal((await api('POST', '/api/admin/partner', { name: 'Meera Reads', email, code, invite: false }, ADMIN)).status, 200);
+  const { ctx, page, errors } = await open('/partner', { cookieFor: email, width: 390, height: 860 });
+  await page.locator('.adm-code').first().waitFor();
+  assert.match(await page.locator('[data-p-hello]').innerText(), /Hello, Meera\./);
+  assert.ok((await page.locator('.adm-code').first().innerText()).includes('/r/' + code));
+  await page.fill('#p-code', 'B' + code.toLowerCase()); await page.click('[data-p-newcode] button');
+  await page.waitForFunction(() => document.querySelectorAll('.adm-code').length === 2);
+  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true, 'fits a phone');
+  await shot(page, 'partner');
+  assert.deepEqual(errors, []); await ctx.close();
+});
+
+test('letter page: a discarded long draft does not block the generic letter; typing during a slow save is kept', async () => {
+  const o = await seedOrder();
+  const { ctx, page, errors } = await open(o.url);
+  await page.locator('[data-letter]').waitFor({ state: 'visible' });
+  await page.check('[name=personal]');
+  await page.fill('#letter-text', 'x'.repeat(1600));
+  await page.uncheck('[name=personal]');
+  await page.click('[data-letter-form] button[type=submit]');
+  await page.waitForFunction(() => /letter from Aakash/.test(document.querySelector('[data-letter-form] .form-status').textContent));
+  // a slow save: keep typing while it is in flight
+  // hold the save explicitly: release it only after the extra typing is done
+  let release, seen; const gate = new Promise(r => { release = r; }), intercepted = new Promise(r => { seen = r; });
+  await page.route('**/api/shop/letter', async r => { seen(); await gate; await r.continue(); });
+  await page.check('[name=personal]');
+  await page.fill('#letter-text', 'First thought.');
+  await page.click('[data-letter-form] button[type=submit]');
+  await intercepted;
+  await page.locator('#letter-text').pressSequentially(' And another.');
+  release();
+  await page.waitForFunction(() => /Your letter is saved/.test(document.querySelector('[data-letter-form] .form-status').textContent));
+  assert.equal(await page.inputValue('#letter-text'), 'First thought. And another.', 'newer typing survives the save');
+  assert.deepEqual(errors, []); await ctx.close();
+});
+
+test('order page: recovers when a status request fails', async () => {
+  const o = await seedOrder();
+  const ctx = await browser.newContext(); const page = await ctx.newPage(); let failed = 0;
+  await page.route(/challenges\.cloudflare\.com|cloudflareinsights\.com/, r => r.abort());
+  await page.route('**/api/shop/order?*', r => failed++ < 1 ? r.abort() : r.continue());
+  await page.goto(srv.url + o.url);
+  await page.waitForFunction(() => /Thank you/.test(document.querySelector('[data-o-title]').textContent), null, { timeout: 8000 });
+  assert.equal(failed, 2);
+  await ctx.close();
+});
+
+test('motion: the box opens when it comes into view, counts land on the true number, a paid order celebrates once', async () => {
+  const { ctx, page, errors } = await open('/book/buy');
+  await page.locator('.shop-cell-hero').scrollIntoViewIfNeeded();
+  await page.waitForFunction(() => document.querySelector('[data-box]').classList.contains('open'));
+  assert.ok(await page.locator('.stg-unbox .ub-closed img').count(), 'the author’s closed-box photo opens into the open-box photo');
+  // the inside-the-box photos reveal as they scroll in
+  await page.locator('.un-banner').scrollIntoViewIfNeeded();
+  await page.waitForFunction(() => getComputedStyle(document.querySelector('.un-banner')).clipPath !== 'inset(100% 0px 0px round 16px)');
+  await page.locator('[data-format=hardcover]').scrollIntoViewIfNeeded();
+  await page.waitForFunction(() => document.querySelector('.shop-card[data-format=hardcover]').classList.contains('seen'));
+  const cfg = await (await page.request.get(srv.url + '/api/shop/config')).json();
+  const cb = cfg.products.find(p => p.id === 'collector');
+  // wait for the exact final text: the count-up must end on the real number
+  await page.waitForFunction(want => (document.querySelector('.shop-left') || {}).textContent.trim() === want, `${cb.left} of ${cb.limit} left`);
+  assert.equal(await page.locator('[data-boxno]').textContent(), String(cb.limit - cb.left + 1));
+  assert.deepEqual(errors, []); await ctx.close();
+  const o = await seedOrder();
+  const a = await open(o.url);
+  await a.page.waitForFunction(() => document.querySelector('[data-o-yay-btn]').classList.contains('go'));
+  await a.page.reload(); await a.page.locator('[data-letter]').waitFor({ state: 'visible' });
+  assert.equal(await a.page.locator('[data-o-yay]').isHidden(), true, 'only the first visit celebrates');
+  await a.ctx.close();
+});
+
+test('motion: with reduced motion the box is shown open and numbers appear at once', async () => {
+  const ctx = await browser.newContext({ reducedMotion: 'reduce' }); const page = await ctx.newPage();
+  await page.route(/challenges\.cloudflare\.com|cloudflareinsights\.com/, r => r.abort());
+  await page.goto(srv.url + '/book/buy');
+  await page.locator('.shop-cell-hero').scrollIntoViewIfNeeded();
+  await page.waitForFunction(() => document.querySelector('[data-box]').classList.contains('open'));
+  const state = await page.evaluate(() => ({ closed: getComputedStyle(document.querySelector('.ub-closed')).display, open: getComputedStyle(document.querySelector('.ub-open')).clipPath }));
+  assert.equal(state.closed, 'none'); assert.doesNotMatch(state.open, /inset\(100%/, 'the open box is shown straight away');
+  await page.waitForFunction(() => /\d+ of \d+ left/.test((document.querySelector('.shop-left') || {}).textContent || ''));
+  await ctx.close();
+});
