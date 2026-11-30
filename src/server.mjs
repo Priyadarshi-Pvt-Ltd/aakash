@@ -837,7 +837,11 @@ if (process.getuid && process.getuid() === 0 && env('RAILWAY_RUN_UID') === '0') 
   const uid = Number(env('RUN_AS_UID', '1000')), gid = Number(env('RUN_AS_GID', '1000')), dir = env('DATA_DIR');
   try {
     if (!(Number.isInteger(uid) && uid > 0 && Number.isInteger(gid) && gid > 0)) throw new Error('RUN_AS_UID and RUN_AS_GID must be non-root ids');
-    if (dir) { fs.mkdirSync(dir, { recursive: true }); fs.chownSync(dir, uid, gid);
+    if (dir) {
+      fs.mkdirSync(dir, { recursive: true });
+      // The folder itself must be a real directory, not a link to somewhere else; the check and the change use one open handle.
+      const fd = fs.openSync(dir, fs.constants.O_RDONLY | fs.constants.O_DIRECTORY | fs.constants.O_NOFOLLOW);
+      try { if (!fs.fstatSync(fd).isDirectory()) throw new Error('DATA_DIR is not a directory'); fs.fchownSync(fd, uid, gid); } finally { fs.closeSync(fd); }
       // Only the store's own regular files, and never through a link.
       for (const n of fs.readdirSync(dir)) { const f = path.join(dir, n), st = fs.lstatSync(f); if (st.isFile() && /^shop\.sqlite(-wal|-shm|-journal)?$/.test(n)) fs.lchownSync(f, uid, gid); } }
     process.setgroups([gid]); process.setgid(gid); process.setuid(uid);

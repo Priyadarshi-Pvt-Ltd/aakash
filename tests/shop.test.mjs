@@ -587,3 +587,21 @@ test('server: started as root for a Railway volume, it hands the data folder to 
     assert.equal((await fetch(s2.url + '/')).status, 200);
   } finally { await s2.stop(); }
 });
+
+test('server: the root handover never follows a link, at the data folder or at a store file', { skip: !(process.getuid && process.getuid() === 0) }, async () => {
+  const { spawnSync } = await import('node:child_process');
+  const base = fs.mkdtempSync(path.join(os.tmpdir(), 'ap-shop-link-'));
+  const run = dir => spawnSync(process.execPath, [path.join(ROOT, 'src/server.mjs')], { cwd: ROOT, timeout: 6000, encoding: 'utf8', env: { ...process.env, ...env({ DATA_DIR: dir, RAILWAY_RUN_UID: '0', SHOP_CONFIG: '' }), PORT: String(20000 + Math.floor(Math.random() * 20000)), KIT_RECONCILE: 'off' } });
+  // DATA_DIR is a link to another folder: the server refuses to start and the target keeps its owner
+  const target = path.join(base, 'elsewhere'); fs.mkdirSync(target); fs.symlinkSync(target, path.join(base, 'data-link'));
+  const r = run(path.join(base, 'data-link'));
+  assert.equal(r.status, 1); assert.match(r.stdout, /privileges_error/); assert.doesNotMatch(r.stdout, /"dropped":true/);
+  assert.equal(fs.statSync(target).uid, 0);
+  // a store-file name that is a link to a file outside: neither the link nor its target changes owner
+  const dir = path.join(base, 'data'); fs.mkdirSync(dir); const outside = path.join(base, 'outside.txt'); fs.writeFileSync(outside, 'x');
+  for (const n of ['shop.sqlite', 'shop.sqlite-wal']) fs.symlinkSync(outside, path.join(dir, n));
+  run(dir);
+  for (const n of ['shop.sqlite', 'shop.sqlite-wal']) assert.equal(fs.lstatSync(path.join(dir, n)).uid, 0);
+  assert.equal(fs.statSync(outside).uid, 0);
+  fs.rmSync(base, { recursive: true, force: true });
+});
