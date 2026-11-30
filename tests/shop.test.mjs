@@ -484,7 +484,10 @@ test('showcase: the shop pages are public while checkout is off; the Collectorâ€
     assert.match(await (await fetch(s2.url + '/book/buy', { headers: { Cookie: ADMIN_COOKIE() } })).text(), /content="index, follow/);
     const ce = await fetch(s2.url + '/book/collectors-edition'); assert.equal(ce.status, 200);
     const h = await ce.text();
-    for (const n of ['book', 'diary', 'tea', 'letter', 'candle', 'bookmark', 'pen', 'handkerchief']) assert.match(h, new RegExp(`data-ce-item="${n}"[\\s\\S]*?/assets/img/box/${n}\\.webp`), n);
+    for (const n of ['book', 'diary', 'tea', 'letter', 'candle', 'bookmark', 'pen', 'handkerchief', 'certificate']) {
+      const image = n === 'letter' ? 'envelope-closed' : n;
+      assert.match(h, new RegExp(`data-ce-item="${n}"[^>]*><span[^>]*><img src="/assets/img/box/${image}\\.webp`), n);
+    }
     assert.match(h, /class="ce-lid"/); assert.equal((await fetch(s2.url + '/assets/img/box/lid.webp')).status, 200);
     const c = await (await fetch(s2.url + '/api/shop/config')).json();
     assert.equal(c.on, false); assert.equal(c.showcase, true); assert.equal(c.key, null); assert.ok(c.products.every(p => !p.buyable));

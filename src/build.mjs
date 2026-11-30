@@ -1209,12 +1209,13 @@ const CE = SHOP.products.find(x => x.id === 'collector') || {};
 const CE_ITEMS = [
   ['book', 632, 1000, 'The signed hardcover', 'Gilt edges, a ribbon, and Aakash’s signature.'],
   ['diary', 792, 900, 'Aayan’s Diary', 'For the things left unsaid.'],
-  ['tea', 900, 792, 'Aayan’s White Tea', 'Darjeeling, for a quiet evening.'],
-  ['letter', 848, 901, 'A sealed letter', 'From Aakash, written in reply if you choose to write to him.'],
-  ['candle', 581, 800, 'The candle', 'Atta Deepo Bhava: be your own light.'],
-  ['bookmark', 407, 900, 'The brass bookmark', 'It’s okay to feel.'],
   ['pen', 612, 800, 'The pen', 'To write what you never said.'],
-  ['handkerchief', 800, 752, 'The handkerchief', 'Embroidered: it’s okay to feel.']
+  ['tea', 900, 792, 'Aayan’s White Tea', 'Darjeeling, for a quiet evening.'],
+  ['candle', 581, 800, 'The candle', 'Atta Deepo Bhava: be your own light.'],
+  ['handkerchief', 800, 752, 'The handkerchief', 'Embroidered: it’s okay to feel.'],
+  ['bookmark', 407, 900, 'The brass bookmark', 'It’s okay to feel.'],
+  ['letter', 900, 450, 'A sealed letter', 'From Aakash, written in reply if you choose to write to him.', 'envelope-closed'],
+  ['certificate', 900, 450, 'Certificate of authenticity', 'Records your box’s edition number.']
 ];
 const boxImg = (n, w, h, alt = '', cls = '') => `<img src="/assets/img/box/${n}.webp?v=${iv('box/' + n + '.webp')}" alt="${esc(alt)}" width="${w}" height="${h}"${cls ? ` class="${cls}"` : ''} decoding="async" draggable="false">`;
 const collectorsPage = shopPage('/book/collectors-edition', `The Collector’s Edition of ${B.title}`, `Inside the limited Collector’s Edition of ${B.title}: the signed hardcover, a diary, a sealed letter, tea, a candle and more, in ${CE.limit} numbered boxes.`, `<section class="ce" data-ce aria-labelledby="ce-h">
@@ -1224,8 +1225,8 @@ const collectorsPage = shopPage('/book/collectors-edition', `The Collector’s E
 <h1 class="h1" id="ce-h">${words('The Collector’s', { load: true })} <em class="accent">${words('Edition.', { load: true, base: 0.24 })}</em></h1>
 <p class="ce-cue in d4" data-ce-cue><span>Scroll to open the box</span><i aria-hidden="true"></i></p></header>
 <div class="ce-box" data-ce-box aria-hidden="true">${boxImg('tray', 1300, 748, '', 'ce-tray')}${boxImg('lid', 1300, 883, '', 'ce-lid')}</div>
-<ul class="ce-items" aria-label="What’s inside the box">${CE_ITEMS.map(([n, w, h, name, line], i) => `<li class="ce-item ce-${n}" data-ce-item="${n}" style="--i:${i}"><span class="ce-fig">${boxImg(n, w, h, name)}</span><span class="ce-cap"><b>${esc(name)}</b><i>${esc(line)}</i></span></li>`).join('')}</ul>
-<div class="ce-outro" data-ce-outro><p class="ce-out-h">Eight keepsakes. <em class="accent">${esc(String(CE.limit))} boxes.</em></p></div>
+<ul class="ce-items" aria-label="What’s inside the box">${CE_ITEMS.map(([n, w, h, name, line, image = n], i) => `<li class="ce-item ce-${n}" data-ce-item="${n}" style="--i:${i}"><span class="ce-fig">${boxImg(image, w, h)}</span><span class="ce-cap"><b>${esc(name)}</b><i>${esc(line)}</i></span></li>`).join('')}</ul>
+<div class="ce-outro" data-ce-outro><p class="ce-out-h">${CE_ITEMS.length} keepsakes. <em class="accent">${esc(String(CE.limit))} boxes.</em></p></div>
 <span class="ce-bar" aria-hidden="true"><i data-ce-bar></i></span>
 </div></div></section>
 <section class="section ce-after"><div class="container shop-narrow">

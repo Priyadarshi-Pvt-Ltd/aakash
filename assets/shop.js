@@ -303,15 +303,22 @@
     var stage = $('.ce-stage', ce), box = $('[data-ce-box]', ce), lid = $('.ce-lid', ce), tray = $('.ce-tray', ce), intro = $('[data-ce-intro]', ce);
     // Compartment centres (% of the tray image), packed width/height (% of its width), and angle.
     // The same images sit in the tray and move out, so they carry their position and scale through the lift.
-    var PACKED = { book: [23, 45, 26, 39, 0], diary: [49, 25, 14, 17, 0], tea: [70, 23, 10, 13, 0],
-      letter: [79, 69, 24, 8.5, -84], candle: [83, 24, 10, 14, 0], bookmark: [60, 62, 5, 19, 0],
-      pen: [60, 25, 12, 15, -37], handkerchief: [49, 62, 13, 16, 0] };
+    var PACKED = {
+      book: [23, 45, 27, 39, 0], diary: [49, 25, 14.8, 17.5, 0], pen: [60, 25, 12, 15, -37],
+      tea: [70, 23, 10.5, 13.5, 0], candle: [83, 24, 10, 14, 0],
+      handkerchief: [49, 62, 13.5, 16.5, 0], bookmark: [60, 62, 5, 19, 0],
+      letter: [78, 49, 24, 9.2, 0], certificate: [79.5, 70, 25.5, 10.2, 0]
+    };
     // Where each piece comes to rest: x, y (% of the stage), width (in units, see below), tilt. Wide and tall screens differ.
-    var WIDE = { book: [50, 41, 18, 0], diary: [18, 27, 14, -8], tea: [82, 26, 15, 6], letter: [17, 70, 14, -5], candle: [83, 70, 10, 3], bookmark: [33.5, 47, 5, 7], pen: [66.5, 47, 8, -6], handkerchief: [50, 82, 11.5, 4] };
-    var TALL = { book: [50, 27.5, 33, 0], diary: [19, 54, 24, -7], tea: [50, 55, 26, 4], candle: [81, 54, 17, 3], letter: [20, 74, 25, -5], handkerchief: [51, 75, 23, 4], pen: [80, 74, 14, -6], bookmark: [50, 89, 7, 86] };
+    var WIDE = {
+      book: [21, 36, 17.8, 0], diary: [42, 29, 13, 3], pen: [54, 29, 8, -36], tea: [67, 29, 13, 1], candle: [83, 29, 9.5, 0],
+      handkerchief: [21, 79, 12, 0], bookmark: [43, 71, 6, 0], letter: [73, 56, 19, 0], certificate: [73, 79, 20.5, 0]
+    };
+    var TALL = {
+      book: [24, 30, 29, 0], diary: [58, 24, 20, 0], pen: [83, 24, 12, -36], tea: [59, 44, 22, 0], candle: [83, 43, 15, 0],
+      handkerchief: [24, 65, 20, 0], bookmark: [48, 65, 7, 0], letter: [74, 65, 33, 0], certificate: [74, 84, 34, 0]
+    };
     var items = $$('[data-ce-item]', ce).map(function (el) { return { el: el, name: el.getAttribute('data-ce-item') }; });
-    var ORDER = ['book', 'diary', 'tea', 'letter', 'candle', 'bookmark', 'pen', 'handkerchief'];
-    items.sort(function (a, b) { return ORDER.indexOf(a.name) - ORDER.indexOf(b.name); });
     var W = 0, H = 0, top0 = 0, boxW = 0, trayY = 0, cur = -1, target = 0, raf = 0;
     var trayRatio = Number(tray.getAttribute('height')) / Number(tray.getAttribute('width'));
     var sm = function (a, b, x) { x = Math.max(0, Math.min(1, (x - a) / (b - a))); return x * x * (3 - 2 * x); };
@@ -320,7 +327,7 @@
       var hd = $('.site-header'); W = stage.clientWidth; H = stage.clientHeight; top0 = hd ? hd.offsetHeight : 76; ce.style.setProperty('--top', top0 + 'px');
       var tall = W < H * 0.8, height = Math.max(100, H - top0), u = Math.min(W, height * (tall ? 0.65 : 1.5)) / 100, L = tall ? TALL : WIDE;
       ce.classList.toggle('ce-compact', tall || W <= 700);
-      boxW = (tall ? 84 : 44) * u; trayY = (tall ? 0.1 : 0.11) * H;
+      boxW = (tall ? 88 : 52) * u; trayY = (tall ? 0.1 : 0.11) * H;
       box.style.width = boxW + 'px'; box.style.height = boxW * 0.7 + 'px';
       box.style.marginLeft = -boxW / 2 + 'px'; box.style.marginTop = (-boxW * 0.35 + trayY) + 'px';
       items.forEach(function (it) {
@@ -349,7 +356,7 @@
       ce.style.setProperty('--glow', (sm(0.12, 0.34, p) * (1 - sm(0.8, 1, p) * 0.45)).toFixed(3));
       // Hold on the packed tray, then lift each keepsake from its own compartment.
       items.forEach(function (it, i) {
-        var a = 0.36 + i * 0.041, t = sm(a, a + 0.21, p), e = out(t), arc = Math.sin(Math.PI * t) * H * 0.13;
+        var a = 0.36 + i * 0.037, t = sm(a, a + 0.21, p), e = out(t), arc = Math.sin(Math.PI * t) * H * 0.13;
         var px = it.px * trayScale, py = trayCentre + it.py * trayScale;
         var x = px + (it.fx - px) * e, y = py + (it.fy - py) * e - arc;
         var sx = it.sx * trayScale * (1 - e) + e, sy = it.sy * trayScale * (1 - e) + e;

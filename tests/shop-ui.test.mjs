@@ -250,8 +250,8 @@ test('motion: with reduced motion the box is shown open and numbers appear at on
   await ctx.close();
 });
 
-test('Collector’s Edition page: scrolling lifts the lid and brings every keepsake out, level captions, nothing off-screen', async () => {
-  for (const viewport of [{ width: 1280, height: 800 }, { width: 390, height: 844 }]) {
+test('Collector’s Edition page: the packed tray and final flat lay follow the reference, with room for captions', async () => {
+  for (const viewport of [{ width: 1280, height: 800 }, { width: 390, height: 844 }, { width: 360, height: 640 }]) {
     const ctx = await browser.newContext({ viewport }); const page = await ctx.newPage(); const errors = [];
     page.on('pageerror', e => { if (!/Transition was aborted/.test(String(e))) errors.push(String(e)); });
     await page.goto(srv.url + '/book/collectors-edition');
@@ -274,21 +274,43 @@ test('Collector’s Edition page: scrolling lifts the lid and brings every keeps
       assert.ok(item.x > 0.15 && item.x < 0.9 && item.y > 0.15 && item.y < 0.81, 'the item sits in the tray');
       assert.equal(item.opacity, 1, 'visible before lifting');
     }
-    assert.equal(new Set(packed.map(i => `${i.x.toFixed(2)},${i.y.toFixed(2)}`)).size, 8, 'each item starts in a different slot');
+    const slots = Object.fromEntries(packed.map(i => [i.name, i]));
+    assert.equal(new Set(packed.map(i => `${i.x.toFixed(2)},${i.y.toFixed(2)}`)).size, 9, 'each item starts in a different slot');
+    assert.ok(slots.book.x < slots.diary.x && slots.diary.x < slots.pen.x && slots.pen.x < slots.tea.x && slots.tea.x < slots.candle.x);
+    assert.ok(slots.handkerchief.y > slots.diary.y && slots.bookmark.y > slots.pen.y);
+    assert.ok(slots.letter.x > slots.bookmark.x && Math.abs(slots.letter.x - slots.certificate.x) < 0.04);
+    assert.ok(slots.letter.y < slots.certificate.y, 'the sealed envelope sits directly above the certificate');
     await shot(page, 'collectors-packed-' + viewport.width, false);
-    await at(0.4);
+    await at(0.391);
     const lifting = (await trayItems()).filter((item, i) => Math.hypot(item.x - packed[i].x, item.y - packed[i].y) > 0.005).map(item => item.name);
     assert.deepEqual(lifting, ['book'], 'the book starts moving while the other pieces remain packed');
     await at(1);
     const end = await page.evaluate(() => ({ lid: getComputedStyle(document.querySelector('.ce-lid')).opacity, done: document.querySelector('.ce').classList.contains('ce-done'),
-      items: [...document.querySelectorAll('.ce-item')].map(i => { const r = i.querySelector('img').getBoundingClientRect(), c = i.querySelector('.ce-cap').getBoundingClientRect(); return { n: i.dataset.ceItem, o: Number(i.style.opacity), in: r.left >= -2 && r.right <= innerWidth + 2 && r.top >= 0 && r.bottom <= innerHeight + 2, capLevel: Math.abs(c.height - i.querySelector('.ce-cap').offsetHeight) < 2 }; }) }));
-    assert.equal(end.lid, '0'); assert.equal(end.done, true); assert.equal(end.items.length, 8);
-    for (const it of end.items) { assert.equal(it.o, 1, it.n + ' is out'); assert.ok(it.in, it.n + ' is on screen'); assert.ok(it.capLevel, it.n + ' caption is level'); }
+      items: [...document.querySelectorAll('.ce-item')].map(i => {
+        const r = i.querySelector('img').getBoundingClientRect(), cap = i.querySelector('.ce-cap'), c = cap.getBoundingClientRect();
+        return { n: i.dataset.ceItem, o: Number(i.style.opacity), x: (r.left + r.right) / 2, y: (r.top + r.bottom) / 2,
+          in: r.left >= -2 && r.right <= innerWidth + 2 && r.top >= 0 && r.bottom <= innerHeight + 2,
+          capIn: c.left >= -2 && c.right <= innerWidth + 2 && c.top >= 0 && c.bottom <= innerHeight + 2,
+          capLevel: Math.abs(c.height - cap.offsetHeight) < 2, caption: c.toJSON() };
+      }) }));
+    assert.equal(end.lid, '0'); assert.equal(end.done, true); assert.equal(end.items.length, 9);
+    for (const [i, it] of end.items.entries()) {
+      assert.equal(it.o, 1, it.n + ' is out'); assert.ok(it.in, it.n + ' is on screen');
+      assert.ok(it.capIn && it.capLevel, it.n + ' caption is level and on screen');
+      for (const other of end.items.slice(i + 1)) {
+        const a = it.caption, b = other.caption;
+        assert.ok(Math.min(a.right, b.right) - Math.max(a.left, b.left) <= 2 || Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top) <= 2,
+          `${viewport.width}px: ${it.n} and ${other.n} captions do not overlap`);
+      }
+    }
+    const spread = Object.fromEntries(end.items.map(i => [i.n, i]));
+    assert.ok(spread.book.x < spread.diary.x && spread.handkerchief.y > spread.book.y);
+    assert.ok(spread.letter.x > spread.bookmark.x && Math.abs(spread.letter.x - spread.certificate.x) < 6 && spread.letter.y < spread.certificate.y);
     await shot(page, 'collectors-spread-' + viewport.width, false);
     if (viewport.width < 700) {
       const details = page.locator('.ce-keepsake-details');
       await details.locator('summary').click();
-      assert.equal(await details.locator('dd:visible').count(), 8, 'compact layout offers all descriptions below the scene');
+      assert.equal(await details.locator('dd:visible').count(), 9, 'compact layout offers all descriptions below the scene');
     }
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
     assert.deepEqual(errors, []); await ctx.close();
@@ -297,7 +319,7 @@ test('Collector’s Edition page: scrolling lifts the lid and brings every keeps
   const ctx = await browser.newContext({ reducedMotion: 'reduce' }); const page = await ctx.newPage();
   await page.goto(srv.url + '/book/collectors-edition');
   assert.equal(await page.evaluate(() => document.querySelector('.ce').classList.contains('ce-live')), false);
-  assert.equal(await page.locator('.ce-item img').count(), 8); assert.ok(await page.locator('.ce-item').first().isVisible());
+  assert.equal(await page.locator('.ce-item img').count(), 9); assert.ok(await page.locator('.ce-item').first().isVisible());
   await ctx.close();
 });
 

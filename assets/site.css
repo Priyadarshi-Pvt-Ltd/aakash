@@ -1125,6 +1125,9 @@ a.adm-tile:hover{border-color:var(--accent)}.adm-soon{opacity:.55}
 .ce-live.ce-done .ce-item:hover .ce-fig{transform:rotate(var(--r,0deg)) scale(1.08)}
 .ce-live .ce-cap{position:absolute;left:50%;top:100%;width:max-content;max-width:200px;transform:translate(-50%,calc(8px + (1 - var(--cap,0)) * 14px));opacity:var(--cap,0);text-align:center;pointer-events:none}
 .ce-live .ce-cap b{font-size:17px}.ce-live .ce-cap i{font-size:13px}
+.ce-live:not(.ce-compact) .ce-pen .ce-cap{max-width:105px}
+.ce-live:not(.ce-compact) .ce-tea .ce-cap,.ce-live:not(.ce-compact) .ce-candle .ce-cap{max-width:150px}
+.ce-live:not(.ce-compact) .ce-certificate .ce-cap{max-width:232px}
 .ce-live.ce-done .ce-fig img{animation:ceBob 6s ease-in-out calc(var(--i) * -.7s) infinite}
 @keyframes ceBob{0%,100%{transform:translateY(0) rotate(0)}50%{transform:translateY(-9px) rotate(.8deg)}}
 .ce-live .ce-outro{position:absolute;left:0;right:0;top:calc(var(--top,76px) + 1.5vh);z-index:6;opacity:var(--cap,0);transform:translateY(calc((1 - var(--cap,0)) * 16px));pointer-events:none}
@@ -1132,6 +1135,7 @@ a.adm-tile:hover{border-color:var(--accent)}.adm-soon{opacity:.55}
 .ce-live .ce-bar{display:block;position:absolute;right:22px;top:50%;width:2px;height:120px;margin-top:-60px;background:var(--line-2);border-radius:2px;overflow:hidden;z-index:7}
 .ce-bar i{display:block;width:100%;height:100%;background:var(--accent);transform-origin:top;transform:scaleY(var(--p,0))}
 .ce-compact .ce-cap i{display:none}.ce-compact .ce-cap{max-width:30vw}.ce-compact .ce-cap b{font-size:12px;line-height:1.2;display:block}.ce-compact .ce-bar{right:8px}
+.ce-compact .ce-handkerchief .ce-cap,.ce-compact .ce-bookmark .ce-cap,.ce-compact .ce-tea .ce-cap{max-width:min(23vw,92px)}
 .ce-compact + .ce-after .ce-keepsake-details{display:block}
 @media (max-width:1040px){.site-header.open .nav-links{max-height:600px}.nav-signin{border:0;border-top:1px solid var(--line);border-radius:0;padding:14px 4px;min-height:0;background:none!important}}
 /* admin settings: switches */
