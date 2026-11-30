@@ -986,27 +986,39 @@ const adminPage = (route, title, body, { signedIn = true } = {}) => page({
   body: `<header class="adm-bar"><div class="container adm-bar-in"><a class="adm-brand" href="/admin">Aakash Priyadarshi <span>Admin</span></a>${signedIn ? `<nav class="adm-nav" aria-label="Admin"><a href="/admin">Home</a><a href="/admin/signature">Email signature</a><form method="post" action="/api/auth/logout"><button type="submit" class="btn btn-ghost adm-out">Sign out</button></form></nav>` : '<a class="adm-back" href="/">Back to the website</a>'}</div></header>
 <div class="adm-main">${body}</div>${script('admin.js')}`
 });
-const adminLogin = adminPage('/admin/login', 'Sign in', `<section class="container adm-narrow">
-<p class="eyebrow">Private</p><h1 class="h2">Sign in</h1>
-<p class="muted">Enter your admin email address and you'll get a sign-in link. It works once, for 15 minutes.</p>
-<form class="adm-login" data-adm-login novalidate>
-<label class="adm-label" for="adm-email">Email</label>
-<input class="adm-input" id="adm-email" name="email" type="email" autocomplete="email" required maxlength="254">
-<button class="btn btn-primary" type="submit">Email me a sign-in link</button>
+/* Sign-in pages (/login): one quiet, lamp-lit card in the site's own type and colours, no admin chrome. */
+const authPage = (route, title, body) => page({
+  route, title, desc: 'Sign in to aakashpriyadarshi.com.', noindex: true, bare: true,
+  body: `<div class="auth">
+<div class="auth-glow" aria-hidden="true"></div>
+<a class="auth-home" href="/"><span aria-hidden="true">←</span> aakashpriyadarshi.com</a>
+<section class="auth-card">
+<a class="auth-mark" href="/" aria-label="Aakash Priyadarshi, home">AP</a>
+${body}
+</section>
+<p class="auth-foot">Engineer by day, storyteller by night.</p>
+</div>${script('admin.js')}`
+});
+const adminLogin = authPage('/login', 'Sign in', `<p class="eyebrow">Sign in</p>
+<h1 class="auth-title">Welcome <em>back.</em></h1>
+<p class="auth-lede">Enter your email and a one-time sign-in link will be sent to you. It works once, for 15 minutes.</p>
+<form class="auth-form" data-adm-login novalidate>
+<label class="auth-label" for="adm-email">Email address</label>
+<input class="auth-input" id="adm-email" name="email" type="email" autocomplete="email" inputmode="email" required maxlength="254" placeholder="you@example.com">
+<div class="ts-slot" data-action="login"></div>
+<button class="btn btn-primary auth-btn" type="submit">Email me a sign-in link</button>
 <p class="form-status" role="status" aria-live="polite"></p>
 </form>
-<noscript><p class="muted">JavaScript is needed to request a sign-in link.</p></noscript>
-</section>`, { signedIn: false });
-const adminConfirm = adminPage('/admin/auth', 'Confirm sign-in', `<section class="container adm-narrow">
-<p class="eyebrow">Private</p><h1 class="h2">Sign in to the admin area</h1>
-<p class="muted">Press the button to finish signing in on this device.</p>
-<form method="post" action="/api/auth/verify"><input type="hidden" name="t" value="__TOKEN__"><button class="btn btn-primary" type="submit">Sign in</button></form>
-</section>`, { signedIn: false });
-const adminLinkError = adminPage('/admin/auth', 'Link not valid', `<section class="container adm-narrow">
-<p class="eyebrow">Private</p><h1 class="h2">This sign-in link can't be used</h1>
-<p class="muted">It may have expired (links last 15 minutes), already been used, or been copied incompletely.</p>
-<p><a class="btn btn-primary" href="/admin">Request a new link</a></p>
-</section>`, { signedIn: false });
+<p class="auth-hint">No password to remember. Can't find the email? Check the Updates, Promotions and Spam folders.</p>
+<noscript><p class="auth-hint">JavaScript is needed to request a sign-in link.</p></noscript>`);
+const adminConfirm = authPage('/login/verify', 'Confirm sign-in', `<p class="eyebrow">One more step</p>
+<h1 class="auth-title">Sign in on <em>this device.</em></h1>
+<p class="auth-lede">Press the button to finish signing in. You'll stay signed in here for 14 days.</p>
+<form class="auth-form" method="post" action="/api/auth/verify"><input type="hidden" name="t" value="__TOKEN__"><button class="btn btn-primary auth-btn" type="submit">Sign in</button></form>`);
+const adminLinkError = authPage('/login/verify', 'Link not valid', `<p class="eyebrow">Sign in</p>
+<h1 class="auth-title">This link <em>can't be used.</em></h1>
+<p class="auth-lede">It may have expired (links last 15 minutes), already been used, or been opened from another site. Ask for a fresh one and use the newest email.</p>
+<p><a class="btn btn-primary auth-btn" href="/login">Get a new sign-in link</a></p>`);
 const adminHome = adminPage('/admin', 'Admin', `<section class="container">
 <p class="eyebrow">Private</p><h1 class="h2">Admin</h1>
 <p class="muted">Signed in as <strong>__EMAIL__</strong>.</p>
@@ -1141,7 +1153,7 @@ ${posts.some(p => !p.draft) ? `- [Journal](${URL0}/journal)\n` : ''}
     fs.writeFileSync(path.join(OUT, 'llms.txt'), md);
     fs.writeFileSync(path.join(OUT, 'llms.md'), md);
   }
-  fs.writeFileSync(path.join(OUT, 'robots.txt'), `User-agent: *\nAllow: /\nDisallow: /api/\nDisallow: /admin\n\nSitemap: ${URL0}/sitemap.xml\n`);
+  fs.writeFileSync(path.join(OUT, 'robots.txt'), `User-agent: *\nAllow: /\nDisallow: /api/\nDisallow: /admin\nDisallow: /login\n\nSitemap: ${URL0}/sitemap.xml\n`);
   if (PREVIEW_DRAFTS) console.log('DRAFT PREVIEW BUILD: never deploy this dist');
   // RSS 2.0 feed of published essays (drafts and scheduled essays are never included)
   const pub = posts.filter(p => !p.draft);

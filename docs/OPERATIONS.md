@@ -103,7 +103,7 @@ Values live in Railway → service `website` → Variables. Never commit them or
 | `TURNSTILE_SECRET` | yes (production) | Turnstile siteverify secret; forms fail closed without it |
 | `TURNSTILE_HOSTNAMES` | set | Hostnames accepted from siteverify (default the two site hostnames) |
 | `PORT` | set by Railway | Listen port (8080) |
-| `ADMIN_EMAILS` | for the admin area | Comma-separated addresses that may sign in at `/admin` (case-insensitive). Empty: sign-in is off |
+| `ADMIN_EMAILS` | for the admin area | Comma-separated addresses that may sign in at `/login` (case-insensitive). Empty: sign-in is off |
 | `AUTH_SECRET` | for the admin area | At least 32 random characters; signs sign-in links and session cookies. Changing it signs everyone out |
 | `PREFS_SECRET` | optional | Signs preference links; defaults to a key derived from `KIT_API_KEY` |
 | `KIT_FORM_ID` | optional | Double opt-in form (default `10250837`) |
@@ -119,15 +119,20 @@ Values live in Railway → service `website` → Variables. Never commit them or
 
 Public identifiers in the repository (Turnstile site key, Kit form and tag ids) are not secrets.
 
-## 5a. Private admin area (`/admin`)
+## 5a. Sign-in (`/login`) and the private admin area (`/admin`)
 
-- Sign-in is by one-time email link, only for addresses in `ADMIN_EMAILS`, sent through Resend from the website address.
+- `/login` is the site's one sign-in page. Signed-out visits to `/admin/*` go there; signed-in visits to `/login` go to `/admin`.
+- The request form is protected by Turnstile (action `login`); the server verifies the token before anything is sent.
+- Sign-in is by one-time email link (`/login/verify?t=…`), only for addresses in `ADMIN_EMAILS`, sent through Resend from the website address.
   The link lasts 15 minutes and works once; opening it shows a confirm button, so mail scanners cannot use it up.
+- Sign-in pages send `Referrer-Policy: same-origin` so the confirm button's POST carries a real `Origin`. A browser that
+  still sends `Origin: null` is accepted only with `Sec-Fetch-Site: same-origin`; anything else gets a readable error page.
+- Gmail usually files the email under the **Updates** tab, not Primary.
 - Confirming sets an HttpOnly, Secure, SameSite=Lax cookie (`__Host-ap_admin`) for 14 days. Sign out from the admin bar.
 - The request form gives the same answer for any address and is rate limited (5 per 15 minutes per IP, 5 links per
   hour per address), so it cannot be used to find admin addresses or flood an inbox.
 - Admin pages are built into `dist/.admin/` (never served as static files) and sent by the server only after sign-in,
-  with `noindex` and `no-store`. `/admin` is disallowed in `robots.txt` and absent from the sitemap.
+  with `noindex` and `no-store`. `/admin` and `/login` are disallowed in `robots.txt` and absent from the sitemap.
 - To sign everyone out, change `AUTH_SECRET`. To remove access, remove the address from `ADMIN_EMAILS`.
 - Tools: **Email signature** (`/admin/signature`), a live signature builder that copies a Gmail-ready signature.
 

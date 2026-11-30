@@ -529,3 +529,28 @@ test('admin signature maker: live preview, presets, safe output, and copying a s
   assert.match(await pv.innerText(), /AI engineer/, 'the last signature is remembered on this device');
   assert.deepEqual(errors, []); await ctx.close();
 });
+
+test('sign-in page: one centred card in the site theme, fits a phone, and the form answers', async () => {
+  for (const viewport of [{ width: 1280, height: 860 }, { width: 375, height: 740 }]) {
+    const ctx = await browser.newContext({ viewport });
+    const page = await ctx.newPage(); const errors = []; page.on('pageerror', e => errors.push(String(e)));
+    await page.route(/challenges\.cloudflare\.com|cloudflareinsights\.com/, r => r.abort()); // no third-party calls in tests
+    await page.goto(srv.url + '/login');
+    const card = page.locator('.auth-card');
+    await card.waitFor();
+    await page.waitForFunction(() => document.querySelector('.auth-card').getAnimations().every(a => a.playState === 'finished')); // measured after it settles
+    const box = await card.boundingBox();
+    assert.ok(Math.abs(box.x + box.width / 2 - viewport.width / 2) < 3, 'card is centred');
+    assert.ok(box.y >= 0 && box.y + box.height <= viewport.height, 'card fits on screen');
+    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true, 'no sideways scroll');
+    assert.equal(await page.evaluate(() => getComputedStyle(document.querySelector('.auth-title')).fontFamily.split(',')[0].replace(/"/g, '')), 'Fraunces');
+    assert.equal(await page.evaluate(() => getComputedStyle(document.querySelector('.auth-btn')).backgroundColor), 'rgb(242, 179, 91)');
+    await page.fill('#adm-email', 'not an email'); await page.click('.auth-btn');
+    await page.waitForFunction(() => document.querySelector('.form-status').dataset.state === 'error');
+    await page.fill('#adm-email', 'someone@example.com'); await page.click('.auth-btn');
+    await page.waitForFunction(() => /link|sign-in|set up|right now/i.test(document.querySelector('.form-status').textContent), null, { timeout: 8000 });
+    assert.equal(await page.locator('.auth-btn').textContent(), 'Email me a sign-in link', 'button label restored');
+    if (viewport.width === 1280) await page.screenshot({ path: '/tmp/login-desktop.png' }); else await page.screenshot({ path: '/tmp/login-mobile.png' });
+    assert.deepEqual(errors, []); await ctx.close();
+  }
+});

@@ -138,6 +138,7 @@
     form.addEventListener('focusin', render, { once: true });
     return h;
   }
+  window.apTsMount = tsMount; // used by admin.js for the sign-in form
   /* ---------- newsletter / signed copy forms ---------- */
   var EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
   doc.querySelectorAll('form[data-signup]').forEach(function (form) {

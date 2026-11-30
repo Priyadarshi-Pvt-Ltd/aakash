@@ -12,20 +12,21 @@
   /* ---------- sign-in: ask for a one-time link ---------- */
   var login = doc.querySelector('[data-adm-login]');
   if (login) {
-    var status = login.querySelector('.form-status'), btn = login.querySelector('button');
+    var status = login.querySelector('.form-status'), btn = login.querySelector('button'), label = btn.textContent;
+    var ts = window.apTsMount ? window.apTsMount(login) : { get: function () { return Promise.resolve(''); }, reset: function () {} };
     login.addEventListener('submit', function (e) {
       e.preventDefault();
       var email = login.email.value.trim();
       if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email)) { status.dataset.state = 'error'; status.textContent = 'Please enter a valid email address.'; return; }
-      btn.disabled = true; status.dataset.state = ''; status.textContent = 'Sending…';
-      fetch('/api/auth/request', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email: email }), credentials: 'same-origin' })
+      btn.disabled = true; btn.textContent = 'Sending…'; status.dataset.state = ''; status.textContent = '';
+      ts.get().then(function (tok) { return fetch('/api/auth/request', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email: email, turnstile: tok }), credentials: 'same-origin' }); })
         .then(function (r) { return r.json().catch(function () { return {}; }).then(function (j) { return { ok: r.ok, j: j }; }); })
         .then(function (res) {
           status.dataset.state = res.ok ? 'success' : 'error';
           status.textContent = (res.j && (res.j.message || res.j.error)) || (res.ok ? 'Check your inbox.' : 'Something went wrong. Please try again.');
         })
         .catch(function () { status.dataset.state = 'error'; status.textContent = 'Could not reach the server. Please try again.'; })
-        .then(function () { btn.disabled = false; });
+        .then(function () { btn.disabled = false; btn.textContent = label; ts.reset(); }); // tokens are single-use
     });
   }
 
