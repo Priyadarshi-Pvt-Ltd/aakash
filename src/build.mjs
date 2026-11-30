@@ -1032,19 +1032,44 @@ const adminHome = adminPage('/admin', 'Admin', `<section class="container">
 /* ---------- shop, collector's letters and partners (served by the server only when switched on, or to a signed-in admin) ---------- */
 const shopFormats = SHOP.products;
 const shopPage = (route, title, desc, body, { index = false } = {}) => page({ route, title, desc, noindex: !index, body: body + script('shop.js') });
-const fmtCard = p => `<article class="shop-card${p.id === 'collector' ? ' shop-card-hero' : ''}" data-format="${esc(p.id)}">
+// Each edition has a stage: the author's photo when one is set in shop.json ("image": "shop-collector" →
+// assets/img/shop-collector.jpg + .webp), otherwise an animated scene drawn in CSS around the real cover.
+const shopImg = p => p.image && ['jpg', 'webp'].every(x => fs.existsSync(path.join(ROOT, 'assets/img', `${p.image}.${x}`)));
+const coverImg = (cls = '') => pic('book-cover', '', { w: 640, h: 906, cls });
+const motes = n => `<span class="stg-motes" aria-hidden="true">${Array.from({ length: n }, (_, i) => `<i style="--x:${(8 + (i * 37) % 84)}%;--d:${(5.5 + (i * 1.3) % 3.4).toFixed(1)}s;--w:-${((i * 0.9) % 3).toFixed(1)}s;--s:${2 + (i % 3)}px"></i>`).join('')}</span>`;
+const stages = {
+  paperback: () => `<div class="stg stg-pb" aria-hidden="true"><span class="stg-glow"></span><span class="pb-book float">${coverImg()}<span class="pb-pages"></span></span><span class="stg-shadow"></span></div>`,
+  kindle: () => `<div class="stg stg-kd" aria-hidden="true"><span class="stg-glow"></span><span class="kd-device float"><span class="kd-screen">${coverImg()}<span class="kd-sheen"></span></span><span class="kd-bar"><i></i></span></span><span class="stg-shadow"></span></div>`,
+  hardcover: () => `<div class="stg stg-hc" aria-hidden="true"><span class="stg-glow"></span><span class="hc-book"><span class="hc-front">${coverImg()}<span class="hc-glare"></span></span><span class="hc-spine"></span><span class="hc-pages"></span><span class="hc-back"></span></span>
+<svg class="hc-sign" viewBox="0 0 220 70"><path d="M8 52c18-30 30-42 38-38s-14 40-4 40 22-34 30-34-6 30 4 30 18-22 26-22 2 18 10 18 14-12 22-12 4 10 12 10 20-8 30-14 22-6 34-12"/></svg><span class="stg-shadow"></span></div>`,
+  collector: () => `<div class="stg stg-box" aria-hidden="true" data-box><span class="stg-glow"></span>${motes(12)}
+<span class="bx"><span class="bx-inner"></span><span class="bx-light"></span><span class="bx-well"><span class="bx-book">${coverImg()}</span></span><span class="bx-front"><span class="bx-label">No. <b data-boxno>—</b> / ${esc(String((SHOP.products.find(x => x.id === 'collector') || {}).limit || 100))}</span></span><span class="bx-side"></span><span class="bx-lid"><span class="bx-mono">AP</span></span></span>
+<span class="bx-candle"><i class="bx-flame"></i></span><span class="bx-tag"><i></i>it's okay to feel</span><span class="stg-shadow"></span></div>`
+};
+const stageOf = p => shopImg(p) ? `<div class="stg stg-photo msk">${pic(p.image, `${B.title}: ${p.name}`, { w: 1600, h: 1200, sizes: '(max-width:900px) 100vw, 50vw' })}</div>` : (stages[p.id] ? stages[p.id]() : '');
+// The wrapper carries the scroll-in (.fly); the card itself carries the pointer tilt, so the two transforms never fight.
+const fmtCard = (p, i) => `<div class="shop-cell fly${p.id === 'collector' ? ' shop-cell-hero' : ''}" style="--x:${p.id === 'collector' ? 0 : (i - 1) * 50}px;--y:${p.id === 'collector' ? 140 : 110}px"><article class="shop-card${p.id === 'collector' ? ' shop-card-hero' : ''}" data-format="${esc(p.id)}" data-tilt>
+<span class="shop-glare" aria-hidden="true"></span>
+${stageOf(p)}
+<div class="shop-copy">
 <p class="eyebrow">${esc(p.kind === 'retail' ? 'From bookshops' : p.id === 'collector' ? `Limited to ${p.limit} numbered boxes` : 'Signed, from the author')}</p>
 <h2 class="shop-name">${esc(p.name)}</h2>
 <p class="muted shop-blurb">${esc(p.blurb)}</p>
 ${p.id === 'collector' ? '<ul class="shop-contents" data-contents hidden></ul>' : ''}
 <div class="shop-foot" data-foot><p class="shop-price" data-price>${p.kind === 'retail' ? '' : 'Price coming soon'}</p></div>
-</article>`;
+</div>
+</article></div>`;
 const buyPage = shopPage('/book/buy', `Buy ${B.title}`, `Choose your edition of ${B.title}: paperback, Kindle, a signed hardcover, or the limited Collector's Box.`, `<section class="section shop">
 <div class="container">
 <div class="shop-preview" data-preview hidden><strong>Preview.</strong> Only you can see this page; it goes live when the shop is switched on.</div>
-<header class="shop-head"><p class="eyebrow">Own the book</p><h1 class="h1">Choose your <em class="accent">edition.</em></h1>
-<p class="lead muted">${esc(B.title)}. ${esc(B.subtitleLine)}</p></header>
-<div class="shop-grid">${shopFormats.map(fmtCard).join('')}</div>
+<div class="shop-hero">
+<header class="shop-head"><p class="eyebrow in">Own the book</p><h1 class="h1">${words('Choose your', { load: true })} <em class="accent">${words('edition.', { load: true, base: 0.24 })}</em></h1>
+<p class="lead muted in d3">${esc(B.title)}. ${esc(B.subtitleLine)}</p>
+<ul class="shop-chips in d4"><li>Signed by Aakash</li><li>${esc(String((SHOP.products.find(x => x.id === 'collector') || {}).limit || 100))} numbered boxes</li><li>Ships across ${esc(SHOP.shipsTo.join(', '))}</li></ul>
+<a class="shop-cue in d5" href="#editions"><span>See the editions</span><i aria-hidden="true"></i></a></header>
+<div class="shop-hero-book in d2">${book3d(`Cover of ${B.title}`)}</div>
+</div>
+<div class="shop-grid" id="editions">${shopFormats.map(fmtCard).join('')}</div>
 </div></section>
 <section class="section shop-checkout" id="checkout" hidden data-checkout>
 <div class="container shop-co">
@@ -1082,16 +1107,19 @@ const buyPage = shopPage('/book/buy', `Buy ${B.title}`, `Choose your edition of 
 </div></aside>
 </div></section>`, { index: !!SHOP.enabled });
 const orderPage = shopPage('/book/order', 'Your order', 'Your order.', `<section class="section shop-order"><div class="container shop-narrow" data-order>
-<p class="eyebrow">Your order</p><h1 class="h2" data-o-title>Loading your order…</h1>
+<div class="o-yay" data-o-yay hidden><button type="button" class="yay" data-o-yay-btn aria-label="Celebrate again"><span class="yay-ring" aria-hidden="true"></span><span class="yay-ring r2" aria-hidden="true"></span><svg class="yay-badge" viewBox="0 0 96 96" aria-hidden="true"><circle class="yay-disc" cx="48" cy="48" r="44"/><path class="yay-check" d="M29 49.5l12.5 12.5L68 35.5" fill="none" stroke-width="7" stroke-linecap="round" stroke-linejoin="round"/></svg></button></div>
+<p class="eyebrow in">Your order</p><h1 class="h2 o-title" data-o-title>Loading your order…</h1>
 <p class="muted" data-o-sub></p>
 <ol class="shop-steps" data-o-steps hidden><li data-s="paid">Paid</li><li data-s="packed">Packed</li><li data-s="shipped">Shipped</li><li data-s="delivered">Delivered</li></ol>
 <dl class="shop-lines" data-o-lines hidden></dl>
-<section class="shop-letter" data-letter hidden aria-labelledby="letter-h">
+<section class="shop-letter rv" data-letter hidden aria-labelledby="letter-h">
+<div class="lt-env" data-letter-env aria-hidden="true"><svg class="envelope" viewBox="0 0 220 150"><rect class="env-body" x="10" y="30" width="200" height="110" rx="10"/><path class="env-v" d="M10 40l100 62 100-62"/><path class="env-flap" d="M10 40l100-34 100 34"/><circle class="env-seal" cx="110" cy="100" r="13"/><text class="env-mono" x="110" y="105" text-anchor="middle">AP</text></svg></div>
+<div class="lt-stamp" data-letter-stamp aria-hidden="true"><span>A</span></div>
 <p class="eyebrow">The letter</p><h2 class="h3" id="letter-h">Something you never said.</h2>
 <p class="muted">Every Collector's Box carries a letter. If you'd like, it can be yours: words to someone you never said them to, or to yourself. We'll print it and seal it in your box. If you'd rather not, leave the box unticked and you'll receive a letter from Aakash.</p>
 <form data-letter-form novalidate>
 <label class="check"><input type="checkbox" name="personal"> <span>I want to write my own letter</span></label>
-<div class="shop-letter-body" data-letter-body hidden>
+<div class="shop-letter-body lt-paper" data-letter-body hidden>
 <label for="letter-text" class="sr-only">Your letter</label>
 <textarea id="letter-text" name="body" rows="10" placeholder="Dear…"></textarea>
 <p class="shop-count muted"><span data-count>0</span> / <span data-max>1500</span></p>
@@ -1104,11 +1132,18 @@ const orderPage = shopPage('/book/order', 'Your order', 'Your order.', `<section
 <p class="shop-help muted" data-help></p>
 </section>
 </div></section>`);
-const applyPage = shopPage('/partners', 'Partner with Aakash', `Creators and book lovers: share ${B.title} with your audience and earn on every copy.`, `<section class="section"><div class="container shop-narrow">
+const applyPage = shopPage('/partners', 'Partner with Aakash', `Creators and book lovers: share ${B.title} with your audience and earn on every copy.`, `<section class="section"><div class="container">
 <div class="shop-preview" data-preview hidden><strong>Preview.</strong> Only you can see this page; it goes live when applications open.</div>
-<p class="eyebrow">Partners</p><h1 class="h1">Share the book. <em class="accent">Earn with it.</em></h1>
-<p class="lead muted">If your audience would love ${esc(B.title)}, apply to be a partner. You'll get your own link and discount code for your followers, a commission on every signed hardcover and Collector's Box sold through them, and a simple page to see how it's going.</p>
-<form class="shop-form shop-apply" data-apply novalidate>
+<div class="pa-hero">
+<div><p class="eyebrow in">Partners</p><h1 class="h1">${words('Share the book.', { load: true })} <em class="accent">${words('Earn with it.', { load: true, base: 0.32 })}</em></h1>
+<p class="lead muted in d4">If your audience would love ${esc(B.title)}, apply to be a partner. You'll get your own link and discount code for your followers, a commission on every signed hardcover and Collector's Box sold through them, and a simple page to see how it's going.</p></div>
+<div class="pa-cards" aria-hidden="true" data-pa-cards>
+<div class="pa-card pa-c1 in d2"><p class="eyebrow">Your code</p><p class="pa-code">YOURNAME10</p><p class="muted">Your followers save ${SHOP.partners.defaultDiscountPct}%</p></div>
+<div class="pa-card pa-c2 in d3"><p class="eyebrow">Your link</p><p class="pa-link">aakashpriyadarshi.com/r/<b>YOURNAME10</b></p></div>
+<div class="pa-card pa-c3 in d4"><span class="pa-cover">${coverImg()}</span><div><p class="eyebrow">You earn</p><p class="pa-pct">${SHOP.partners.defaultCommissionPct}%</p><p class="muted">of every sale</p></div></div>
+</div></div>
+<ol class="pa-steps"><li class="rv"><b>1</b><span><strong>Apply</strong> Tell Aakash about your audience.</span></li><li class="rv"><b>2</b><span><strong>Get your code</strong> Sign in to see your link and codes.</span></li><li class="rv"><b>3</b><span><strong>Share</strong> Your followers save; you earn on each copy.</span></li></ol>
+<form class="shop-form shop-apply rv" data-apply novalidate>
 <div class="shop-fields">
 <label class="shop-f">Name<input name="name" autocomplete="name" required maxlength="100"></label>
 <label class="shop-f">Email<input name="email" type="email" autocomplete="email" required maxlength="254"></label>

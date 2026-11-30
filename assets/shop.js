@@ -12,6 +12,71 @@
   };
   var say = function (el, state, text) { if (!el) return; el.dataset.state = state; el.textContent = text; };
   var noTs = { get: function () { return Promise.resolve(''); }, reset: function () {} };
+
+  /* ---------- motion helpers (all skipped with reduced motion; final values are always set) ---------- */
+  var reduce = window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches;
+  var fine = window.matchMedia && matchMedia('(pointer: fine)').matches;
+  var onView = function (els, fn, threshold) {
+    if (!('IntersectionObserver' in window)) { els.forEach(fn); return; }
+    var io = new IntersectionObserver(function (es) { es.forEach(function (e) { if (e.isIntersecting) { io.unobserve(e.target); fn(e.target); } }); }, { threshold: threshold || 0.3 });
+    els.forEach(function (el) { io.observe(el); });
+  };
+  // Counts the numbers inside a piece of text up from zero, keeping its formatting ("₹1,458", "3 / 100").
+  var countUp = function (el, text, ms) {
+    var parts = String(text).split(/(\d[\d,]*(?:\.\d+)?)/);
+    if (reduce || parts.length < 2) { el.textContent = text; return; }
+    var t0 = 0, dur = ms || 900;
+    var frame = function (t) {
+      if (!t0) t0 = t; var k = Math.min(1, (t - t0) / dur), e = 1 - Math.pow(1 - k, 3);
+      el.textContent = parts.map(function (p, i) {
+        if (i % 2 === 0) return p;
+        var dec = (p.split('.')[1] || '').length, n = Number(p.replace(/,/g, '')) * e;
+        return p.indexOf(',') > -1 || n >= 1000 ? n.toLocaleString('en-IN', { minimumFractionDigits: dec, maximumFractionDigits: dec }) : n.toFixed(dec);
+      }).join('');
+      if (k < 1) requestAnimationFrame(frame); else el.textContent = text;
+    };
+    requestAnimationFrame(frame);
+  };
+  window.apCountUp = countUp; // shared with admin.js
+  // Pointer tilt with a soft glare, for mouse users only.
+  if (fine && !reduce) $$('[data-tilt]').forEach(function (card) {
+    var raf = 0, ev = null;
+    card.addEventListener('pointermove', function (e) {
+      if (e.pointerType !== 'mouse') return; ev = e; if (raf) return;
+      raf = requestAnimationFrame(function () {
+        raf = 0; var r = card.getBoundingClientRect(), nx = (ev.clientX - r.left) / r.width, ny = (ev.clientY - r.top) / r.height;
+        card.classList.add('tilting');
+        card.style.setProperty('--ry', ((nx - 0.5) * (card.classList.contains('shop-card-hero') ? 4 : 8)).toFixed(2) + 'deg');
+        card.style.setProperty('--rx', ((0.5 - ny) * (card.classList.contains('shop-card-hero') ? 3 : 7)).toFixed(2) + 'deg');
+        card.style.setProperty('--gx', (nx * 100).toFixed(1) + '%'); card.style.setProperty('--gy', (ny * 100).toFixed(1) + '%');
+      });
+    });
+    card.addEventListener('pointerleave', function () { card.classList.remove('tilting'); card.style.setProperty('--rx', '0deg'); card.style.setProperty('--ry', '0deg'); });
+  });
+  // Looping scenes pause while off-screen, like the rest of the site.
+  if ('IntersectionObserver' in window) {
+    var idle = new IntersectionObserver(function (es) { es.forEach(function (e) { e.target.classList.toggle('idle', !e.isIntersecting); }); }, { rootMargin: '150px 0px' });
+    $$('.stg, .shop-cue, .pa-cards, .shop-left').forEach(function (n) { idle.observe(n); });
+  }
+  var COLORS = ['#f2b35b', '#f6d38f', '#fff4dc', '#ef8a6f', '#9cc5a1', '#e9a3c0'];
+  var confetti = function (from, n) {
+    if (reduce || !from || !from.animate) return;
+    var r = from.getBoundingClientRect(), ox = r.left + r.width / 2, oy = r.top + r.height / 2;
+    var layer = doc.createElement('div'); layer.className = 'confetti-layer'; layer.setAttribute('aria-hidden', 'true'); doc.body.appendChild(layer);
+    for (var i = 0; i < n; i++) {
+      var el = doc.createElement('i'); el.className = 'cf ' + (i % 3 ? 'strip' : 'dot'); el.style.background = COLORS[i % COLORS.length];
+      el.style.left = ox + 'px'; el.style.top = oy + 'px'; layer.appendChild(el);
+      var a = (-90 + (Math.random() - 0.5) * 140) * Math.PI / 180, v = 260 + Math.random() * 260, dx = Math.cos(a) * v, dy = Math.sin(a) * v;
+      el.animate([{ transform: 'translate(0,0) rotate(0)', opacity: 1 }, { transform: 'translate(' + dx * 0.7 + 'px,' + dy * 0.7 + 'px) rotate(' + (Math.random() * 540) + 'deg)', opacity: 1, offset: 0.55 },
+        { transform: 'translate(' + dx + 'px,' + (dy + 420) + 'px) rotate(' + (Math.random() * 900) + 'deg)', opacity: 0 }], { duration: 1500 + Math.random() * 700, easing: 'cubic-bezier(.2,.6,.4,1)', fill: 'forwards' });
+    }
+    setTimeout(function () { layer.remove(); }, 2600);
+  };
+  // Splits a heading into words that rise in one after another.
+  var riseWords = function (el, text) {
+    if (reduce) { el.textContent = text; return; }
+    el.innerHTML = text.split(' ').map(function (w, i) { return '<span class="w" style="animation-delay:' + (0.05 + i * 0.07).toFixed(2) + 's">' + esc(w) + '</span>'; }).join(' ');
+  };
   var tsFor = function (form) { return window.apTsMount ? window.apTsMount(form) : noTs; };
 
   /* ---------- /book/buy ---------- */
@@ -22,13 +87,23 @@
     var cfg = null, chosen = null, code = (new URLSearchParams(location.search).get('code') || '').toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 16), quoteSeq = 0, last = null;
     if (code) couponForm.code.value = code;
 
+    var shownTotal = 0;
     var renderLines = function (q) {
+      var before = last ? last.total : 0;
       last = q;
       var rows = [[chosen.name + (q.qty > 1 ? ' × ' + q.qty : ''), inr(q.subtotal)]];
       if (q.discount) rows.push(['Discount' + (q.coupon ? ' (' + q.coupon + ', ' + q.pct + '%)' : ''), '−' + inr(q.discount)]);
       rows.push(['Shipping', q.shipping ? inr(q.shipping) : 'Free']);
-      lines.innerHTML = rows.map(function (r) { return '<div><dt>' + esc(r[0]) + '</dt><dd>' + esc(r[1]) + '</dd></div>'; }).join('') + '<div class="shop-total"><dt>Total</dt><dd>' + esc(inr(q.total)) + '</dd></div>';
+      lines.innerHTML = rows.map(function (r, i) { return '<div style="--i:' + i + '"><dt>' + esc(r[0]) + '</dt><dd>' + esc(r[1]) + '</dd></div>'; }).join('') + '<div class="shop-total" style="--i:' + rows.length + '"><dt>Total</dt><dd>' + esc(inr(q.total)) + '</dd></div>';
       payBtn.textContent = 'Pay ' + inr(q.total) + ' securely';
+      // the total rolls from its old value to the new one
+      var dd = lines.querySelector('.shop-total dd');
+      if (!reduce && before && before !== q.total) {
+        dd.classList.add('bump'); var t0 = 0, from = before, to = q.total;
+        var step = function (t) { if (!t0) t0 = t; var k = Math.min(1, (t - t0) / 550), e = 1 - Math.pow(1 - k, 3); dd.textContent = inr(Math.round(from + (to - from) * e)); if (k < 1) requestAnimationFrame(step); else dd.textContent = inr(to); };
+        requestAnimationFrame(step);
+      }
+      shownTotal = q.total;
     };
     var requote = function (keepMsg) {
       if (!chosen) return;
@@ -48,8 +123,11 @@
       sel.innerHTML = ''; for (var i = 1; i <= (p.maxPerOrder || 1); i++) sel.insertAdjacentHTML('beforeend', '<option>' + i + '</option>');
       qrow.hidden = (p.maxPerOrder || 1) < 2;
       $('[data-letter-note]').hidden = !p.letter;
-      $$('.shop-card').forEach(function (c) { c.classList.toggle('is-chosen', c.dataset.format === p.id); });
+      $$('.shop-card').forEach(function (c) { if (c.dataset.format !== p.id) c.classList.remove('is-chosen'); });
+      var wasHidden = co.hidden;
       co.hidden = false; requote();
+      if (wasHidden) { Array.prototype.forEach.call(form.children, function (c, i) { c.style.setProperty('--i', i); }); co.classList.remove('enter'); void co.offsetWidth; co.classList.add('enter'); }
+      var card = $('.shop-card[data-format="' + p.id + '"]'); if (card) { card.classList.remove('is-chosen'); void card.offsetWidth; card.classList.add('is-chosen'); }
       co.scrollIntoView({ behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth', block: 'start' });
       setTimeout(function () { form.name.focus({ preventScroll: true }); }, 400);
     };
@@ -67,9 +145,13 @@
           if (links) foot.insertAdjacentHTML('beforeend', '<div class="shop-retail">' + links + '</div>');
           return;
         }
-        if (p.contents && p.contents.length) { var ul = card.querySelector('[data-contents]'); if (ul) { ul.innerHTML = p.contents.map(function (x) { return '<li>' + esc(x) + '</li>'; }).join(''); ul.hidden = false; } }
+        if (p.contents && p.contents.length) { var ul = card.querySelector('[data-contents]'); if (ul) { ul.innerHTML = p.contents.map(function (x, i) { return '<li style="--i:' + i + '">' + esc(x) + '</li>'; }).join(''); ul.hidden = false; } }
         if (p.price) price.innerHTML = esc(inr(p.price)) + (p.shipping ? ' <small>+ ' + esc(inr(p.shipping)) + ' shipping</small>' : ' <small>free shipping</small>');
-        if (p.left !== null && p.left !== undefined) foot.insertAdjacentHTML('beforeend', '<p class="shop-left">' + (p.left ? p.left + ' of ' + p.limit + ' left' : 'Sold out') + '</p>');
+        if (p.left !== null && p.left !== undefined) {
+          foot.insertAdjacentHTML('beforeend', '<p class="shop-left"><span>' + (p.left ? '<b>' + p.left + '</b> of ' + p.limit + ' left' : 'Sold out') + '</span></p>');
+          var lft = foot.querySelector('.shop-left b'); if (lft) { var txt = lft.textContent; onView([lft], function () { countUp(lft, txt, 1100); }, 0.8); }
+          var no = card.querySelector('[data-boxno]'); if (no && p.left) no.textContent = String(p.limit - p.left + 1); // the number the next box will carry
+        }
         if (p.buyable && p.left !== 0) {
           var b = doc.createElement('button'); b.type = 'button'; b.className = 'btn btn-primary'; b.textContent = 'Choose ' + p.name;
           b.addEventListener('click', function () { choose(p); }); foot.appendChild(b);
@@ -78,6 +160,8 @@
     });
 
     form.qty.addEventListener('change', function () { requote(); });
+    onView($$('.shop-card'), function (c) { c.classList.add('seen'); }, 0.35);
+    onView($$('[data-box]'), function (b) { setTimeout(function () { b.classList.add('open'); }, reduce ? 0 : 250); }, 0.45);
     couponForm.addEventListener('submit', function (e) { e.preventDefault(); code = couponForm.code.value.trim().toUpperCase(); requote(); });
 
     var rzpLoad = null;
@@ -127,16 +211,25 @@
     var title = $('[data-o-title]'), sub = $('[data-o-sub]');
     var STEPS = ['paid', 'packed', 'shipped', 'delivered'];
     var renderOrder = function (o) {
-      title.textContent = o.status === 'pending' ? 'Waiting for payment confirmation…' : o.status === 'cancelled' ? 'This order was cancelled' : 'Thank you, ' + o.name.split(' ')[0] + '.';
+      var heading = o.status === 'pending' ? 'Waiting for payment confirmation…' : o.status === 'cancelled' ? 'This order was cancelled' : 'Thank you, ' + o.name.split(' ')[0] + '.';
+      if (title.getAttribute('data-said') !== heading) { title.setAttribute('data-said', heading); riseWords(title, heading); }
+      // the first time a paid order is seen in this browser: a small celebration
+      var seenKey = 'ap_paid_' + o.id;
+      if (o.status !== 'pending' && o.status !== 'cancelled') {
+        var yayBox = $('[data-o-yay]'), first = false;
+        try { first = !sessionStorage.getItem(seenKey) && !localStorage.getItem(seenKey); localStorage.setItem(seenKey, '1'); } catch (e) {}
+        if (first && yayBox.hidden) { yayBox.hidden = false; var yb = $('[data-o-yay-btn]'); requestAnimationFrame(function () { yb.classList.add('go'); setTimeout(function () { confetti(yb, 70); }, 300); });
+          yb.onclick = function () { yb.classList.remove('go'); void yb.offsetWidth; yb.classList.add('go'); confetti(yb, 40); }; }
+      }
       sub.textContent = 'Order ' + o.id + (o.edition && o.limit ? ' · Box ' + o.edition + ' of ' + o.limit : '') + ' · Ships to ' + o.shipTo;
       var steps = $('[data-o-steps]'); steps.hidden = o.status === 'pending' || o.status === 'cancelled';
       var at = STEPS.indexOf(o.status);
-      $$('li', steps).forEach(function (li, i) { li.classList.toggle('done', i <= at); li.toggleAttribute('aria-current', i === at); });
+      $$('li', steps).forEach(function (li, i) { li.style.setProperty('--i', i); li.classList.toggle('done', i <= at); li.toggleAttribute('aria-current', i === at); });
       var dl = $('[data-o-lines]'), pr = o.price, rows = [[o.product + (o.qty > 1 ? ' × ' + o.qty : ''), inr(pr.subtotal)]];
       if (pr.discount) rows.push(['Discount' + (pr.coupon ? ' (' + pr.coupon + ')' : ''), '−' + inr(pr.discount)]);
       rows.push(['Shipping', pr.shipping ? inr(pr.shipping) : 'Free']);
       if (o.tracking) rows.push(['Tracking', (o.courier ? o.courier + ' · ' : '') + o.tracking]);
-      dl.innerHTML = rows.map(function (r) { return '<div><dt>' + esc(r[0]) + '</dt><dd>' + esc(r[1]) + '</dd></div>'; }).join('') + '<div class="shop-total"><dt>' + (o.status === 'pending' ? 'Total' : 'Paid') + '</dt><dd>' + esc(inr(pr.total)) + '</dd></div>';
+      dl.innerHTML = rows.map(function (r, i) { return '<div style="--i:' + i + '"><dt>' + esc(r[0]) + '</dt><dd>' + esc(r[1]) + '</dd></div>'; }).join('') + '<div class="shop-total"><dt>' + (o.status === 'pending' ? 'Total' : 'Paid') + '</dt><dd>' + esc(inr(pr.total)) + '</dd></div>';
       dl.hidden = false;
       renderLetter(o);
     };
@@ -151,6 +244,7 @@
       $('[data-help]').textContent = L.helpline ? 'If writing this brings up something heavy, you don’t have to carry it alone. ' + L.helpline + '.' : '';
       if (!touched) {
         lf.personal.checked = L.mode === 'personal'; lf.body.value = L.body || ''; lf.sendCopy.checked = L.sendCopy;
+        letterSec.classList.toggle('stamped', L.mode === 'generic');
         lbody.hidden = !lf.personal.checked; count();
       }
       var open = L.open;
@@ -159,7 +253,7 @@
       else if (L.saved && !touched) say(lstatus, 'success', L.mode === 'personal' ? 'Your letter is saved. You can change it until your box is packed.' : 'Saved: your box will carry a letter from Aakash. You can still write your own until it is packed.');
     };
     if (lf) {
-      lf.personal.addEventListener('change', function () { touched = true; rev++; say(lstatus, '', ''); lbody.hidden = !lf.personal.checked; if (lf.personal.checked) lf.body.focus(); });
+      lf.personal.addEventListener('change', function () { touched = true; rev++; say(lstatus, '', ''); letterSec.classList.remove('stamped'); lbody.hidden = !lf.personal.checked; if (lf.personal.checked) lf.body.focus(); });
       lf.body.addEventListener('input', function () { if (!touched) say(lstatus, '', ''); touched = true; rev++; count(); });
       lf.addEventListener('submit', function (e) {
         e.preventDefault();
@@ -174,6 +268,9 @@
           if (r.j.copy === 'sent') msg += ' A copy is on its way to your inbox.';
           if (r.j.copy === 'failed' || r.j.copy === 'limited') msg += ' We couldn’t email a copy just now; your letter is saved.';
           renderOrder(r.j.order); say(lstatus, 'success', msg);
+          letterSec.classList.remove('sealing', 'stamped'); void letterSec.offsetWidth;
+          if (r.j.mode === 'personal' && !reduce) { letterSec.classList.add('sealing'); setTimeout(function () { letterSec.classList.remove('sealing'); }, 2900); }
+          if (r.j.mode === 'generic') letterSec.classList.add('stamped');
         }, function () { btn.disabled = false; say(lstatus, 'error', 'Could not reach the server. Please try again.'); });
       });
     }
@@ -199,6 +296,11 @@
   var applyForm = $('[data-apply]');
   if (applyForm) {
     var ast = applyForm.querySelector('.form-status'), ats = tsFor(applyForm);
+    var pc = $('[data-pa-cards]'), hero = $('.pa-hero');
+    if (pc && hero && fine && !reduce) {
+      hero.addEventListener('pointermove', function (e) { var r = hero.getBoundingClientRect(); pc.style.setProperty('--px', ((e.clientX - r.left) / r.width - 0.5).toFixed(3)); pc.style.setProperty('--py', ((e.clientY - r.top) / r.height - 0.5).toFixed(3)); });
+      hero.addEventListener('pointerleave', function () { pc.style.setProperty('--px', 0); pc.style.setProperty('--py', 0); });
+    }
     api('/api/shop/config').then(function (r) { if (r.ok && r.j.preview) $('[data-preview]').hidden = false; });
     applyForm.addEventListener('submit', function (e) {
       e.preventDefault();
@@ -207,7 +309,7 @@
       ats.get().then(function (tok) {
         var d = { turnstile: tok }; ['name', 'email', 'handles', 'audience', 'message'].forEach(function (k) { d[k] = applyForm[k].value.trim(); });
         return api('/api/partners/apply', d);
-      }).then(function (r) { ats.reset(); btn.disabled = false; say(ast, r.ok ? 'success' : 'error', r.j.message || r.j.error || 'Something went wrong.'); if (r.ok) applyForm.reset(); },
+      }).then(function (r) { ats.reset(); btn.disabled = false; say(ast, r.ok ? 'success' : 'error', r.j.message || r.j.error || 'Something went wrong.'); if (r.ok) { applyForm.reset(); confetti(btn, 50); } },
         function () { btn.disabled = false; say(ast, 'error', 'Could not reach the server. Please try again.'); });
     });
   }

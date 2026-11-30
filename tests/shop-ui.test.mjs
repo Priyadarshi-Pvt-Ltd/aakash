@@ -207,3 +207,36 @@ test('order page: recovers when a status request fails', async () => {
   assert.equal(failed, 2);
   await ctx.close();
 });
+
+test('motion: the box opens when it comes into view, counts land on the true number, a paid order celebrates once', async () => {
+  const { ctx, page, errors } = await open('/book/buy');
+  await page.locator('.shop-cell-hero').scrollIntoViewIfNeeded();
+  await page.waitForFunction(() => document.querySelector('[data-box]').classList.contains('open'));
+  await page.waitForFunction(() => document.querySelector('.shop-card[data-format=hardcover]') && true);
+  await page.locator('[data-format=hardcover]').scrollIntoViewIfNeeded();
+  await page.waitForFunction(() => document.querySelector('.shop-card[data-format=hardcover]').classList.contains('seen'));
+  const left = await page.evaluate(async () => { await new Promise(r => setTimeout(r, 1400)); return document.querySelector('.shop-left').textContent; });
+  const cfg = await (await page.request.get(srv.url + '/api/shop/config')).json();
+  const cb = cfg.products.find(p => p.id === 'collector');
+  assert.equal(left.trim(), `${cb.left} of ${cb.limit} left`, 'the count-up ends on the real number');
+  assert.equal(await page.locator('[data-boxno]').textContent(), String(cb.limit - cb.left + 1));
+  assert.deepEqual(errors, []); await ctx.close();
+  const o = await seedOrder();
+  const a = await open(o.url);
+  await a.page.waitForFunction(() => document.querySelector('[data-o-yay-btn]').classList.contains('go'));
+  await a.page.reload(); await a.page.locator('[data-letter]').waitFor({ state: 'visible' });
+  assert.equal(await a.page.locator('[data-o-yay]').isHidden(), true, 'only the first visit celebrates');
+  await a.ctx.close();
+});
+
+test('motion: with reduced motion the box is shown open and numbers appear at once', async () => {
+  const ctx = await browser.newContext({ reducedMotion: 'reduce' }); const page = await ctx.newPage();
+  await page.route(/challenges\.cloudflare\.com|cloudflareinsights\.com/, r => r.abort());
+  await page.goto(srv.url + '/book/buy');
+  await page.locator('.shop-cell-hero').scrollIntoViewIfNeeded();
+  await page.waitForFunction(() => document.querySelector('[data-box]').classList.contains('open'));
+  const lid = await page.evaluate(() => getComputedStyle(document.querySelector('.bx-lid')).transform);
+  assert.notEqual(lid, 'none', 'the lid is already lifted');
+  await page.waitForFunction(() => /\d+ of \d+ left/.test((document.querySelector('.shop-left') || {}).textContent || ''));
+  await ctx.close();
+});

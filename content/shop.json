@@ -1,5 +1,5 @@
 {
-  "_readme": "Shop and partner programme. Nothing here is public until enabled is true AND the server has DATA_DIR, RAZORPAY_KEY_ID, RAZORPAY_KEY_SECRET and RAZORPAY_WEBHOOK_SECRET. Signed-in admins can preview /book/buy at any time, and place orders only with Razorpay test keys. Prices are in rupees; null means 'price coming soon' and that format cannot be bought yet. Paperback and Kindle are sold by retailers: their links come from book.retailers in site.json. termsPublic publishes /shop/terms on its own (for Razorpay's review) once its [CONFIRM] markers are filled in.",
+  "_readme": "Shop and partner programme. Nothing here is public until enabled is true AND the server has DATA_DIR, RAZORPAY_KEY_ID, RAZORPAY_KEY_SECRET and RAZORPAY_WEBHOOK_SECRET. Signed-in admins can preview /book/buy at any time, and place orders only with Razorpay test keys. Prices are in rupees; image: a photo name in assets/img (both .jpg and .webp, 4:3, about 1600×1200) that replaces the drawn scene for that edition; null means 'price coming soon' and that format cannot be bought yet. Paperback and Kindle are sold by retailers: their links come from book.retailers in site.json. termsPublic publishes /shop/terms on its own (for Razorpay's review) once its [CONFIRM] markers are filled in.",
   "enabled": false,
   "termsPublic": false,
   "currency": "INR",
@@ -8,6 +8,7 @@
   "products": [
     {
       "id": "paperback",
+      "image": null,
       "name": "Paperback",
       "kind": "retail",
       "blurb": "The everyday edition, from your favourite bookshop.",
@@ -15,6 +16,7 @@
     },
     {
       "id": "kindle",
+      "image": null,
       "name": "Kindle",
       "kind": "retail",
       "blurb": "Read it tonight, on any Kindle or the Kindle app.",
@@ -22,6 +24,7 @@
     },
     {
       "id": "hardcover",
+      "image": null,
       "name": "Hardcover",
       "kind": "direct",
       "blurb": "A hardbound copy, signed by Aakash and shipped from him.",
@@ -32,6 +35,7 @@
     },
     {
       "id": "collector",
+      "image": null,
       "name": "Collector's Box",
       "kind": "direct",
       "blurb": "The hardcover in a numbered keepsake box, with a letter.",

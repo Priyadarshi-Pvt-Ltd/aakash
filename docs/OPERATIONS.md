@@ -150,6 +150,10 @@ them, and place orders only with `rzp_test_` keys (with live keys the preview is
 - **Editions** (`content/shop.json`): Paperback and Kindle link out to the retailers in `site.json` → `book.retailers`
   ("Coming soon" while a URL is empty). Hardcover and Collector's Box are sold here; `price` / `shipping` are in rupees,
   `null` = not for sale yet. The Collector's Box is limited (`limit`) and numbered in payment order.
+- **Pictures**: each edition shows an animated scene drawn around the real cover (a floating paperback, an e-reader,
+  a turning signed hardcover, a numbered box whose lid lifts as it comes into view). To use a photo instead, add
+  `assets/img/<name>.jpg` and `<name>.webp` (4:3, about 1600×1200) and set that edition's `"image": "<name>"` in
+  `content/shop.json`; the build swaps it in. All motion stops with reduced motion and pauses off-screen.
 - **Payments** (Razorpay): the server computes every amount and creates the Razorpay order; the browser opens Razorpay
   Checkout; the order is marked paid only when the HMAC signature checks out **and** Razorpay reports the payment
   captured (an authorised payment is captured for the exact amount), or when a signed webhook for a captured payment

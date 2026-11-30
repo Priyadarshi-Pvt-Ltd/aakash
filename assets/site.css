@@ -868,3 +868,166 @@ a.adm-tile:hover{border-color:var(--accent)}.adm-soon{opacity:.55}
 .shop-card-hero .shop-foot{grid-template-columns:auto 1fr;align-items:center;column-gap:18px}.shop-card-hero .shop-foot .btn{grid-column:1/-1;justify-self:start}
 .shop-card[data-format=paperback] .shop-price,.shop-card[data-format=kindle] .shop-price{font-family:var(--font-body);font-size:14px;letter-spacing:.08em;text-transform:uppercase;color:var(--faint)}
 @media (max-width:900px){.shop-grid{grid-template-columns:1fr}.shop-card-hero{grid-template-columns:1fr;padding:28px}.shop-card-hero .shop-contents{grid-column:1;grid-row:auto;margin-top:8px}}
+/* ===== shop motion: hero, edition stages, tilt, checkout, letter, partners ===== */
+.shop-hero{display:grid;grid-template-columns:minmax(0,1.05fr) minmax(0,.95fr);gap:40px;align-items:center;margin-bottom:72px}
+.shop-hero .shop-head{margin:0}
+.shop-hero-book{position:relative;min-height:440px;display:grid;place-items:center}
+.shop-hero-book .book3d{--glow:.9}
+.shop-chips{display:flex;flex-wrap:wrap;gap:8px;margin:22px 0 0;padding:0;list-style:none}
+.shop-chips li{padding:6px 14px;border:1px solid var(--line-2);border-radius:999px;font-size:13px;color:var(--muted);background:color-mix(in srgb,var(--surface) 70%,transparent)}
+.shop-cue{display:inline-flex;align-items:center;gap:12px;margin-top:30px;color:var(--muted);font-size:14px;letter-spacing:.08em;text-transform:uppercase}
+.shop-cue i{position:relative;width:1px;height:38px;background:var(--line-2);overflow:hidden}
+.shop-cue i::after{content:"";position:absolute;left:0;top:0;width:1px;height:100%;background:var(--accent);animation:tl-cue 2.2s cubic-bezier(.65,0,.35,1) infinite;transform-origin:top}
+.shop-cue:hover{color:var(--fg)}
+/* cards: tilt + glare, stage on top */
+.shop-card{--rx:0deg;--ry:0deg;--gx:50%;--gy:30%;transform:perspective(1100px) rotateX(var(--rx)) rotateY(var(--ry));transform-style:preserve-3d;will-change:transform;overflow:hidden;transition:border-color .35s,box-shadow .45s,transform .6s cubic-bezier(.16,1,.3,1)}
+.shop-card.tilting{transition:border-color .35s,box-shadow .45s,transform .12s linear}
+.shop-glare{position:absolute;inset:0;border-radius:inherit;pointer-events:none;background:radial-gradient(420px circle at var(--gx) var(--gy),rgba(255,236,200,.09),transparent 60%);opacity:0;transition:opacity .4s;z-index:3}
+.shop-card:hover .shop-glare{opacity:1}
+.shop-copy{display:flex;flex-direction:column;gap:10px;flex:1;position:relative;z-index:2}
+.stg{position:relative;aspect-ratio:4/3;margin:-26px -26px 8px;overflow:hidden;border-bottom:1px solid var(--line);background:radial-gradient(70% 60% at 50% 38%,color-mix(in srgb,var(--accent) 11%,transparent),transparent 70%),linear-gradient(180deg,color-mix(in srgb,var(--bg) 40%,var(--surface)),var(--surface));display:grid;place-items:center;perspective:900px}
+.stg img{display:block}
+.stg-glow{position:absolute;left:50%;top:44%;width:70%;aspect-ratio:1;transform:translate(-50%,-50%);border-radius:50%;background:radial-gradient(closest-side,color-mix(in srgb,var(--accent) 22%,transparent),transparent);animation:lampglow 6s ease-in-out infinite;pointer-events:none}
+.stg-shadow{position:absolute;left:50%;bottom:12%;width:46%;height:16px;transform:translateX(-50%);border-radius:50%;background:radial-gradient(closest-side,rgba(0,0,0,.55),transparent);filter:blur(4px);animation:b3shadow 7s ease-in-out infinite}
+.stg-photo{place-items:stretch}.stg-photo picture,.stg-photo img{width:100%;height:100%;object-fit:cover}
+.shop-card:hover .stg-photo img{transform:scale(1.04)}.stg-photo img{transition:transform 1.2s cubic-bezier(.16,1,.3,1)}
+/* paperback: a soft-cover copy floating, page block on its edge */
+.pb-book{position:relative;width:34%;z-index:1;transform:rotate(-4deg);filter:drop-shadow(0 26px 28px rgba(0,0,0,.45))}
+.pb-book img{width:100%;height:auto;border-radius:2px 4px 4px 2px}
+.pb-pages{position:absolute;top:1.5%;right:-5%;width:6%;height:97%;border-radius:0 3px 3px 0;background:repeating-linear-gradient(180deg,#efe6d6 0 2px,#d9cdb8 2px 3px);transform:skewY(-6deg);transform-origin:left}
+.shop-card:hover .pb-book{animation-play-state:paused;transform:rotate(0) translateY(-8px) scale(1.03);transition:transform .6s cubic-bezier(.16,1,.3,1)}
+/* kindle: an e-reader with the cover on its screen and a slow page-light */
+.kd-device{position:relative;width:31%;aspect-ratio:.7;padding:5% 4% 11%;border-radius:12px;background:linear-gradient(160deg,#2b2f3a,#16181f);box-shadow:0 30px 40px rgba(0,0,0,.5),inset 0 0 0 1px rgba(255,255,255,.06);z-index:1}
+.kd-screen{position:relative;display:block;height:100%;overflow:hidden;border-radius:3px;background:#e9e4da}
+.kd-screen img{width:100%;height:100%;object-fit:cover;filter:grayscale(.35) contrast(.95)}
+.kd-sheen{position:absolute;inset:0;background:linear-gradient(105deg,transparent 35%,rgba(255,255,255,.35) 50%,transparent 65%);transform:translateX(-120%);animation:kdSheen 6s cubic-bezier(.65,0,.35,1) infinite}
+.kd-bar{position:absolute;left:12%;right:12%;bottom:6%;height:3px;border-radius:2px;background:rgba(255,255,255,.12);overflow:hidden}.kd-bar i{display:block;height:100%;width:100%;background:var(--accent);transform-origin:left;animation:kdRead 9s ease-in-out infinite}
+@keyframes kdSheen{0%,55%{transform:translateX(-120%)}85%,100%{transform:translateX(120%)}}
+@keyframes kdRead{0%{transform:scaleX(.08)}80%,100%{transform:scaleX(.62)}}
+/* hardcover: a real 3D book that sways, turns towards you on hover; a signature draws itself */
+.hc-book{position:relative;width:30%;aspect-ratio:640/906;transform-style:preserve-3d;transform:rotateY(-28deg) rotateX(6deg);animation:hcSway 8s ease-in-out infinite;z-index:1}
+.hc-book>span{position:absolute;inset:0}
+.hc-front{transform:translateZ(9px);border-radius:2px 5px 5px 2px;overflow:hidden;box-shadow:0 30px 40px rgba(0,0,0,.45)}
+.hc-front img{width:100%;height:100%;object-fit:cover}
+.hc-glare{position:absolute;inset:0;background:linear-gradient(120deg,transparent 30%,rgba(255,255,255,.18) 46%,transparent 60%);transform:translateX(-100%);transition:transform 1s cubic-bezier(.16,1,.3,1)}
+.shop-card:hover .hc-glare{transform:translateX(100%)}
+.hc-spine{width:18px!important;left:0!important;right:auto!important;transform:rotateY(-90deg) translateZ(0);transform-origin:left;background:linear-gradient(90deg,#5a3b1c,#8a5c2c 40%,#5a3b1c)}
+.hc-pages{width:16px!important;left:auto!important;right:0!important;top:2%!important;bottom:2%!important;transform:rotateY(90deg) translateZ(-7px);transform-origin:right;background:repeating-linear-gradient(90deg,#f3ead8 0 1px,#dccfb6 1px 2px)}
+.hc-back{transform:translateZ(-9px) rotateY(180deg);background:#3a2814;border-radius:5px 2px 2px 5px}
+.shop-card:hover .hc-book{animation-play-state:paused;transform:rotateY(-8deg) rotateX(2deg) translateY(-6px);transition:transform .8s cubic-bezier(.16,1,.3,1)}
+@keyframes hcSway{0%,100%{transform:rotateY(-30deg) rotateX(6deg) translateY(0)}50%{transform:rotateY(-18deg) rotateX(4deg) translateY(-8px)}}
+.hc-sign{position:absolute;right:8%;bottom:10%;width:34%;z-index:2;fill:none;stroke:var(--accent);stroke-width:2.4;stroke-linecap:round;stroke-linejoin:round;stroke-dasharray:420;stroke-dashoffset:420;opacity:.9}
+.shop-card.seen .hc-sign{animation:draw 2.2s cubic-bezier(.65,0,.35,1) .5s forwards}
+/* collector's box: a lid that lifts as it comes into view, warm light and specks rising from inside */
+.stg-box{aspect-ratio:auto;min-height:100%;margin:0;border:0;border-radius:18px;border:1px solid var(--line)}
+.bx{position:relative;width:min(58%,360px);aspect-ratio:1.15;margin-top:22%;z-index:1}
+.bx>span{position:absolute}
+.bx-inner{left:2%;right:12%;top:44%;height:12%;border-radius:3px;background:linear-gradient(180deg,#0b0805,#2a1e12);box-shadow:inset 0 8px 14px rgba(0,0,0,.8)}
+.bx-light{left:-6%;right:6%;bottom:44%;height:90%;background:radial-gradient(50% 60% at 50% 100%,rgba(255,212,145,.6),rgba(255,190,110,.12) 55%,transparent 75%);opacity:0;transition:opacity 1.4s ease .45s;filter:blur(4px)}
+.bx-well{left:0;right:10%;top:-70%;bottom:8%;z-index:2;overflow:hidden;pointer-events:none} /* the book can only show above the box's rim */
+.bx-book{position:absolute;left:28%;width:40%;bottom:0;transform:translateY(105%);transition:transform 1.6s cubic-bezier(.16,1,.3,1) .45s;filter:drop-shadow(0 14px 18px rgba(0,0,0,.55))}
+.bx-book img{width:100%;height:auto;border-radius:2px 4px 4px 2px}
+.bx-front{left:0;right:10%;top:52%;bottom:0;z-index:3;border-radius:3px 3px 6px 6px;border:1px solid rgba(242,179,91,.3);background:linear-gradient(180deg,#30241a,#1a130c 80%);box-shadow:0 40px 60px rgba(0,0,0,.55),inset 0 1px 0 rgba(255,220,170,.12);display:grid;place-items:center}
+.bx-side{right:0;width:10%;top:49%;bottom:2%;z-index:2;background:linear-gradient(90deg,#1c150d,#0f0b07);transform:skewY(-28deg);transform-origin:left top;border-radius:0 3px 4px 0}
+.bx-label{font-family:var(--font-display);font-size:clamp(14px,1.6vw,19px);color:var(--accent);letter-spacing:.08em}.bx-label b{font-weight:400}
+.bx-lid{left:-3%;right:7%;top:41%;height:15%;z-index:4;border-radius:5px;border:1px solid rgba(242,179,91,.38);background:linear-gradient(180deg,#45341f 0,#33261a 30%,#241a10);box-shadow:0 14px 24px rgba(0,0,0,.5),inset 0 2px 0 rgba(255,225,180,.16);display:grid;place-items:center;transition:transform 1.4s cubic-bezier(.34,1.25,.5,1),box-shadow 1.4s ease}
+.bx-mono{font-family:var(--font-display);font-size:20px;letter-spacing:.2em;color:var(--accent);opacity:.85}
+.stg-box.open .bx-lid{z-index:1;transform:translate(3%,-205%) rotate(-3deg) scale(.96);box-shadow:0 20px 40px rgba(0,0,0,.4),inset 0 2px 0 rgba(255,225,180,.16)} /* propped up behind the book */
+.stg-box.open .bx-book{transform:translateY(-34%)}
+.stg-box.open .bx-light{opacity:1}
+.stg-box:not(.open) .bx-lid{animation:lidWait 3.5s ease-in-out infinite}
+@keyframes lidWait{0%,100%{transform:none}50%{transform:translateY(-3%)}}
+.stg-motes{position:absolute;inset:0;pointer-events:none;opacity:0;transition:opacity 1.2s ease .8s;z-index:2}
+.stg-box.open .stg-motes{opacity:1}
+.stg-motes i{position:absolute;left:var(--x);bottom:30%;width:var(--s);height:var(--s);border-radius:50%;background:#ffd896;box-shadow:0 0 8px 2px rgba(255,200,120,.55);opacity:0;animation:mote var(--d) linear var(--w) infinite}
+.bx-candle{position:absolute;left:11%;bottom:16%;width:22px;height:54px;border-radius:4px 4px 2px 2px;background:linear-gradient(90deg,#efe3cb,#fff6e4 40%,#d8c8a8);z-index:2;box-shadow:0 12px 18px rgba(0,0,0,.4)}
+.bx-candle::before{content:"";position:absolute;left:50%;top:-6px;width:1.5px;height:7px;background:#2a2016;transform:translateX(-50%)}
+.bx-flame{position:absolute;left:50%;top:-24px;width:10px;height:18px;margin-left:-5px;border-radius:50% 50% 45% 45%/60% 60% 40% 40%;background:radial-gradient(ellipse at 50% 70%,#fff7d6,#ffc46b 45%,rgba(255,140,40,.2) 75%,transparent);animation:flame 1.6s ease-in-out infinite;transform-origin:50% 90%;filter:drop-shadow(0 0 10px rgba(255,190,100,.9))}
+@keyframes flame{0%,100%{transform:scale(1) rotate(-2deg)}25%{transform:scale(1.08,.94) rotate(2deg)}50%{transform:scale(.94,1.06) rotate(-1deg)}75%{transform:scale(1.04,.98) rotate(3deg)}}
+.bx-tag{position:absolute;right:9%;bottom:30%;z-index:5;padding:6px 10px 6px 14px;border-radius:4px;background:#f4ead6;color:#3a2a18;font-family:var(--font-display);font-style:italic;font-size:13px;transform-origin:0 50%;animation:tagSwing 5s ease-in-out infinite;box-shadow:0 8px 14px rgba(0,0,0,.35)}
+.bx-tag i{position:absolute;left:5px;top:50%;width:5px;height:5px;margin-top:-2.5px;border-radius:50%;background:var(--surface)}
+@keyframes tagSwing{0%,100%{transform:rotate(-6deg)}50%{transform:rotate(4deg)}}
+.shop-card-hero .stg-box{grid-column:2;grid-row:1/span 6;align-self:stretch;margin:-36px -36px -36px 0;min-height:440px;border-radius:0 var(--card-radius) var(--card-radius) 0;border-width:0 0 0 1px}
+.shop-card-hero .shop-copy{grid-column:1;grid-row:1/span 6}
+.shop-card-hero .shop-contents{grid-column:auto;grid-row:auto;margin-top:6px}
+.shop-card-hero .stg-photo{grid-column:2;grid-row:1/span 6;align-self:stretch;margin:-36px -36px -36px 0;aspect-ratio:auto;min-height:440px;border-radius:0 var(--card-radius) var(--card-radius) 0;border:0}
+.shop-contents li{opacity:0;transform:translateX(-10px);transition:opacity .6s ease,transform .6s cubic-bezier(.16,1,.3,1);transition-delay:calc(.15s + var(--i,0) * .09s)}
+.shop-card.seen .shop-contents li{opacity:1;transform:none}
+.shop-left{display:inline-flex;align-items:center;gap:8px}.shop-left::before{content:"";width:7px;height:7px;border-radius:50%;background:var(--accent);box-shadow:0 0 0 0 color-mix(in srgb,var(--accent) 60%,transparent);animation:ping 2.2s ease-out infinite}
+@keyframes ping{0%{box-shadow:0 0 0 0 color-mix(in srgb,var(--accent) 55%,transparent)}100%{box-shadow:0 0 0 12px transparent}}
+/* checkout: enters as a sheet, totals roll, pay button has a light sweep */
+.shop-checkout.enter .shop-form>*{animation:up .9s cubic-bezier(.16,1,.3,1) both;animation-delay:calc(var(--i,0) * .06s)}
+.shop-checkout.enter .shop-sum-in{animation:sheet 1s cubic-bezier(.16,1,.3,1) both .1s}
+@keyframes sheet{from{opacity:0;transform:translateY(40px) scale(.97);filter:blur(6px)}to{opacity:1;transform:none;filter:none}}
+.shop-lines>div{animation:rowIn .55s cubic-bezier(.16,1,.3,1) both;animation-delay:calc(var(--i,0) * .05s)}
+@keyframes rowIn{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:none}}
+.shop-total dd.bump{animation:bump .5s cubic-bezier(.34,1.6,.5,1)}
+@keyframes bump{40%{transform:scale(1.12);color:var(--accent-hi)}}
+.shop-coupon-msg[data-state=success]{animation:pop .5s cubic-bezier(.34,1.6,.5,1) both}
+.shop-pay{position:relative;overflow:hidden}
+.shop-pay::after{content:"";position:absolute;inset:0;background:linear-gradient(110deg,transparent 30%,rgba(255,255,255,.45) 50%,transparent 70%);transform:translateX(-120%);transition:transform .9s cubic-bezier(.16,1,.3,1)}
+.shop-pay:hover::after{transform:translateX(120%)}
+.shop-pay.is-busy::before{content:"";position:absolute;left:0;bottom:0;height:3px;width:40%;background:#12141C;opacity:.35;animation:busy 1.1s ease-in-out infinite}
+@keyframes busy{0%{transform:translateX(-100%)}100%{transform:translateX(260%)}}
+.shop-card.is-chosen{animation:chosen .7s cubic-bezier(.34,1.5,.5,1)}
+@keyframes chosen{40%{transform:perspective(1100px) scale(1.02)}}
+/* order page: celebration, steps that fill, title words */
+.o-yay{display:grid;place-items:start;margin-bottom:6px}
+.o-title .w{animation-name:word}
+.shop-steps{--p:0}
+.shop-steps li::before{transition:background .4s ease,border-color .4s ease,transform .5s cubic-bezier(.34,1.6,.5,1);transition-delay:calc(.25s + var(--i,0) * .35s)}
+.shop-steps li.done::before{transform:scale(1.15)}
+.shop-steps li+li::after{background:linear-gradient(90deg,var(--accent) 50%,var(--line-2) 50%) right/200% 100% no-repeat;transition:background-position .6s cubic-bezier(.65,0,.35,1);transition-delay:calc(var(--i,0) * .35s)}
+.shop-steps li.done::after{background:linear-gradient(90deg,var(--accent) 50%,var(--line-2) 50%) left/200% 100% no-repeat}
+.shop-steps li[aria-current]::before{animation:ping 2.2s ease-out 1.6s infinite}
+.shop-order .shop-lines{animation:sheet .9s cubic-bezier(.16,1,.3,1) both .3s}
+/* the letter: ruled paper that unfolds; saving folds it into a sealed envelope */
+.shop-letter{position:relative;overflow:hidden}
+.lt-paper{transform-origin:50% 0;animation:unfold .8s cubic-bezier(.16,1,.3,1) both}
+@keyframes unfold{from{opacity:0;transform:perspective(900px) rotateX(-70deg)}to{opacity:1;transform:none}}
+.lt-paper textarea{background:linear-gradient(transparent 0 calc(1.65em - 1px),color-mix(in srgb,var(--accent) 16%,transparent) calc(1.65em - 1px) 1.65em) 0 12px/100% 1.65em local,linear-gradient(180deg,color-mix(in srgb,#f4ead6 5%,var(--bg)),var(--bg));line-height:1.65em;padding-top:12px}
+.lt-paper textarea:focus{box-shadow:0 0 0 4px color-mix(in srgb,var(--accent) 16%,transparent),0 30px 60px rgba(0,0,0,.3)}
+.lt-env{position:absolute;inset:0;display:none;place-items:center;z-index:6;background:color-mix(in srgb,var(--surface) 92%,transparent);border-radius:inherit}
+.lt-env .envelope{width:min(260px,60%);overflow:visible;stroke:var(--accent);stroke-width:2;fill:var(--surface)}
+.lt-env .env-mono{font-family:var(--font-display);font-size:12px;fill:#12141C;opacity:0;animation:up .3s ease 1.95s forwards;stroke:none}
+.shop-letter.sealing .lt-env{display:grid}
+.shop-letter.sealing .lt-env .envelope{animation:envSettle 2.8s cubic-bezier(.16,1,.3,1) both}
+.shop-letter.sealing .lt-paper{animation:fold .7s cubic-bezier(.7,0,.3,1) both}
+@keyframes envSettle{0%{transform:translateY(30px) scale(.9);opacity:0}15%{opacity:1;transform:none}85%{opacity:1;transform:none}100%{opacity:0;transform:translateY(-14px) scale(.96)}}
+.lt-stamp{position:absolute;right:28px;top:28px;width:64px;height:64px;border-radius:50%;display:none;place-items:center;background:radial-gradient(circle at 35% 30%,#d88a5a,#a2502a 70%);box-shadow:0 6px 16px rgba(0,0,0,.45),inset 0 -3px 6px rgba(0,0,0,.3);font-family:var(--font-display);font-size:28px;color:#f6d8b8;z-index:5}
+.shop-letter.stamped .lt-stamp{display:grid;animation:stamp .7s cubic-bezier(.34,1.7,.5,1) both}
+@keyframes stamp{0%{transform:scale(2.2) rotate(-25deg);opacity:0}60%{transform:scale(.92) rotate(4deg);opacity:1}100%{transform:scale(1) rotate(-6deg)}}
+/* partners page: floating cards with pointer parallax */
+.pa-hero{display:grid;grid-template-columns:minmax(0,1.1fr) minmax(0,.9fr);gap:48px;align-items:center}
+.pa-cards{position:relative;min-height:380px;perspective:1000px}
+.pa-card{position:absolute;padding:18px 20px;border:1px solid var(--line-2);border-radius:16px;background:color-mix(in srgb,var(--surface) 92%,transparent);box-shadow:0 30px 60px rgba(0,0,0,.35);-webkit-backdrop-filter:blur(10px);backdrop-filter:blur(10px);translate:calc(var(--px,0) * var(--depth,10px)) calc(var(--py,0) * var(--depth,10px));rotate:var(--rot,0deg);transition:translate .5s cubic-bezier(.16,1,.3,1)} /* separate properties, so the entrance animation's transform never fights the parallax */
+.pa-card p{margin:0}
+.pa-c1{left:4%;top:4%;--rot:-4deg;--depth:18px}.pa-c2{right:0;top:42%;--rot:3deg;--depth:28px}.pa-c3{left:12%;bottom:0;--rot:-1deg;--depth:12px;display:flex;gap:16px;align-items:center}
+.pa-code{font-family:var(--font-display);font-size:30px;color:var(--accent);letter-spacing:.04em;margin-top:4px!important}
+.pa-link{font-size:15px;color:var(--muted);margin-top:6px!important}.pa-link b{color:var(--fg);font-weight:500}
+.pa-pct{font-family:var(--font-display);font-size:40px;line-height:1;color:var(--fg)}
+.pa-cover{width:64px;flex:none;transform:rotate(-5deg);filter:drop-shadow(0 12px 14px rgba(0,0,0,.4))}.pa-cover img{width:100%;height:auto;border-radius:2px}
+.pa-c1 .pa-code{position:relative;overflow:hidden}
+.pa-c1 .pa-code::after{content:"";position:absolute;inset:0;background:linear-gradient(110deg,transparent 30%,rgba(255,240,210,.45) 50%,transparent 70%);transform:translateX(-120%);animation:kdSheen 5s cubic-bezier(.65,0,.35,1) 1.5s infinite}
+.pa-steps{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:18px;margin:64px 0 0;padding:0;list-style:none;counter-reset:s}
+.pa-steps li{display:flex;gap:14px;align-items:flex-start;padding:20px;border:1px solid var(--line);border-radius:16px;background:var(--surface)}
+.pa-steps b{flex:none;display:grid;place-items:center;width:36px;height:36px;border-radius:50%;border:1px solid var(--accent);color:var(--accent);font-family:var(--font-display);font-weight:400}
+.pa-steps strong{display:block;color:var(--fg);margin-bottom:2px}.pa-steps span{color:var(--muted);font-size:15px}
+.pa-steps li:nth-child(2){animation-delay:.1s}.pa-steps li:nth-child(3){animation-delay:.2s}
+/* dashboards: tiles and rows arrive, numbers count */
+.adm-stat{animation:up .8s cubic-bezier(.16,1,.3,1) both;animation-delay:calc(var(--i,0) * .07s);transition:transform .4s cubic-bezier(.16,1,.3,1),border-color .3s}
+.adm-stat:hover{transform:translateY(-3px);border-color:var(--line-2)}
+.adm-code{position:relative;overflow:hidden;animation:up .8s cubic-bezier(.16,1,.3,1) both;animation-delay:calc(var(--i,0) * .08s)}
+.adm-code::after{content:"";position:absolute;inset:0;pointer-events:none;background:linear-gradient(110deg,transparent 35%,rgba(255,240,210,.08) 50%,transparent 65%);transform:translateX(-120%);transition:transform 1s cubic-bezier(.16,1,.3,1)}
+.adm-code:hover::after{transform:translateX(120%)}
+.adm-table tbody tr{animation:rowIn .5s cubic-bezier(.16,1,.3,1) both;animation-delay:calc(min(var(--i,0),20) * .03s)}
+.btn.copied{animation:pop .45s cubic-bezier(.34,1.6,.5,1)}
+@media (max-width:900px){.shop-hero,.pa-hero{grid-template-columns:1fr}.shop-hero-book{min-height:380px;order:-1}.shop-card-hero .stg-box,.shop-card-hero .stg-photo{grid-column:1;grid-row:auto;margin:-28px -28px 8px;min-height:340px;border-radius:var(--card-radius) var(--card-radius) 0 0;border-width:0 0 1px}.pa-cards{min-height:320px}.pa-steps{grid-template-columns:1fr}}
+@media (prefers-reduced-motion:reduce){.shop-card{transform:none!important}.stg-box .bx-lid{z-index:1;transform:translate(3%,-300%) rotate(-3deg) scale(.96)}.stg-box .bx-book{transform:translateY(-34%)}.stg-box .bx-light,.stg-box .stg-motes{opacity:1}.stg-motes{display:none}.hc-sign{stroke-dashoffset:0}.shop-contents li{opacity:1;transform:none}.lt-env{display:none!important}.pa-card{translate:none}}
+.shop-cell{display:flex;min-width:0}.shop-cell>.shop-card{flex:1;min-width:0}
+.shop-cell-hero{grid-column:1/-1;order:-1}
+@media (max-width:900px){.shop-cell-hero{grid-column:auto}}
+.shop-left b{font-weight:inherit}
+.shop-apply{max-width:720px;margin-left:auto;margin-right:auto}.pa-hero .h1{max-width:11ch}
+@media (max-width:900px){.shop-card-hero .shop-copy{grid-row:auto}.shop-card-hero .stg-box,.shop-card-hero .stg-photo{order:-1;margin:-28px -28px 12px}}
+.o-yay[hidden]{display:none}

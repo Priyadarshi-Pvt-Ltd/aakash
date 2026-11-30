@@ -145,10 +145,19 @@
       .then(function (r) { if (r.status === 401) { location.href = '/login'; return new Promise(function () {}); } return r.json().catch(function () { return {}; }).then(function (j) { return { ok: r.ok, j: j }; }); });
   };
   var say = function (el, state, text) { if (!el) return; el.dataset.state = state; el.textContent = text; };
-  var stat = function (label, value, hint) { return '<div class="adm-stat"><p class="adm-stat-v">' + esc(value) + '</p><p class="adm-stat-l">' + esc(label) + '</p>' + (hint ? '<p class="adm-stat-h">' + esc(hint) + '</p>' : '') + '</div>'; };
+  var statN = 0;
+  var stat = function (label, value, hint) { return '<div class="adm-stat" style="--i:' + (statN++ % 8) + '"><p class="adm-stat-v" data-count="' + esc(value) + '">' + esc(value) + '</p><p class="adm-stat-l">' + esc(label) + '</p>' + (hint ? '<p class="adm-stat-h">' + esc(hint) + '</p>' : '') + '</div>'; };
   var copy = function (text, btn) {
-    var done = function () { var t = btn.textContent; btn.textContent = 'Copied'; setTimeout(function () { btn.textContent = t; }, 1500); };
+    var done = function () { var t = btn.textContent; btn.textContent = 'Copied'; btn.classList.remove('copied'); void btn.offsetWidth; btn.classList.add('copied'); setTimeout(function () { btn.textContent = t; }, 1500); };
     if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(text).then(done, function () {}); else { var ta = doc.createElement('textarea'); ta.value = text; doc.body.appendChild(ta); ta.select(); try { doc.execCommand('copy'); done(); } catch (e) {} ta.remove(); }
+  };
+  // Numbers count up the first time a set of tiles appears; rows and cards arrive one after another.
+  var counted = typeof WeakSet === 'function' ? new WeakSet() : null;
+  var animateIn = function (root) {
+    if (!root) return;
+    Array.prototype.forEach.call(root.querySelectorAll('[data-count]'), function (el) { if (counted && counted.has(el)) return; if (counted) counted.add(el); if (window.apCountUp) window.apCountUp(el, el.getAttribute('data-count'), 900); });
+    Array.prototype.forEach.call(root.querySelectorAll('tbody tr'), function (tr, i) { tr.style.setProperty('--i', i); });
+    Array.prototype.forEach.call(root.querySelectorAll('.adm-code'), function (c, i) { c.style.setProperty('--i', i); });
   };
   var formData = function (f) { var d = {}; Array.prototype.forEach.call(f.elements, function (el) { if (!el.name) return; d[el.name] = el.type === 'checkbox' ? el.checked : el.value.trim(); }); return d; };
 
@@ -167,6 +176,7 @@
       }).join('') : '<p class="muted">Create your first code below. It also becomes your link: aakashpriyadarshi.com/r/YOURCODE.</p>';
       $('[data-p-newcode]').hidden = d.codes.length >= d.maxCodes;
       $('[data-p-orders] tbody').innerHTML = d.orders.length ? d.orders.map(function (o) { return '<tr><td>' + esc(day(o.created_at)) + '</td><td>' + esc(o.id) + '</td><td>' + esc(o.product) + (o.qty > 1 ? ' × ' + esc(o.qty) : '') + '</td><td>' + esc(o.status) + '</td><td>' + esc(inr(o.sales_paise)) + '</td><td>' + esc(o.status === 'cancelled' ? '—' : inr(o.commission_paise)) + '</td></tr>'; }).join('') : '<tr><td colspan="6" class="muted">No orders yet.</td></tr>';
+      animateIn(pr);
       $('[data-p-payouts]').innerHTML = d.payouts.length ? '<ul class="adm-list">' + d.payouts.map(function (p) { return '<li>' + esc(day(p.at)) + ': ' + esc(inr(p.amount_paise)) + (p.note ? ' · ' + esc(p.note) : '') + '</li>'; }).join('') + '</ul>' : 'None yet.';
     };
     var loadP = function () { api('/api/partner/me').then(function (r) { if (r.ok) render(r.j); }); };
@@ -193,6 +203,7 @@
         $('[data-orders] tbody').innerHTML = r.j.orders.length ? r.j.orders.map(function (o) {
           return '<tr tabindex="0" data-id="' + esc(o.id) + '"><td>' + esc(when(o.created_at)) + '</td><td>' + esc(o.id) + (o.edition_no ? ' <span class="muted">#' + esc(o.edition_no) + '</span>' : '') + (o.mode === 'test' ? ' <span class="adm-pill">test</span>' : '') + '</td><td>' + esc(o.productName) + '</td><td>' + esc(o.qty) + '</td><td>' + esc(o.name) + '</td><td>' + esc(o.city) + '</td><td>' + esc(inr(o.total_paise)) + '</td><td><span class="adm-pill s-' + esc(o.status) + '">' + esc(o.status) + '</span></td></tr>';
         }).join('') : '<tr><td colspan="8" class="muted">No orders yet.</td></tr>';
+        animateIn(ao);
       });
     };
     var openOrder = function (id) {
@@ -261,6 +272,7 @@
           return '<div class="adm-app"><p><strong>' + esc(a.name) + '</strong> · ' + esc(a.email) + ' · ' + esc(day(a.at)) + '</p><p>' + esc(a.handles) + (a.audience ? ' · ' + esc(a.audience) : '') + '</p>' + (a.message ? '<p class="muted">' + esc(a.message) + '</p>' : '') +
             '<div class="adm-row"><button class="btn btn-primary" type="button" data-approve="' + esc(a.id) + '">Approve…</button><button class="btn btn-ghost" type="button" data-decline="' + esc(a.id) + '">Decline</button></div></div>';
         }).join('') : 'None waiting.';
+        animateIn(ap);
       });
     };
     var submitTo = function (form, url, prep) {
