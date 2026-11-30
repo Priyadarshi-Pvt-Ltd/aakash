@@ -1152,6 +1152,15 @@ a.adm-tile:hover{border-color:var(--accent)}.adm-soon{opacity:.55}
 .adm-switch input:disabled+.adm-sw-ui{opacity:.4}
 .adm-sw-t{display:grid;gap:2px}.adm-sw-t b{color:var(--fg)}.adm-sw-t small{color:var(--muted);font-size:14px}.adm-sw-t em{font-style:normal;font-size:13px;color:var(--faint)}.adm-sw-t em[data-on="1"]{color:var(--accent)}
 .adm-blockers{margin-top:18px;padding:14px 18px;border:1px dashed color-mix(in srgb,var(--accent) 60%,transparent);border-radius:12px;font-size:14px;color:var(--muted)}.adm-blockers p{margin:0 0 6px;color:var(--fg)}.adm-blockers ul{margin:0;padding-left:18px}
+.adm-setup{display:grid;gap:10px;margin-top:12px}
+.adm-setup-step{border:1px solid var(--line);border-radius:14px;background:var(--surface);padding:0 18px}
+.adm-setup-step summary{display:flex;align-items:center;gap:12px;padding:14px 0;cursor:pointer;list-style:none}.adm-setup-step summary::-webkit-details-marker{display:none}
+.adm-setup-step summary b{flex:1;font-weight:600}.adm-setup-step summary em{font-style:normal;font-size:12px;letter-spacing:.06em;text-transform:uppercase;color:var(--muted)}
+.adm-setup-mark{width:18px;height:18px;border-radius:50%;border:2px solid var(--line);flex:none}
+.adm-setup-step[data-st="todo"] .adm-setup-mark{border-color:var(--accent)}.adm-setup-step[data-st="todo"] summary em{color:var(--accent)}
+.adm-setup-step[data-st="done"] .adm-setup-mark{border-color:var(--accent);background:var(--accent)}
+.adm-setup-step ol{margin:0 0 14px;padding-left:20px;font-size:14px;color:var(--muted);display:grid;gap:6px}.adm-setup-step ol li{overflow-wrap:anywhere}
+.adm-setup-vars{margin:0 0 10px;font-size:13px}.adm-setup-vars code{font-size:12px}.adm-pill.adm-ok{color:var(--accent);border-color:var(--accent)}
 .adm-fs{border:1px solid var(--line);border-radius:12px;padding:14px 16px;margin:0 0 12px;display:grid;gap:10px}.adm-fs legend{padding:0 6px;color:var(--accent);font-size:13px;letter-spacing:.08em;text-transform:uppercase}
 @media (max-width:480px){.auth{padding-top:64px;gap:18px}.auth-mark{margin-bottom:16px;width:44px;height:44px}.auth-hint{margin-top:12px;padding-top:12px}}
 @media (max-width:700px){.ce-live .ce-out-h{font-size:17px}.ce-live .ce-cue{margin-top:14px}}

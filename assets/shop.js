@@ -1,4 +1,4 @@
-/* Shop pages: choose an edition and pay (Razorpay), the order page with the collector's letter, and the partner application. */
+/* Shop pages: choose an edition and pay (Stripe's hosted page or the Razorpay window), the order page with the collector's letter, and the partner application. */
 (function () {
   'use strict';
   var doc = document;
@@ -85,6 +85,13 @@
   if (grid) {
     var co = $('[data-checkout]'), form = $('[data-co-form]'), status = form.querySelector('.form-status'), lines = $('[data-lines]'), payBtn = $('[data-pay]');
     var couponForm = $('[data-coupon]'), couponMsg = $('[data-coupon-msg]'), ts = tsFor(form);
+    // Back from Stripe's page without paying: say so once, and drop the marker from the address.
+    if (new URLSearchParams(location.search).get('payment') === 'cancelled') {
+      var pvEl = $('[data-preview]'), back = doc.createElement('p'); back.className = 'shop-preview'; back.setAttribute('role', 'status'); back.setAttribute('data-cancelled', '');
+      back.textContent = 'Payment cancelled. Nothing was charged. Choose an edition whenever you are ready.';
+      if (pvEl) pvEl.parentNode.insertBefore(back, pvEl);
+      try { history.replaceState(null, '', location.pathname); } catch (e) {}
+    }
     var cfg = null, chosen = null, code = (new URLSearchParams(location.search).get('code') || '').toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 16), quoteSeq = 0, last = null;
     if (code) couponForm.code.value = code;
 
@@ -136,7 +143,7 @@
     api('/api/shop/config').then(function (r) {
       if (!r.ok) return;
       cfg = r.j;
-      if (cfg.preview) { var pv = $('[data-preview]'); pv.hidden = false; if (!cfg.payReady) pv.insertAdjacentHTML('beforeend', ' Test checkout needs Razorpay test keys (rzp_test_…) and DATA_DIR; with live keys the preview is read-only.'); }
+      if (cfg.preview) { var pv = $('[data-preview]'); pv.hidden = false; if (!cfg.payReady) pv.insertAdjacentHTML('beforeend', ' Test checkout needs test payment keys (Stripe sk_test_… or Razorpay rzp_test_…) in Railway; with live keys the preview is read-only. The setup checklist is in Admin → Settings.'); }
       cfg.products.forEach(function (p) {
         var card = $('.shop-card[data-format="' + p.id + '"]'); if (!card) return;
         var foot = card.querySelector('[data-foot]'), price = card.querySelector('[data-price]');
@@ -179,7 +186,8 @@
       busy(true); say(status, '', 'Preparing secure payment…');
       var data = { product: chosen.id, qty: Number(form.qty.value || 1), coupon: code, consent: true };
       ['name', 'email', 'phone', 'addr1', 'addr2', 'city', 'state', 'pincode', 'country'].forEach(function (k) { data[k] = form[k].value.trim(); });
-      Promise.all([ts.get(), loadRzp().catch(function () { return null; })]).then(function (res) {
+      var viaStripe = cfg && cfg.provider === 'stripe';
+      Promise.all([ts.get(), viaStripe ? true : loadRzp().catch(function () { return null; })]).then(function (res) {
         if (!res[1]) throw { msg: 'The payment window couldn’t load. Please check your connection and try again.' };
         data.turnstile = res[0];
         return api('/api/shop/checkout', data).then(function (r) {
@@ -187,6 +195,12 @@
           if (!r.ok) {
             if (r.j.fields) Object.keys(r.j.fields).forEach(function (k) { var el = form[k]; if (el && el.setAttribute) el.setAttribute('aria-invalid', 'true'); });
             throw { msg: r.j.error || 'Something went wrong. Please try again.' };
+          }
+          if (r.j.stripe && r.j.stripe.url) {
+            // Stripe's own page takes the payment. The order key stays in this browser for the way back; the email has the full link too.
+            try { sessionStorage.setItem('ap_access_' + r.j.order, r.j.access); } catch (e) {}
+            say(status, '', 'Taking you to Stripe’s secure payment page…');
+            location.assign(r.j.stripe.url); return;
           }
           var o = r.j, go = function () { location.href = '/book/order?o=' + encodeURIComponent(o.order) + '&k=' + encodeURIComponent(o.access); };
           say(status, '', 'Complete the payment in the Razorpay window.');
@@ -208,7 +222,12 @@
   /* ---------- /book/order (and the letter) ---------- */
   var orderRoot = $('[data-order]');
   if (orderRoot) {
-    var qs = new URLSearchParams(location.search), oid = qs.get('o') || '', key = qs.get('k') || '', polls = 0;
+    var qs = new URLSearchParams(location.search), oid = qs.get('o') || '', key = qs.get('k') || '', polls = 0, sid = qs.get('session_id') || '';
+    // Back from Stripe: the order key was kept in this browser before leaving. Confirm the payment once, then show the usual order link.
+    if (sid) {
+      if (!key) { try { key = sessionStorage.getItem('ap_access_' + oid) || ''; } catch (e) {} }
+      if (key) { try { history.replaceState(null, '', '/book/order?o=' + encodeURIComponent(oid) + '&k=' + encodeURIComponent(key)); } catch (e) {} }
+    }
     var title = $('[data-o-title]'), sub = $('[data-o-sub]');
     var STEPS = ['paid', 'packed', 'shipped', 'delivered'];
     var renderOrder = function (o) {
@@ -293,14 +312,15 @@
           sub.innerHTML = 'We couldn’t reach the server. <a href="' + esc(location.pathname + location.search) + '">Try again</a>; your confirmation email has the same link.'; return;
         }
         fails = 0;
-        if (!r.ok) { title.textContent = 'We couldn’t find this order'; sub.textContent = 'Please use the link from your confirmation email.'; return; }
+        if (!r.ok) { title.textContent = sid && !key ? 'Thank you' : 'We couldn’t find this order'; sub.textContent = sid && !key ? 'If your payment went through, your confirmation email with your order link is on its way.' : 'Please use the link from your confirmation email.'; return; }
         renderOrder(r.j);
         // Right after paying, the confirmation can take a few seconds to arrive from the payment provider.
         if (r.j.status === 'pending' && polls++ < 20) setTimeout(load, 3000);
         else if (r.j.status === 'pending') sub.textContent = 'If you were charged, your order will be confirmed by email shortly. Otherwise, no money was taken.';
       });
     };
-    load();
+    if (sid && key) api('/api/shop/confirm', { order: oid, access: key, stripe_session: sid }).then(load, load); // the webhook settles it as well
+    else load();
   }
 
   /* ---------- the Collector's Edition: scrolling opens the box and lifts each keepsake out ---------- */

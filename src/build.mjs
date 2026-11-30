@@ -1030,6 +1030,7 @@ const adminHome = adminPage('/admin', 'Admin', `<section class="container">
 <a class="adm-tile" href="/admin/orders"><h2 class="h3">Orders</h2><p class="muted">Hardcover and Collector's Box orders: addresses, letters, packing and tracking.</p></a>
 <a class="adm-tile" href="/admin/partners"><h2 class="h3">Partners</h2><p class="muted">Influencers, their codes and links, sales, commission and payouts. Applications too.</p></a>
 <a class="adm-tile" href="/admin/settings"><h2 class="h3">Settings</h2><p class="muted">Switch the shop, checkout and the partner programme on or off. Set prices and the shop terms.</p></a>
+<a class="adm-tile" href="/admin/settings#setup"><h2 class="h3">Setup checklist</h2><p class="muted">Step-by-step: connect Stripe or Razorpay, set prices and terms, place a test order, go live.</p></a>
 <a class="adm-tile" href="/book/buy"><h2 class="h3">Shop preview</h2><p class="muted">See the buy page as readers will. Only you can see it until the shop is switched on.</p></a>
 </div></section>`);
 /* ---------- shop, collector's letters and partners (served by the server only when switched on, or to a signed-in admin) ---------- */
@@ -1127,7 +1128,7 @@ ${insideBox}
 <form class="shop-coupon" data-coupon><label for="co-code" class="sr-only">Discount code</label><input id="co-code" name="code" placeholder="Discount code" maxlength="16" autocapitalize="characters"><button class="btn btn-ghost" type="submit">Apply</button></form>
 <p class="shop-coupon-msg" data-coupon-msg role="status" aria-live="polite"></p>
 <button class="btn btn-primary shop-pay" type="button" data-pay>Pay securely</button>
-<p class="shop-secure muted">Payments by Razorpay: UPI, cards, netbanking and wallets. Your card details never reach this website.</p>
+<p class="shop-secure muted">Secure payment by Stripe or Razorpay. Your card details go straight to them and never reach this website.</p>
 </div></aside>
 </div></section>`, { index: !!SHOP.enabled });
 const orderPage = shopPage('/book/order', 'Your order', 'Your order.', `<section class="section shop-order"><div class="container shop-narrow" data-order>
@@ -1242,14 +1243,14 @@ const collectorsPage = shopPage('/book/collectors-edition', `The Collector’s E
 const termsPage = shopPage('/shop/terms', 'Shop terms', 'Shipping, returns, cancellations and privacy for orders from aakashpriyadarshi.com.', `<section class="section"><div class="container shop-narrow prose">
 <p class="eyebrow">Shop</p><h1 class="h2">Shop terms</h1>
 <p>These terms cover signed hardcovers and Collector's Boxes bought on this website from ${esc(P.name)}. Paperback and Kindle editions are sold by the retailers linked on the buy page, under their own terms.</p>
-<h2 class="h3">Prices and payment</h2><p>Prices are in Indian rupees and include taxes where applicable. Payment is processed by Razorpay; this website never sees or stores your card or bank details.</p>
+<h2 class="h3">Prices and payment</h2><p>Prices are in Indian rupees and include taxes where applicable. Payment is processed by our payment provider (Stripe or Razorpay); this website never sees or stores your card or bank details.</p>
 <h2 class="h3">Shipping</h2><p>We ship within India only. Orders are packed and handed to a courier within __SHIP_DAYS__ working days of payment (or of the release date, for orders placed before release), and you'll get a tracking number by email.</p>
 <h2 class="h3">Cancellations and refunds</h2><p>You can cancel for a full refund until your order is packed by writing to <a href="mailto:${esc(P.email)}">${esc(P.email)}</a> with your order number. If your book arrives damaged, email a photo within __RETURN_DAYS__ days of delivery and we'll replace it or refund you. Refunds go back to the original payment method within 5–7 working days.</p>
 <h2 class="h3">Collector's Box and letters</h2><p>The Collector's Box is limited to ${SHOP.products.find(x => x.id === 'collector').limit} numbered boxes, numbered in the order payments are confirmed. You can write privately to Aakash for a personal reply in your box, or skip this and receive his letter to readers. You can edit your letter until your box is packed. Its text is deleted from the shop records ${SHOP.letters.keepDaysAfterShipping} days after shipping or cancellation. If you ask for a copy, your letter is also sent to your email address.</p>
-<h2 class="h3">Your details</h2><p>We use your name, contact details and address only to fulfil and support your order. They are shared only with the services that do that work: Razorpay (payment), our email provider (order and shipping emails) and the courier (delivery). See the <a href="/privacy">privacy notice</a>.</p>
+<h2 class="h3">Your details</h2><p>We use your name, contact details and address only to fulfil and support your order. They are shared only with the services that do that work: Stripe or Razorpay (payment), our email provider (order and shipping emails) and the courier (delivery). See the <a href="/privacy">privacy notice</a>.</p>
 <h2 class="h3">Contact</h2><p><a href="mailto:${esc(P.email)}">${esc(P.email)}</a></p>
 </div></section>`, { index: !!SHOP.enabled });
-// Launch decisions (prices, shipping, confirmed contents, the two numbers in the terms, Razorpay) are checked by the
+// Launch decisions (prices, shipping, confirmed contents, the two numbers in the terms, payment keys) are checked by the
 // server every time: it refuses to take orders until all are made, whatever the switches say. See blockers() in shop.mjs.
 const partnerDash = page({ route: '/partner', title: 'Partner dashboard', desc: 'Your partner dashboard.', noindex: true, bare: true,
   body: `<header class="adm-bar"><div class="container adm-bar-in"><a class="adm-brand" href="/partner">Aakash Priyadarshi <span>Partner</span></a><nav class="adm-nav" aria-label="Partner"><a href="/book">The book</a><form method="post" action="/api/auth/logout"><button type="submit" class="btn btn-ghost adm-out">Sign out</button></form></nav></div></header>
@@ -1279,6 +1280,9 @@ ${sw('checkout', 'Checkout', 'Take real orders and payments for the Hardcover an
 <div class="adm-row"><button class="btn btn-primary" type="button" data-set-all="on">Turn everything on</button><button class="btn btn-ghost" type="button" data-set-all="off">Turn everything off</button></div>
 <div class="adm-blockers" data-blockers hidden><p><b>Checkout can't take orders yet.</b> Still needed:</p><ul></ul></div>
 <p class="form-status" data-set-status role="status" aria-live="polite"></p>
+<h2 class="h3 adm-h" id="setup">Setup checklist <small class="muted" data-setup-left></small></h2>
+<p class="muted adm-note">How to connect what isn't on yet. Keys go only into Railway (website service → Variables), never into emails or chats; Railway redeploys the site by itself after a change.</p>
+<div class="adm-setup" data-setup></div>
 <h2 class="h3 adm-h">Prices</h2>
 <form class="adm-form" data-set-prices novalidate><div data-price-fields></div>
 <h2 class="h3 adm-h">Shop terms</h2>
