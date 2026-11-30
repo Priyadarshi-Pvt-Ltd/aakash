@@ -22,11 +22,12 @@
       code: [codeForm, 'Set your <em>password.</em>', 'First time here, or forgot it? We’ll email you a 6-digit code to prove the address is yours.'],
       'have-code': [setForm, 'Choose a <em>password.</em>', 'Enter the code from the email and your new password. You’ll be signed in straight away.']
     };
+    // One address across the three forms: whatever is typed in the form being left is carried into the next one.
     var show = function (v) {
-      var email = ([login, codeForm, setForm].filter(function (f) { return !f.hidden; })[0] || login).email.value;
+      var email = ([login, codeForm, setForm].filter(function (f) { return !f.hidden; })[0] || login).email.value.trim();
       [login, codeForm, setForm].forEach(function (f) { f.hidden = f !== VIEWS[v][0]; });
       title.innerHTML = VIEWS[v][1]; lede.textContent = VIEWS[v][2];
-      var f = VIEWS[v][0]; if (email && !f.email.value) f.email.value = email;
+      var f = VIEWS[v][0]; if (email) f.email.value = email;
       (f.email.value ? (f.code || f.password || f.email) : f.email).focus();
     };
     doc.addEventListener('click', function (e) { var b = e.target.closest && e.target.closest('[data-auth-go]'); if (b) { e.preventDefault(); show(b.getAttribute('data-auth-go')); } });
@@ -45,28 +46,44 @@
         });
     };
     var bad = function (form, msg) { var st = form.querySelector('.form-status'); st.dataset.state = 'error'; st.textContent = msg; };
+    // One request at a time per form, including while the Turnstile token is still coming.
+    var loginBusy = false, codeBusy = false;
     login.addEventListener('submit', function (e) {
       e.preventDefault();
+      if (loginBusy) return;
       var email = login.email.value.trim(), pw = login.password.value;
       if (!EMAIL_RE.test(email)) return bad(login, 'Please enter a valid email address.');
       if (!pw) return bad(login, 'Please enter your password.');
-      lts.get().then(function (tok) { return send(login, '/api/auth/login', { email: email, password: pw, turnstile: tok }, 'Signing in…'); }).then(function () { lts.reset(); }, function () { lts.reset(); });
+      loginBusy = true; login.querySelector('button[type=submit]').disabled = true;
+      lts.get().then(function (tok) { return send(login, '/api/auth/login', { email: email, password: pw, turnstile: tok }, 'Signing in…'); })
+        .then(function () { loginBusy = false; lts.reset(); });
     });
     codeForm.addEventListener('submit', function (e) {
       e.preventDefault();
+      if (codeBusy) return;
       var email = codeForm.email.value.trim();
       if (!EMAIL_RE.test(email)) return bad(codeForm, 'Please enter a valid email address.');
+      codeBusy = true; codeForm.querySelector('button[type=submit]').disabled = true;
       cts.get().then(function (tok) { return send(codeForm, '/api/auth/code', { email: email, turnstile: tok }, 'Sending…'); })
-        .then(function (res) { cts.reset(); if (res && res.ok) { setForm.email.value = email; var msg = res.j.message; show('have-code'); var st = setForm.querySelector('.form-status'); st.dataset.state = 'success'; st.textContent = msg; } }, function () { cts.reset(); });
+        .then(function (res) {
+          codeBusy = false; cts.reset();
+          // Move on to the code step only if the person is still on this form (not if they went back meanwhile).
+          if (res && res.ok && !codeForm.hidden) { setForm.email.value = email; var msg = res.j.message; show('have-code'); var st = setForm.querySelector('.form-status'); st.dataset.state = 'success'; st.textContent = msg; }
+        });
     });
+    var setBusy = false;
     setForm.addEventListener('submit', function (e) {
       e.preventDefault();
+      if (setBusy) return;
       var email = setForm.email.value.trim(), code = setForm.code.value.replace(/\s/g, ''), pw = setForm.password.value;
       if (!EMAIL_RE.test(email)) return bad(setForm, 'Please enter a valid email address.');
       if (!/^\d{6}$/.test(code)) return bad(setForm, 'Please enter the 6-digit code from the email.');
       if (pw.length < 10) return bad(setForm, 'Please choose a password of at least 10 characters.');
-      send(setForm, '/api/auth/password', { email: email, code: code, password: pw }, 'Saving…');
+      setBusy = true;
+      send(setForm, '/api/auth/password', { email: email, code: code, password: pw }, 'Saving…').then(function () { setBusy = false; });
     });
+    // The buttons start disabled in the HTML (so nothing can be sent before this script is ready); enable them now.
+    [login, codeForm, setForm].forEach(function (f) { f.querySelector('button[type=submit]').disabled = false; });
   }
 
   /* ---------- email signature maker ---------- */

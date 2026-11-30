@@ -604,6 +604,22 @@ test('partner programme: anyone can join, but only after confirming their email 
     assert.equal(mocks.state.resend.sent.filter(m => m.body.to[0] === 'burst@example.com').length, 3);
   } finally { srv = prev; await s2.stop(); }
 });
+test('sign-ups and password resets have separate daily email budgets: joins can never use up resets', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ap-shop-budget-')), f = path.join(dir, 'shop.json');
+  const c = shopCfg(); c.partners.open = true; fs.writeFileSync(f, JSON.stringify(c));
+  const s2 = await startServer(env({ SHOP_CONFIG: f, DATA_DIR: dir, AUTH_CODE_MAIL_PER_DAY: '1' })), prev = srv; srv = s2;
+  try {
+    await call('POST', '/api/admin/partner', { name: 'Has Account', email: 'has-account@example.com', invite: false }, { cookie: ADMIN_COOKIE() });
+    const join = email => call('POST', '/api/auth/join', { name: 'New Person', email, agree: true, turnstile: 'join:tok' });
+    assert.equal((await join('first-joiner@example.com')).status, 200);
+    assert.equal((await join('second-joiner@example.com')).status, 200);
+    const to = e => mocks.state.resend.sent.filter(m => m.body.to[0] === e).length;
+    assert.equal(to('first-joiner@example.com'), 1); assert.equal(to('second-joiner@example.com'), 0, 'the join budget (1 a day here) is used up');
+    assert.equal((await call('POST', '/api/auth/code', { email: 'has-account@example.com', turnstile: 'reset:tok' })).status, 200);
+    assert.equal(to('has-account@example.com'), 1, 'a partner can still reset a password');
+  } finally { srv = prev; await s2.stop(); }
+});
+
 test('admin settings: switches, prices and terms apply at once, survive a restart, and checkout waits for every blocker', async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ap-shop-set-')), f = path.join(dir, 'shop.json');
   fs.writeFileSync(f, fs.readFileSync(path.join(ROOT, 'content/shop.json')));

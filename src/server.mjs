@@ -342,8 +342,11 @@ let shop = null;
 const canSignIn = async e => ADMIN_EMAILS.has(e) || !!(shop && await shop.isPartner(e));
 // A password change signs out every session made before it (d.i: when the session was made). Kept in memory for the
 // synchronous checks, loaded at start-up and refreshed every minute (one replica; another process catches up within a minute).
+// d.p is the password version (pass_changed_at) the session was made from: a session from an older password is refused.
+// Until the versions have been loaded once, no session is trusted (fail closed); public pages are unaffected.
 const passChanged = new Map();
-const sessionEmail = req => { const d = openAuth(SESSION_KEY, cookies(req)[COOKIE]); return d && d.k === 's' && (d.i || 0) >= (passChanged.get(d.e) || 0) ? d.e : null; };
+let passLoaded = false;
+const sessionEmail = req => { if (!passLoaded) return null; const d = openAuth(SESSION_KEY, cookies(req)[COOKIE]); return d && d.k === 's' && (d.p || 0) >= (passChanged.get(d.e) || 0) ? d.e : null; };
 // The signed-in address, if its account is still allowed in (a partner who has been switched off is not).
 const activeSession = async req => { const e = sessionEmail(req); return e && await canSignIn(e) ? e : null; };
 const adminOf = req => { const e = sessionEmail(req); return e && ADMIN_EMAILS.has(e) ? e : null; };
@@ -360,7 +363,7 @@ function sendAdmin(req, res, name, status = 200, swap = s => s, { index = false 
 /* Sign-in is an email address and a password. Email is used only to prove an address: a 6-digit code to set a password the
    first time, to reset it, or to join the partner programme. Passwords are kept only as scrypt hashes (accounts table); codes
    only as an HMAC (auth_codes), last 10 minutes, allow 5 tries and work once. */
-const CODE_TTL = 10 * 60e3, CODE_TRIES = 5, CODE_SENDS_PER_HOUR = 3, CODE_MAIL_PER_DAY = 100;
+const CODE_TTL = 10 * 60e3, CODE_TRIES = 5, CODE_SENDS_PER_HOUR = 3, CODE_MAIL_PER_DAY = Math.max(1, Number(env('AUTH_CODE_MAIL_PER_DAY', '') || 100));
 const PW_MIN = 10, PW_MAX = 200;
 const CODE_MSG = 'If that address can sign in, a 6-digit code is on its way. It works for 10 minutes. If nothing arrives, check Updates and Spam, then ask again.';
 const LOGIN_FAIL = 'That email and password don’t match. First time here, or forgot it? Get a code by email to set a new one.';
@@ -379,12 +382,19 @@ async function checkPassword(pw, stored) {
   return got.length === want.length && crypto.timingSafeEqual(got, want);
 }
 const pwProblem = pw => typeof pw !== 'string' || normPw(pw).length < PW_MIN ? `Please choose a password of at least ${PW_MIN} characters.` : normPw(pw).length > PW_MAX ? `Please keep the password under ${PW_MAX} characters.` : null;
-const startSession = (res, email) => {
+// p: the password version this sign-in was checked against. If a reset lands meanwhile, the session is already out of date.
+const startSession = (res, email, p) => {
   const now = Date.now();
-  res.setHeader('Set-Cookie', sessionCookie(sealAuth(SESSION_KEY, { e: email, i: now, x: now + SESSION_TTL, k: 's' }), SESSION_TTL));
+  res.setHeader('Set-Cookie', sessionCookie(sealAuth(SESSION_KEY, { e: email, p, x: now + SESSION_TTL, k: 's' }), SESSION_TTL));
   return json(res, 200, { ok: true, home: homeOf(email) });
 };
-const refreshPassChanges = async () => { if (!store) return; try { for (const r of await store.passChanges()) passChanged.set(r.email, r.pass_changed_at); } catch {} };
+// Only ever moves a version forward: a refresh that read the table before a reset can't undo the reset.
+const notePassChange = (email, at) => { if (at > (passChanged.get(email) || 0)) passChanged.set(email, at); };
+const refreshPassChanges = async () => {
+  if (!store) { passLoaded = true; return; } // no database, no passwords
+  try { for (const r of await store.passChanges()) notePassChange(r.email, r.pass_changed_at); passLoaded = true; }
+  catch (e) { log('auth_versions_unavailable', { code: e.code || null, loaded: passLoaded }); }
+};
 // The sign-in tools need the database (passwords and codes live there).
 const authReady = () => AUTH_ON && !!store;
 
@@ -403,20 +413,23 @@ async function authLogin(req, res) {
   const ok = await checkPassword(pw, acct && acct.pass_hash) && await canSignIn(email);
   log('auth_login', { ok });
   if (!ok) return json(res, 401, { error: LOGIN_FAIL });
-  return startSession(res, email);
+  return startSession(res, email, acct.pass_changed_at);
 }
 // Emails a code to set or reset the password (or to join). The answer is the same for every address.
 const codeSends = new Map(); // sha(email) → send times in the last hour (failed sends don't count)
-async function sendCode(res, email, purpose, data) {
+// budget: the daily allowance this kind of code draws on ('reset' or 'join'), so sign-ups can never use up password resets.
+async function sendCode(res, email, purpose, data, budget) {
   const key = sha(email), now = Date.now(), recent = (codeSends.get(key) || []).filter(t => now - t < 3600e3);
   if (recent.length >= CODE_SENDS_PER_HOUR) { log('auth_code', { sent: false, reason: 'limit' }); await sleep(150 + Math.random() * 250); return json(res, 200, { ok: true, message: CODE_MSG }); }
   // The free email plan is small: codes for anyone but an admin share a daily budget, so a flood can't use it all up.
-  if (!ADMIN_EMAILS.has(email) && limited('authcode:all', CODE_MAIL_PER_DAY, 86400e3)) { log('auth_code', { sent: false, reason: 'budget' }); await sleep(150 + Math.random() * 250); return json(res, 200, { ok: true, message: CODE_MSG }); }
+  if (!ADMIN_EMAILS.has(email) && limited('authcode:' + budget, CODE_MAIL_PER_DAY, 86400e3)) { log('auth_code', { sent: false, reason: 'budget' }); await sleep(150 + Math.random() * 250); return json(res, 200, { ok: true, message: CODE_MSG }); }
   // Take the slot before sending, so requests arriving together can't each see an empty history; give it back if the send fails.
   recent.push(now); codeSends.set(key, recent);
   const release = () => { const a = codeSends.get(key) || []; const i = a.indexOf(now); if (i >= 0) a.splice(i, 1); };
-  const code = String(crypto.randomInt(0, 1e6)).padStart(6, '0');
-  await store.putCode(email, purpose, codeHash(email, code), data, now + CODE_TTL);
+  const code = String(crypto.randomInt(0, 1e6)).padStart(6, '0'), id = crypto.randomBytes(12).toString('base64url');
+  let prev;
+  try { prev = await store.putCode(email, purpose, codeHash(email, code), data, now + CODE_TTL, id); }
+  catch (e) { release(); log('auth_code', { sent: false, reason: 'store', code: e.code || null }); return json(res, 503, { error: 'Codes can\'t be sent right now. Please try again in a minute.' }); }
   const lead = purpose === 'join' ? `Here is your code to join the partner programme on ${CANONICAL.host}` : `Here is your code to set your password on ${CANONICAL.host}`;
   const tail = 'It works once, for the next 10 minutes. If you didn’t ask for it, you can ignore this email: nothing changes without it, and your password stays as it is.';
   const r = await sendMail({ to: [email], subject: purpose === 'join' ? 'Your code to join' : 'Your code to set your password',
@@ -424,6 +437,9 @@ async function sendCode(res, email, purpose, data) {
     html: `<p>${escHtml(lead)}:</p><p style="font-size:30px;letter-spacing:8px;font-weight:700;margin:18px 0">${code}</p><p>${escHtml(tail)}</p>`, idem: sha('code|' + email + '|' + now) });
   log('auth_code', { sent: r.ok, status: r.status || null, purpose });
   if (!r.ok) release();
+  // Refused outright (4xx): the new code never reached anyone, so the code already in the inbox keeps working.
+  // A timeout or 5xx may still have been delivered, so the new code stays.
+  if (!r.ok && r.status >= 400 && r.status < 500) await store.restoreCode(email, id, prev).catch(() => {});
   if (!r.ok && ADMIN_EMAILS.has(email)) return json(res, 502, { error: 'The email couldn\'t be sent just now. Please try again in a minute.' }); // admins' address is public: the honest failure
   if (!r.ok) log('auth_send_failed', { status: r.status || null });
   return json(res, 200, { ok: true, message: CODE_MSG });
@@ -439,7 +455,7 @@ async function authCode(req, res) {
   if (!authReady()) return json(res, 503, { error: 'Sign-in is not set up yet.' });
   if (!RESEND_KEY || !resendReady) { log('auth_mail_unavailable', { key: !!RESEND_KEY, ready: resendReady }); return json(res, 503, { error: 'Emails can\'t be sent right now. Please try again later.' }); }
   if (!await canSignIn(email)) { log('auth_code', { sent: false }); await sleep(150 + Math.random() * 250); return json(res, 200, { ok: true, message: CODE_MSG }); }
-  return sendCode(res, email, 'reset', null);
+  return sendCode(res, email, 'reset', null, 'reset');
 }
 // Anyone may join the partner programme when it is open. The account is created only once the emailed code is entered,
 // with a password, so nobody can be signed up by someone else.
@@ -458,7 +474,7 @@ async function authJoin(req, res) {
   // Sign-up mail has its own hourly budget, so a burst of sign-ups cannot crowd out password codes.
   const known = await canSignIn(email);
   if (!known && limited('authjoin:all', JOIN_MAIL_PER_HOUR, 3600e3)) { log('join_blocked', { reason: 'budget' }); await sleep(150 + Math.random() * 250); return json(res, 200, { ok: true, message: CODE_MSG }); } // the same answer as any address
-  return sendCode(res, email, known ? 'reset' : 'join', known ? null : { n: name, h: handle }); // an existing account just sets a new password
+  return sendCode(res, email, known ? 'reset' : 'join', known ? null : { n: name, h: handle }, known ? 'reset' : 'join'); // an existing account just sets a new password
 }
 // The code from the email, and a new password: sets it (creating the partner account when joining) and signs in.
 async function authPassword(req, res) {
@@ -479,13 +495,13 @@ async function authPassword(req, res) {
     if (!allowed) { log('auth_password', { ok: false, reason: 'join_closed' }); return json(res, 503, { error: 'Joining isn\'t open right now. Your code still works for a few minutes if it opens again.' }); }
   }
   if (!allowed) { log('auth_password', { ok: false, reason: 'no_access' }); return json(res, 400, { error: CODE_FAIL }); }
-  // Used up only here, and only once: two requests with the same code can't both set a password.
-  if (!await store.useCode(email, want)) { log('auth_password', { ok: false, reason: 'used' }); return json(res, 400, { error: CODE_FAIL }); }
-  const at = Date.now();
-  await store.setPassword(email, await hashPassword(pw), at);
-  passChanged.set(email, at); // every other session for this address ends now
+  // The checked issuance is used up and the password saved together, once: two requests with the same code can't both
+  // set a password, an expired code can't be used, and a failed write leaves the code usable.
+  const hash = await hashPassword(pw), at = Date.now();
+  if (!await store.usePasswordCode(email, row.id, at, hash, at)) { log('auth_password', { ok: false, reason: 'used_or_expired' }); return json(res, 400, { error: CODE_FAIL }); }
+  notePassChange(email, at); // every other session for this address ends now
   log('auth_password', { ok: true, joined: row.purpose === 'join' });
-  return startSession(res, email);
+  return startSession(res, email, at);
 }
 function authLogout(req, res) {
   if (!originOk(req)) { res.writeHead(403, SECURITY); return res.end(); }
@@ -895,7 +911,7 @@ shop = await createShop({ cfg: loadShopConfig(ROOT), store, site, IS_PROD, CANON
   sendPrivate: (req, res, name, status = 200, o = {}) => sendAdmin(req, res, name, status, o.swap || (s => s), o),
   sendNotFound: (req, res) => sendFile(req, res, load(path.join(DIST, '404.html')), 404, { 'Cache-Control': 'no-store' }) });
 await refreshPassChanges(); // before the first request: sessions from before a password change are already refused
-setInterval(refreshPassChanges, 60e3).unref();
+setInterval(refreshPassChanges, Math.max(100, Number(env('PASS_REFRESH_MS', '') || 60e3))).unref();
 setInterval(() => { if (store) store.dropExpiredCodes(Date.now()).catch(() => {}); }, 3600e3).unref();
 
 server.requestTimeout = 20000; server.headersTimeout = 15000;

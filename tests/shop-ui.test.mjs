@@ -482,8 +482,9 @@ test('admin settings: the payment smoke test runs from its button and lists each
 test('sign-in: set a password with the emailed code, then sign in with it, in a real browser', async () => {
   const email = 'browser-admin@example.com', PW = 'a browser long password';
   const s2 = await startServer({ ADMIN_EMAILS: email, AUTH_SECRET: SECRET, RESEND_API_KEY: 'r', RESEND_API_BASE: mocks.base + '/resend' });
-  const ctx = await browser.newContext(), page = await ctx.newPage(), errors = [];
+  let ctx = null; const errors = [];
   try {
+    ctx = await browser.newContext(); const page = await ctx.newPage(); // cleanup below covers a failure here too
     page.on('pageerror', e => { if (!/Transition was aborted because of invalid state/.test(String(e))) errors.push(String(e)); }); // a page transition cut short by navigating away
     await page.route(/challenges\.cloudflare\.com|cloudflareinsights\.com/, r => r.abort());
     await page.goto(s2.url + '/login');
@@ -505,5 +506,5 @@ test('sign-in: set a password with the emailed code, then sign in with it, in a 
     await Promise.all([page.waitForURL(/\/admin$/), page.click('[data-adm-login] .auth-btn')]);
     assert.equal(mocks.state.resend.sent.length, before, 'signing in sends no email');
     assert.deepEqual(errors, []);
-  } finally { await ctx.close(); await s2.stop(); }
+  } finally { await ctx?.close(); await s2.stop(); }
 });

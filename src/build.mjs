@@ -1009,31 +1009,31 @@ ${body}
 const adminLogin = authPage('/login', 'Sign in', `<p class="eyebrow">Sign in</p>
 <h1 class="auth-title" data-auth-title>Welcome <em>back.</em></h1>
 <p class="auth-lede" data-auth-lede>Sign in with your email and password.</p>
-<form class="auth-form" data-adm-login novalidate>
+<form class="auth-form" data-adm-login method="post" action="/login" novalidate>
 <label class="auth-label" for="adm-email">Email address</label>
 <input class="auth-input" id="adm-email" name="email" type="email" autocomplete="username" inputmode="email" required maxlength="254" placeholder="you@example.com">
 <div class="auth-label-row"><label class="auth-label" for="adm-pw">Password</label><button type="button" class="auth-link" data-auth-go="code">First time, or forgot it?</button></div>
 <input class="auth-input" id="adm-pw" name="password" type="password" autocomplete="current-password" required maxlength="800">
 <div class="ts-slot" data-action="login"></div>
-<button class="btn btn-primary auth-btn" type="submit">Sign in</button>
+<button class="btn btn-primary auth-btn" type="submit" disabled>Sign in</button>
 <p class="form-status" role="status" aria-live="polite"></p>
 </form>
-<form class="auth-form" data-adm-code novalidate hidden>
+<form class="auth-form" data-adm-code method="post" action="/login" novalidate hidden>
 <label class="auth-label" for="adm-code-email">Email address</label>
 <input class="auth-input" id="adm-code-email" name="email" type="email" autocomplete="email" inputmode="email" required maxlength="254" placeholder="you@example.com">
 <div class="ts-slot" data-action="reset"></div>
-<button class="btn btn-primary auth-btn" type="submit">Email me a code</button>
+<button class="btn btn-primary auth-btn" type="submit" disabled>Email me a code</button>
 <p class="form-status" role="status" aria-live="polite"></p>
 <p class="auth-alt"><button type="button" class="auth-link" data-auth-go="have-code">I already have a code</button> · <button type="button" class="auth-link" data-auth-go="login">Back to sign in</button></p>
 </form>
-<form class="auth-form" data-adm-setpw novalidate hidden>
+<form class="auth-form" data-adm-setpw method="post" action="/login" novalidate hidden>
 <label class="auth-label" for="adm-set-email">Email address</label>
 <input class="auth-input" id="adm-set-email" name="email" type="email" autocomplete="username" inputmode="email" required maxlength="254">
 <label class="auth-label" for="adm-set-code">6-digit code from the email</label>
 <input class="auth-input" id="adm-set-code" name="code" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6}" maxlength="6" required>
 <label class="auth-label" for="adm-set-pw">New password <span class="muted">(at least 10 characters)</span></label>
 <input class="auth-input" id="adm-set-pw" name="password" type="password" autocomplete="new-password" minlength="10" maxlength="800" required>
-<button class="btn btn-primary auth-btn" type="submit">Set password and sign in</button>
+<button class="btn btn-primary auth-btn" type="submit" disabled>Set password and sign in</button>
 <p class="form-status" role="status" aria-live="polite"></p>
 <p class="auth-alt"><button type="button" class="auth-link" data-auth-go="code">Send a new code</button> · <button type="button" class="auth-link" data-auth-go="login">Back to sign in</button></p>
 </form>
@@ -1209,7 +1209,7 @@ const applyPage = shopPage('/partners', 'Partner with Aakash', `Share the Collec
 <p class="form-status" role="status" aria-live="polite"></p>
 <p class="muted pa-have">Already joined? <a href="/login">Sign in</a>.</p>
 </form>
-<form class="shop-form shop-apply" data-join-code novalidate hidden>
+<form class="shop-form shop-apply" data-join-code method="post" action="/login" novalidate hidden>
 <h2 class="h3">Check your email</h2>
 <p class="muted">Enter the 6-digit code we sent you and choose a password. You'll use the password to sign in from now on.</p>
 <div class="shop-fields">

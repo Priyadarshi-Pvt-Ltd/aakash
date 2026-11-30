@@ -442,10 +442,11 @@
       e.preventDefault();
       if (!joinForm.reportValidity()) return;
       jbtn.disabled = true; say(jst, '', 'Sending…');
-      jts.get().then(function (tok) { return api('/api/auth/join', { name: joinForm.name.value.trim(), email: joinForm.email.value.trim(), handle: joinForm.handle.value.trim(), agree: joinForm.agree.checked, turnstile: tok }); })
+      var sentEmail = joinForm.email.value.trim(); // the address the code is sent to, used again for the code step
+      jts.get().then(function (tok) { return api('/api/auth/join', { name: joinForm.name.value.trim(), email: sentEmail, handle: joinForm.handle.value.trim(), agree: joinForm.agree.checked, turnstile: tok }); })
         .then(function (r) {
           jts.reset(); jbtn.disabled = false;
-          if (r.ok) { joinEmail = joinForm.email.value.trim(); say(jst, '', ''); joinForm.hidden = true; jcode.hidden = false; say(jcode.querySelector('.form-status'), 'success', r.j.message || 'Check your inbox for a 6-digit code.'); jcode.code.focus(); }
+          if (r.ok) { joinEmail = sentEmail; say(jst, '', ''); joinForm.hidden = true; jcode.hidden = false; say(jcode.querySelector('.form-status'), 'success', r.j.message || 'Check your inbox for a 6-digit code.'); jcode.code.focus(); }
           else say(jst, 'error', r.j.error || 'Something went wrong. Please try again.');
         }, function () { jbtn.disabled = false; say(jst, 'error', 'Could not reach the server. Please try again.'); });
     });
