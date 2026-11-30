@@ -570,6 +570,11 @@ test('admin settings: switches, prices and terms apply at once, survive a restar
     assert.equal((await fetch(s2.url + '/book/buy', { redirect: 'manual' })).status, 302);
     assert.deepEqual((await call('GET', '/api/shop/config')).j.products, []);
     assert.equal((await fetch(s2.url + '/book/buy', { headers: { Cookie: ADMIN_COOKIE() } })).status, 200, 'the author can still preview');
+    // Shop pages off hides the shop even when checkout is switched on and ready, and nothing can be bought
+    v = (await set({ checkout: true })).j; assert.equal(v.selling, false); assert.ok(v.blockers.some(b => /Shop pages are switched off/.test(b)));
+    for (const u of ['/book/buy', '/book/collectors-edition']) assert.equal((await fetch(s2.url + u, { redirect: 'manual' })).status, 302, u);
+    assert.deepEqual((await call('GET', '/api/shop/config')).j.products, []); assert.equal((await call('GET', '/api/shop/config')).j.on, false);
+    v = (await set({ visible: true })).j; assert.equal(v.selling, true);
   } finally { srv = prev; await s2.stop(); }
 });
 
@@ -594,9 +599,11 @@ test('server: the root handover never follows a link, at the data folder or at a
   const run = dir => spawnSync(process.execPath, [path.join(ROOT, 'src/server.mjs')], { cwd: ROOT, timeout: 6000, encoding: 'utf8', env: { ...process.env, ...env({ DATA_DIR: dir, RAILWAY_RUN_UID: '0', SHOP_CONFIG: '' }), PORT: String(20000 + Math.floor(Math.random() * 20000)), KIT_RECONCILE: 'off' } });
   // DATA_DIR is a link to another folder: the server refuses to start and the target keeps its owner
   const target = path.join(base, 'elsewhere'); fs.mkdirSync(target); fs.symlinkSync(target, path.join(base, 'data-link'));
-  const r = run(path.join(base, 'data-link'));
-  assert.equal(r.status, 1); assert.match(r.stdout, /privileges_error/); assert.doesNotMatch(r.stdout, /"dropped":true/);
-  assert.equal(fs.statSync(target).uid, 0);
+  for (const spelling of ['data-link', 'data-link/', 'data-link//']) {
+    const r = run(path.join(base, 'data-link') + spelling.slice('data-link'.length));
+    assert.equal(r.status, 1, spelling); assert.match(r.stdout, /privileges_error/); assert.doesNotMatch(r.stdout, /"dropped":true/);
+    assert.equal(fs.statSync(target).uid, 0, spelling);
+  }
   // a store-file name that is a link to a file outside: neither the link nor its target changes owner
   const dir = path.join(base, 'data'); fs.mkdirSync(dir); const outside = path.join(base, 'outside.txt'); fs.writeFileSync(outside, 'x');
   for (const n of ['shop.sqlite', 'shop.sqlite-wal']) fs.symlinkSync(outside, path.join(dir, n));

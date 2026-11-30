@@ -834,7 +834,7 @@ const server = http.createServer(async (req, res) => {
 // Railway mounts volumes owned by root, while this server runs as the unprivileged "node" user. When started as root for
 // that reason (RAILWAY_RUN_UID=0), hand the data folder to "node" and give up root for good, before anything is served.
 if (process.getuid && process.getuid() === 0 && env('RAILWAY_RUN_UID') === '0') {
-  const uid = Number(env('RUN_AS_UID', '1000')), gid = Number(env('RUN_AS_GID', '1000')), dir = env('DATA_DIR');
+  const uid = Number(env('RUN_AS_UID', '1000')), gid = Number(env('RUN_AS_GID', '1000')), dir = env('DATA_DIR') && path.resolve(env('DATA_DIR')); // resolve() drops trailing separators, which would make the open below follow a link
   try {
     if (!(Number.isInteger(uid) && uid > 0 && Number.isInteger(gid) && gid > 0)) throw new Error('RUN_AS_UID and RUN_AS_GID must be non-root ids');
     if (dir) {

@@ -279,7 +279,10 @@
         pf.shipDays.value = d.shipDays || ''; pf.returnDays.value = d.returnDays || '';
       }
     };
-    var save = function (body, st) {
+    // Saves run one at a time, in the order they were made, so the last action is the one that sticks and is shown.
+    var saveQ = Promise.resolve();
+    var save = function (body, st) { saveQ = saveQ.then(function () { return saveNow(body, st); }, function () { return saveNow(body, st); }); return saveQ; };
+    var saveNow = function (body, st) {
       say(st, '', 'Saving…');
       return api('/api/admin/settings', body).then(function (r) { if (r.ok) { say(st, 'success', 'Saved.'); renderS(r.j); } else { say(st, 'error', r.j.error || 'Could not save.'); api('/api/admin/settings').then(function (x) { if (x.ok) renderS(x.j); }); } });
     };

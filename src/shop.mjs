@@ -59,6 +59,7 @@ export function createShop(ctx) {
   applySettings();
   // Everything that must be true before real orders can be taken. Checkout stays off, whatever the switch says, until this is empty.
   const blockers = () => [
+    ...(cfg.visible ? [] : ['Shop pages are switched off, so nobody can reach the checkout.']),
     ...(store ? [] : ['Storage for orders is not connected (DATA_DIR on a Railway volume).']),
     ...(RZP_ID && RZP_SECRET ? [] : ['Razorpay keys are not set in Railway (RAZORPAY_KEY_ID, RAZORPAY_KEY_SECRET).']),
     ...(RZP_HOOK ? [] : ['The Razorpay webhook secret is not set in Railway (RAZORPAY_WEBHOOK_SECRET).']),
@@ -72,7 +73,7 @@ export function createShop(ctx) {
   const shopOn = () => !!cfg.enabled && blockers().length === 0;
   // "visible" shows the editions and the Collector's Edition page to everyone as a showcase; buying needs shopOn().
   const showcase = () => !!cfg.visible;
-  const publicOn = () => shopOn() || showcase();
+  const publicOn = () => showcase(); // with Shop pages off, only the author can open them; checkout cannot sell without them (see blockers)
   const joinOpen = () => !!(store && showcase() && P.open);
   const termsReady = () => cfg.shipDays > 0 && cfg.returnDays > 0;
   const HOLD = (cfg.holdMinutes || 30) * 60e3;
