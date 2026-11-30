@@ -10,5 +10,8 @@ content is published (journal drafts, the first chapter before the confirmed lau
 confidential is disclosed (SkyGuard, manuscript, secrets); no unnecessary architectural changes; the existing visual
 identity is preserved.
 
+Every new email template must match the author site and include Aakash's signature. Use the shared site or Kit
+template as described in `docs/OPERATIONS.md`.
+
 Reference: `README.md` for content editing, `docs/OPERATIONS.md` for architecture, deployment, testing, environment
 variables and recovery.

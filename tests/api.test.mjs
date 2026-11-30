@@ -139,6 +139,8 @@ test('[review #1] existing subscriber: nothing changes until the owner confirms 
   assert.equal(mocks.state.kit.subscribers.get('owner@example.com').fields.interests, 'book_launch');
   const mail = mocks.state.resend.sent.find(m => (m.body.to || []).includes('owner@example.com'));
   assert.ok(mail, 'a confirmation email goes to the address itself'); assert.match(mail.body.text, /Events/);
+  assert.match(mail.body.html, /href="https:\/\/aakashpriyadarshi\.com\/preferences#t=[^"]+"[^>]*>Review email preferences</);
+  assert.match(mail.body.html, /email-signature\.jpg/);
   // the owner opens the link (a read-only page), then presses Confirm (POST)
   const t = decodeURIComponent(mail.body.text.match(/https:\/\/aakashpriyadarshi\.com\/preferences#t=(\S+)/)[1]);
   const page = await fetch(srv.url + '/preferences'); assert.equal(page.status, 200);
@@ -587,6 +589,8 @@ test('admin: a link is emailed only to an admin address, and the answer is the s
   assert.equal(mine.r.status, 200); assert.equal(mine.r.j.message, other.r.j.message);
   assert.equal(mine.sent.length, 1); assert.deepEqual(mine.mail.body.to, [ADMIN]);
   assert.match(mine.mail.body.html, /href="https:\/\/aakashpriyadarshi\.com\/login\/verify\?t=/);
+  assert.match(mine.mail.body.html, /book-cover\.jpg/);
+  assert.match(mine.mail.body.text, /— Aakash Priyadarshi\nAuthor of/);
   assert.ok(mine.token);
   assert.equal((await askLink('not-an-email')).status, 400);
 });

@@ -145,39 +145,54 @@ test('shop: limited boxes are numbered in payment order and cannot be oversold, 
   assert.equal(cb.left, 0);
 });
 
-test('letters: optional, generic when unticked or empty, copy emailed only on request, editable only until packing', async () => {
+test('letters: optional reply, generic when skipped, private copy on request, and current reply required at packing', async () => {
   // a fresh, roomier config is not needed: one box is still free after the hold test? use the admin to cancel the held one instead
   const orders = (await call('GET', '/api/admin/orders?product=collector', undefined, { cookie: ADMIN_COOKIE() })).j.orders;
   const held = orders.find(o => o.status === 'pending');
   if (held) await call('POST', '/api/admin/order', { id: held.id, status: 'cancelled' }, { cookie: ADMIN_COOKIE() });
   const o = await buy({ product: 'collector', email: 'letter@example.com' });
   assert.equal(o.view.letter.open, true); assert.equal(o.view.letter.mode, null);
+  const receipt = mocks.state.resend.sent.find(m => m.body.subject === `[TEST] Order ${o.order} confirmed`);
+  assert.match(receipt.body.text, /write a personal reply and seal it in your box/);
+  assert.match(receipt.body.html, /email-signature\.jpg[\s\S]*book-cover\.jpg/);
   const save = b => call('POST', '/api/shop/letter', { order: o.order, access: o.access, ...b });
   const before = mocks.state.resend.sent.length;
-  const gen = await save({ mode: 'personal', body: '   ', sendCopy: true });
+  const gen = await save({ mode: 'reply', body: '   ', sendCopy: true });
   assert.equal(gen.j.mode, 'generic', 'an empty letter means the generic one'); assert.equal(gen.j.copy, 'none');
+  assert.equal(gen.j.order.letter.readerLetter, undefined, 'the printable letter is private to the author');
+  const generic = await call('GET', '/api/admin/order?id=' + o.order, undefined, { cookie: ADMIN_COOKIE() });
+  assert.match(generic.j.readerLetter, /^Dear reader,/);
   assert.equal((await save({ mode: 'generic', body: 'ignored', sendCopy: true })).j.mode, 'generic', 'unticked means generic, whatever was typed');
   assert.equal(mocks.state.resend.sent.length, before, 'no copy for a generic letter');
-  const text = 'Papa,\nI never told you that I was proud of you. <b>I am.</b>';
-  const mine = await save({ mode: 'personal', body: text, sendCopy: false });
-  assert.equal(mine.j.mode, 'personal'); assert.equal(mine.j.copy, 'none'); assert.equal(mine.j.order.letter.body, text);
+  const text = 'Dear Aakash,\nI wanted to tell my father how proud of him I am. <b>I still do.</b>';
+  const legacy = await save({ mode: 'personal', body: 'My earlier letter' });
+  assert.equal(legacy.j.mode, 'personal', 'a submission from an earlier client is kept in its original mode');
+  const mine = await save({ mode: 'reply', body: text, sendCopy: false });
+  assert.equal(mine.j.mode, 'reply'); assert.equal(mine.j.copy, 'none'); assert.equal(mine.j.order.letter.body, text);
   assert.equal(mocks.state.resend.sent.length, before, 'no copy unless asked');
-  const withCopy = await save({ mode: 'personal', body: text, sendCopy: true });
+  const withCopy = await save({ mode: 'reply', body: text, sendCopy: true });
   assert.equal(withCopy.j.copy, 'sent');
   const copy = mocks.state.resend.sent.at(-1);
   assert.deepEqual(copy.body.to, ['letter@example.com']); assert.equal(copy.body.subject, 'Your letter, as you wrote it');
-  assert.ok(copy.body.text.includes(text)); assert.ok(copy.body.html.includes('&lt;b&gt;I am.&lt;/b&gt;'), 'escaped in the email');
-  assert.equal((await save({ mode: 'personal', body: 'x'.repeat(1501) })).status, 400);
+  assert.ok(copy.body.text.includes(text)); assert.ok(copy.body.html.includes('&lt;b&gt;I still do.&lt;/b&gt;'), 'escaped in the email');
+  assert.match(copy.body.text, /— Aakash Priyadarshi\nAuthor of/);
+  assert.equal((await save({ mode: 'reply', body: 'x'.repeat(1501) })).status, 400);
   const emoji = '🌙'.repeat(1000); // 1,000 characters, 2,000 UTF-16 units: fits, and is kept whole
-  assert.equal((await save({ mode: 'personal', body: emoji })).j.order.letter.body, emoji);
-  await save({ mode: 'personal', body: text });
+  assert.equal((await save({ mode: 'reply', body: emoji })).j.order.letter.body, emoji);
+  await save({ mode: 'reply', body: text });
   assert.equal((await call('POST', '/api/shop/letter', { order: o.order, access: 'nope', mode: 'generic' })).status, 404);
   const hc = await buy({ email: 'hc@example.com' });
   assert.equal(hc.view.letter, null); assert.equal((await call('POST', '/api/shop/letter', { order: hc.order, access: hc.access, mode: 'generic' })).status, 400);
-  // the admin sees the letter; once packed it is sealed
-  const d = await call('GET', '/api/admin/order?id=' + o.order, undefined, { cookie: ADMIN_COOKIE() });
-  assert.equal(d.j.letter.body, text); assert.equal(d.j.letter.mode, 'personal');
-  await call('POST', '/api/admin/order', { id: o.order, status: 'packed' }, { cookie: ADMIN_COOKIE() });
+  const opts = { cookie: ADMIN_COOKIE() };
+  const read = () => call('GET', '/api/admin/order?id=' + o.order, undefined, opts);
+  const pack = fields => call('POST', '/api/admin/order', { id: o.order, status: 'packed', ...fields }, opts);
+  const d = await read();
+  assert.equal(d.j.letter.body, text); assert.equal(d.j.letter.mode, 'reply');
+  assert.ok(d.j.replyVersion);
+  assert.equal((await pack({ replyVersion: d.j.replyVersion })).status, 409, 'Aakash confirms packing the reply');
+  await save({ mode: 'reply', body: text + '\nOne more thought.' });
+  assert.equal((await pack({ replyVersion: d.j.replyVersion, replyIncluded: true })).status, 409, 'packing a reply to an outdated letter is refused');
+  assert.equal((await pack({ replyVersion: (await read()).j.replyVersion, replyIncluded: true })).status, 200);
   assert.equal((await save({ mode: 'generic' })).status, 409);
   assert.equal((await call('GET', `/api/shop/order?o=${o.order}&k=${o.access}`)).j.letter.open, false);
 });

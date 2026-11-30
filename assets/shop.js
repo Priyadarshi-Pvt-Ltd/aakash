@@ -238,20 +238,23 @@
     var count = function () { var n = Array.from(lf.body.value).length, max = Number($('[data-max]').textContent); $('[data-count]').textContent = n; $('[data-count]').parentNode.classList.toggle('over', n > max); };
     var renderLetter = function (o) {
       var L = o.letter;
-      if (!L || o.status === 'pending' || o.status === 'cancelled') { letterSec.hidden = true; return; }
+      if (!L || o.status === 'pending' || o.status === 'cancelled') { letterSec.hidden = true; $('[data-letter-jump]').hidden = true; return; }
       letterSec.hidden = false;
       $('[data-max]').textContent = L.maxChars; lf.body.maxLength = L.maxChars + 200;
-      $('[data-privacy]').textContent = 'Only Aakash reads your letter. It is printed for your box, and the text is deleted from our records ' + L.keepDays + ' days after your box ships.';
+      var legacy = L.mode === 'personal';
+      $('[data-letter-jump]').hidden = !L.open;
+      $('[data-legacy-letter]').hidden = !legacy || !L.open;
+      $('[data-privacy]').textContent = 'Aakash uses your letter to write back to you. Its text is deleted from the shop records ' + L.keepDays + ' days after shipping or cancellation.';
       $('[data-help]').textContent = L.helpline ? 'If writing this brings up something heavy, you don’t have to carry it alone. ' + L.helpline + '.' : '';
       if (!touched) {
-        lf.personal.checked = L.mode === 'personal'; lf.body.value = L.body || ''; lf.sendCopy.checked = L.sendCopy;
+        lf.personal.checked = L.mode === 'reply'; lf.body.value = L.body || ''; lf.sendCopy.checked = !legacy && L.sendCopy;
         letterSec.classList.toggle('stamped', L.mode === 'generic');
         lbody.hidden = !lf.personal.checked; count();
       }
       var open = L.open;
       $$('input, textarea, button', lf).forEach(function (el) { el.disabled = !open; });
-      if (!open) say(lstatus, '', L.mode === 'personal' ? 'Your letter is sealed in your box.' : 'Your box carries a letter from Aakash.');
-      else if (L.saved && !touched) say(lstatus, 'success', L.mode === 'personal' ? 'Your letter is saved. You can change it until your box is packed.' : 'Saved: your box will carry a letter from Aakash. You can still write your own until it is packed.');
+      if (!open) say(lstatus, '', L.mode === 'reply' ? 'Aakash’s personal reply is sealed in your box.' : legacy ? 'Your original letter is sealed in your box.' : 'Your box carries Aakash’s letter to readers.');
+      else if (L.saved && !touched && !legacy) say(lstatus, 'success', L.mode === 'reply' ? 'Your letter is saved for Aakash. You can change it until your box is packed.' : 'Saved: your box will carry a letter from Aakash. You can still write to him until it is packed.');
     };
     if (lf) {
       lf.personal.addEventListener('change', function () { touched = true; rev++; say(lstatus, '', ''); letterSec.classList.remove('stamped'); lbody.hidden = !lf.personal.checked; if (lf.personal.checked) lf.body.focus(); });
@@ -261,16 +264,16 @@
         var btn = lf.querySelector('button'), personal = lf.personal.checked && lf.body.value.trim(), sentRev = rev;
         if (personal && Array.from(lf.body.value.trim()).length > Number($('[data-max]').textContent)) { say(lstatus, 'error', 'Please shorten the letter a little.'); return; } // a discarded draft doesn't count
         btn.disabled = true; say(lstatus, '', 'Saving…');
-        api('/api/shop/letter', { order: oid, access: key, mode: personal ? 'personal' : 'generic', body: personal ? lf.body.value : '', sendCopy: !!(personal && lf.sendCopy.checked) }).then(function (r) {
+        api('/api/shop/letter', { order: oid, access: key, mode: personal ? 'reply' : 'generic', body: personal ? lf.body.value : '', sendCopy: !!(personal && lf.sendCopy.checked) }).then(function (r) {
           btn.disabled = false;
           if (!r.ok) { say(lstatus, 'error', r.j.error || 'Could not save. Please try again.'); return; }
           if (rev === sentRev) touched = false; // otherwise keep what was typed while saving
-          var msg = r.j.mode === 'personal' ? 'Your letter is saved. You can change it until your box is packed.' : 'Saved: your box will carry a letter from Aakash.';
+          var msg = r.j.mode === 'reply' ? 'Your letter is saved for Aakash. You can change it until your box is packed.' : 'Saved: your box will carry a letter from Aakash.';
           if (r.j.copy === 'sent') msg += ' A copy is on its way to your inbox.';
           if (r.j.copy === 'failed' || r.j.copy === 'limited') msg += ' We couldn’t email a copy just now; your letter is saved.';
           renderOrder(r.j.order); say(lstatus, 'success', msg);
           letterSec.classList.remove('sealing', 'stamped'); void letterSec.offsetWidth;
-          if (r.j.mode === 'personal' && !reduce) { letterSec.classList.add('sealing'); setTimeout(function () { letterSec.classList.remove('sealing'); }, 2900); }
+          if (r.j.mode === 'reply' && !reduce) { letterSec.classList.add('sealing'); setTimeout(function () { letterSec.classList.remove('sealing'); }, 2900); }
           if (r.j.mode === 'generic') letterSec.classList.add('stamped');
         }, function () { btn.disabled = false; say(lstatus, 'error', 'Could not reach the server. Please try again.'); });
       });
@@ -297,25 +300,35 @@
   var ce = $('[data-ce]');
   if (ce && !reduce && 'requestAnimationFrame' in window) {
     ce.classList.add('ce-live');
-    var stage = $('.ce-stage', ce), box = $('[data-ce-box]', ce), lid = $('.ce-lid', ce), tray = $('.ce-tray', ce), intro = $('[data-ce-intro]', ce), bar = $('[data-ce-bar]', ce);
+    var stage = $('.ce-stage', ce), box = $('[data-ce-box]', ce), lid = $('.ce-lid', ce), tray = $('.ce-tray', ce), intro = $('[data-ce-intro]', ce);
+    // Compartment centres (% of the tray image), packed width/height (% of its width), and angle.
+    // The same images sit in the tray and move out, so they carry their position and scale through the lift.
+    var PACKED = { book: [23, 45, 26, 39, 0], diary: [49, 25, 14, 17, 0], tea: [70, 23, 10, 13, 0],
+      letter: [79, 69, 24, 8.5, -84], candle: [83, 24, 10, 14, 0], bookmark: [60, 62, 5, 19, 0],
+      pen: [60, 25, 12, 15, -37], handkerchief: [49, 62, 13, 16, 0] };
     // Where each piece comes to rest: x, y (% of the stage), width (in units, see below), tilt. Wide and tall screens differ.
-    var WIDE = { book: [50, 41, 18, 0], diary: [18, 27, 14, -8], tea: [82, 26, 15, 6], letter: [17, 70, 14, -5], candle: [83, 70, 10, 3], bookmark: [33.5, 47, 5, 7], pen: [66.5, 47, 8, -6], handkerchief: [50, 84, 11.5, 4] };
-    var TALL = { book: [50, 31, 40, 0], diary: [19, 58, 25, -7], tea: [50, 59, 27, 4], candle: [81, 58, 18, 3], letter: [20, 77, 26, -5], handkerchief: [51, 78, 24, 4], pen: [80, 77, 15, -6], bookmark: [50, 92, 7, 86] };
+    var WIDE = { book: [50, 41, 18, 0], diary: [18, 27, 14, -8], tea: [82, 26, 15, 6], letter: [17, 70, 14, -5], candle: [83, 70, 10, 3], bookmark: [33.5, 47, 5, 7], pen: [66.5, 47, 8, -6], handkerchief: [50, 82, 11.5, 4] };
+    var TALL = { book: [50, 27.5, 33, 0], diary: [19, 54, 24, -7], tea: [50, 55, 26, 4], candle: [81, 54, 17, 3], letter: [20, 74, 25, -5], handkerchief: [51, 75, 23, 4], pen: [80, 74, 14, -6], bookmark: [50, 89, 7, 86] };
     var items = $$('[data-ce-item]', ce).map(function (el) { return { el: el, name: el.getAttribute('data-ce-item') }; });
     var ORDER = ['book', 'diary', 'tea', 'letter', 'candle', 'bookmark', 'pen', 'handkerchief'];
     items.sort(function (a, b) { return ORDER.indexOf(a.name) - ORDER.indexOf(b.name); });
     var W = 0, H = 0, top0 = 0, boxW = 0, trayY = 0, cur = -1, target = 0, raf = 0;
+    var trayRatio = Number(tray.getAttribute('height')) / Number(tray.getAttribute('width'));
     var sm = function (a, b, x) { x = Math.max(0, Math.min(1, (x - a) / (b - a))); return x * x * (3 - 2 * x); };
     var out = function (x) { return 1 - Math.pow(1 - x, 3); };
     var measure = function () {
       var hd = $('.site-header'); W = stage.clientWidth; H = stage.clientHeight; top0 = hd ? hd.offsetHeight : 76; ce.style.setProperty('--top', top0 + 'px');
-      var tall = W < H * 0.8, u = (tall ? W : Math.min(W, (H - top0) * 1.5)) / 100, L = tall ? TALL : WIDE;
+      var tall = W < H * 0.8, height = Math.max(100, H - top0), u = Math.min(W, height * (tall ? 0.65 : 1.5)) / 100, L = tall ? TALL : WIDE;
+      ce.classList.toggle('ce-compact', tall || W <= 700);
       boxW = (tall ? 84 : 44) * u; trayY = (tall ? 0.1 : 0.11) * H;
       box.style.width = boxW + 'px'; box.style.height = boxW * 0.7 + 'px';
       box.style.marginLeft = -boxW / 2 + 'px'; box.style.marginTop = (-boxW * 0.35 + trayY) + 'px';
       items.forEach(function (it) {
-        var l = L[it.name], w = l[2] * u, img = it.el.querySelector('img'), h = w * img.height / img.width;
-        it.w = w; it.h = h; it.fx = (l[0] - 50) / 100 * W; it.fy = top0 / 2 + (l[1] - 50) / 100 * (H - top0); it.rot = l[3];
+        var l = L[it.name], packed = PACKED[it.name], w = l[2] * u, img = it.el.querySelector('img');
+        var h = w * Number(img.getAttribute('height')) / Number(img.getAttribute('width'));
+        it.fx = (l[0] - 50) / 100 * W; it.fy = top0 / 2 + (l[1] - 50) / 100 * (H - top0); it.rot = l[3];
+        it.px = (packed[0] - 50) / 100 * boxW; it.py = (packed[1] - 50) / 100 * boxW * trayRatio;
+        it.sx = packed[2] / 100 * boxW / w; it.sy = packed[3] / 100 * boxW / h; it.pr = packed[4];
         it.el.style.width = w + 'px'; it.el.style.marginLeft = -w / 2 + 'px'; it.el.style.marginTop = -h / 2 + 'px';
       });
     };
@@ -324,20 +337,25 @@
       // the title leaves, the closed box settles in
       var i0 = sm(0.02, 0.1, p);
       intro.style.opacity = (1 - i0).toFixed(3); intro.style.transform = 'translate3d(0,' + (-i0 * 40).toFixed(1) + 'px,0)'; intro.style.visibility = i0 >= 1 ? 'hidden' : '';
-      var settle = sm(0, 0.12, p), lift = sm(0.1, 0.3, p), gone = sm(0.2, 0.3, p), trayOut = sm(0.7, 0.86, p);
+      var settle = sm(0, 0.12, p), lift = sm(0.1, 0.31, p), gone = sm(0.23, 0.31, p), trayOut = sm(0.71, 0.87, p);
       var base = 0.9 + settle * 0.1;
+      var trayFade = sm(0.085, 0.11, p) * (1 - trayOut), trayScale = base * (1 - trayOut * 0.3);
+      var trayTop = boxW * 0.06 + trayOut * H * 0.22;
+      var trayCentre = trayY - boxW * 0.35 + trayTop + boxW * trayRatio * 0.5;
       lid.style.transform = 'translate3d(' + (lift * boxW * 0.1).toFixed(1) + 'px,' + (-lift * H * 0.5).toFixed(1) + 'px,0) rotate(' + (-lift * 9).toFixed(2) + 'deg) scale(' + (base + lift * 0.08).toFixed(4) + ')';
       lid.style.opacity = (1 - gone).toFixed(3);
-      tray.style.opacity = (sm(0.08, 0.14, p) * (1 - trayOut)).toFixed(3);
-      tray.style.transform = 'translate3d(0,' + (boxW * 0.06 + trayOut * H * 0.22).toFixed(1) + 'px,0) scale(' + (base * (1 - trayOut * 0.3)).toFixed(4) + ')';
+      tray.style.opacity = trayFade.toFixed(3);
+      tray.style.transform = 'translate3d(0,' + trayTop.toFixed(1) + 'px,0) scale(' + trayScale.toFixed(4) + ')';
       ce.style.setProperty('--glow', (sm(0.12, 0.34, p) * (1 - sm(0.8, 1, p) * 0.45)).toFixed(3));
-      // each keepsake rises out of the tray in turn, arcs up, and lands in its place
+      // Hold on the packed tray, then lift each keepsake from its own compartment.
       items.forEach(function (it, i) {
-        var a = 0.27 + i * 0.05, t = sm(a, a + 0.24, p), e = out(t), arc = Math.sin(Math.PI * t) * H * 0.13;
-        var x = it.fx * e, y = trayY + (it.fy - trayY) * e - arc, s = 0.22 + 0.78 * e;
-        it.el.style.transform = 'translate3d(' + x.toFixed(1) + 'px,' + y.toFixed(1) + 'px,0) scale(' + s.toFixed(4) + ')';
-        it.el.style.setProperty('--r', (it.rot - (1 - e) * (i % 2 ? 38 : -38)).toFixed(2) + 'deg'); // the picture turns; its caption stays level
-        it.el.style.opacity = Math.min(1, t * 5).toFixed(3);
+        var a = 0.36 + i * 0.041, t = sm(a, a + 0.21, p), e = out(t), arc = Math.sin(Math.PI * t) * H * 0.13;
+        var px = it.px * trayScale, py = trayCentre + it.py * trayScale;
+        var x = px + (it.fx - px) * e, y = py + (it.fy - py) * e - arc;
+        var sx = it.sx * trayScale * (1 - e) + e, sy = it.sy * trayScale * (1 - e) + e;
+        it.el.style.transform = 'translate3d(' + x.toFixed(1) + 'px,' + y.toFixed(1) + 'px,0) scale(' + sx.toFixed(4) + ',' + sy.toFixed(4) + ')';
+        it.el.style.setProperty('--r', (it.pr + (it.rot - it.pr) * e).toFixed(2) + 'deg'); // the picture turns; its caption stays level
+        it.el.style.opacity = (trayFade + (1 - trayFade) * e).toFixed(3);
         it.el.style.zIndex = t > 0 && t < 1 ? 5 : it.name === 'book' ? 3 : 4;
       });
       ce.style.setProperty('--cap', sm(0.84, 0.94, p).toFixed(3));

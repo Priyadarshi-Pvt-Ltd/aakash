@@ -190,9 +190,15 @@ them, and place orders only with `rzp_test_` keys (with live keys the preview is
   email when an order is marked shipped. These are written to an outbox in the same transaction as the change and
   retried with backoff (fixed idempotency keys, capped at a few hours, never abandoned) until Resend accepts them; the order detail shows their state and has **Send now**. Also:
   the letter copy on request and partner invitations.
-- **Letters** (Collector's Box only): written after payment on the order page; unticked or empty = the generic letter
-  from Aakash; "email me a copy" sends their text to them; editable until the order is packed; the text is deleted
-  `keepDaysAfterShipping` days after shipping (daily sweep). The helpline line comes from `letters.helpline`.
+- **Letters** (Collector's Box only): after payment, the order page and receipt invite readers to write privately to
+  Aakash. Aakash writes back himself and seals his reply in the box. With no submission, include the letter to readers
+  (`letters.readerLetter` in `content/shop.json`, printable from the private order screen).
+  In `/admin/orders`, open the order to read the submission and write by hand or print a reply on letterhead. The
+  print composer does not save the reply. Include it in the box, check **I included my personal reply in the box**,
+  then mark the order packed. If the buyer edited or withdrew the note, reopen the order to see the latest choice.
+  Existing `personal` letters keep their original fulfilment. New notes for Aakash use `reply` in the existing mode
+  column. An optional copy goes to the buyer by email. The shop deletes their text `keepDaysAfterShipping` days
+  after shipping or cancellation (daily sweep). The support line comes from `letters.helpline`.
 - **Partners**: added at `/admin/partners` (or approved from `/partners` applications when `applicationsOpen`). They
   sign in at `/login` like the admin and land on `/partner`: their codes and links (`/r/CODE`, a 30-day cookie),
   clicks, orders, sales, commission. Commission is payable once an order is delivered; record payouts by hand. Partners
@@ -221,6 +227,24 @@ them, and place orders only with `rzp_test_` keys (with live keys the preview is
    and admin list (marked test); a separate deployment and volume for rehearsals keeps production completely clean.
 5. Retailer links for Paperback and Kindle in `site.json` once they exist; add the shop (order details, letters, Razorpay, couriers) to the privacy notice.
 6. Set `"enabled": true` (and `partners.applicationsOpen` when wanted) in a PR.
+
+## 5c. Email templates
+
+- **Resend:** Every website email runs through `sendMail` and the shared `src/mail.mjs` layout. Give new messages a
+  complete plain text body and use `mailButton` for actions. Escape dynamic values in any custom HTML. The layout adds
+  an author signature, links and site-hosted images. Keep all actions readable with images off, and preview a mocked
+  send at a narrow width before review. Keep click tracking off on the transactional domain so private sign-in,
+  preference and order URLs go directly to the website.
+- **Kit:** Kit owns the newsletter confirmation email. The [Kit HTML template](kit-email-template.html) is ready to
+  preview in Kit's Email Templates editor. Keep `message_content`, the physical mailing address variable and the
+  unsubscribe link. Review the account's default template before changing it because the confirmation email and new
+  campaigns can inherit that default. Preserve the existing built-in confirmation button and double opt-in. See
+  [Kit confirmation email setup](https://help.kit.com/en/articles/2502655-the-confirmation-email) and
+  [Kit HTML template requirements](https://help.kit.com/en/articles/2810363-creating-a-custom-html-email-template).
+- **Proposed Kit confirmation copy:** Subject “Confirm your updates from Aakash Priyadarshi”. Body “Thanks for signing
+  up. Confirm your email below to receive the updates you chose about the book, my writing or upcoming events.”
+  Button “Confirm my subscription”. Closing line “If you didn’t sign up, you can ignore this email.” The template
+  provides the signature. Review this exact copy and the design with the author before changing a live Kit email.
 
 ## 6. Recovery procedures
 
