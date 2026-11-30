@@ -70,6 +70,7 @@
           // Move on to the code step only if the person is still on this form, with the address the code was sent to
           // (not if they went back, or changed the address, while it was being sent).
           if (res && res.ok && !codeForm.hidden && codeForm.email.value.trim() === email) { setForm.email.value = email; var msg = res.j.message; show('have-code'); var st = setForm.querySelector('.form-status'); st.dataset.state = 'success'; st.textContent = msg; }
+          else if (res && res.ok && !codeForm.hidden) { var cs = codeForm.querySelector('.form-status'); cs.dataset.state = 'error'; cs.textContent = 'The address changed while the code was being sent. Send a code to the new address.'; }
         });
     });
     var setBusy = false;

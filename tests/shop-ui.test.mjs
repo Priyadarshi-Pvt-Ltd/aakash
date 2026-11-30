@@ -523,12 +523,13 @@ test('sign-in: editing the address while a code is being sent does not carry the
     await page.fill('#adm-email', email);
     await page.click('[data-auth-go="code"]');
     await page.click('[data-adm-code] .auth-btn');
-    await reached;
+    await Promise.race([reached, new Promise((_, no) => setTimeout(() => no(new Error('no request to /api/auth/code within 15 s')), 15e3))]);
     await page.fill('#adm-code-email', 'someone-else@example.com'); // changed while the code was on its way
     release();
     await page.waitForFunction(() => !document.querySelector('[data-adm-code] .auth-btn').disabled);
     assert.equal(await page.locator('[data-adm-setpw]').isVisible(), false, 'stays on the code form');
     assert.notEqual(await page.inputValue('#adm-set-email'), 'someone-else@example.com');
+    assert.match(await page.textContent('[data-adm-code] .form-status'), /new address/, 'no stale "code sent" message beside the new address');
     assert.deepEqual(errors, []);
   } finally { await ctx?.close(); await s2.stop(); }
 });
