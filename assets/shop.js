@@ -379,7 +379,13 @@
       jhero.addEventListener('pointermove', function (e) { var r = jhero.getBoundingClientRect(); jpc.style.setProperty('--px', ((e.clientX - r.left) / r.width - 0.5).toFixed(3)); jpc.style.setProperty('--py', ((e.clientY - r.top) / r.height - 0.5).toFixed(3)); });
       jhero.addEventListener('pointerleave', function () { jpc.style.setProperty('--px', 0); jpc.style.setProperty('--py', 0); });
     }
-    api('/api/shop/config').then(function (r) { if (r.ok && !r.j.join) { jbtn.disabled = true; say(jst, '', 'Joining opens very soon. Please check back shortly.'); } });
+    // Which form is open is decided now, by the server: joining, applying, or neither yet.
+    api('/api/shop/config').then(function (r) {
+      if (!r.ok) return; var ap = $('[data-apply]');
+      if (r.j.join) { joinForm.hidden = false; if (ap) ap.hidden = true; }
+      else if (r.j.apply && ap) { joinForm.hidden = true; ap.hidden = false; }
+      else { joinForm.hidden = false; if (ap) ap.hidden = true; jbtn.disabled = true; say(jst, '', 'Joining opens very soon. Please check back shortly.'); }
+    });
     joinForm.addEventListener('submit', function (e) {
       e.preventDefault();
       if (!joinForm.reportValidity()) return;

@@ -465,6 +465,8 @@ test('showcase: the shop pages are public while checkout is off; the Collector�
   const s2 = await startServer(env({ SHOP_CONFIG: f, DATA_DIR: dir }));
   try {
     const buy = await fetch(s2.url + '/book/buy'); assert.equal(buy.status, 200); assert.equal(buy.headers.get('x-robots-tag'), null);
+    const bh = await buy.text(); assert.match(bh, /<meta name="robots" content="index, follow/); assert.doesNotMatch(bh, /content="noindex/);
+    assert.match(await (await fetch(s2.url + '/book/buy', { headers: { Cookie: ADMIN_COOKIE() } })).text(), /content="index, follow/);
     const ce = await fetch(s2.url + '/book/collectors-edition'); assert.equal(ce.status, 200);
     const h = await ce.text();
     for (const n of ['book', 'diary', 'tea', 'letter', 'candle', 'bookmark', 'pen', 'handkerchief']) assert.match(h, new RegExp(`data-ce-item="${n}"[\\s\\S]*?/assets/img/box/${n}\\.webp`), n);
@@ -481,7 +483,15 @@ test('partner programme: anyone can join, but only after confirming their email;
   const c = shopCfg(); c.partners.open = true; fs.writeFileSync(f, JSON.stringify(c));
   const s2 = await startServer(env({ SHOP_CONFIG: f, DATA_DIR: dir })), prev = srv; srv = s2;
   try {
-    assert.match((await call('GET', '/partners')).text, /data-join/);
+    { const ph = (await call('GET', '/partners')).text; assert.match(ph, /data-join/); assert.match(ph, /data-apply/, 'both forms are built; the page shows the one that is open now'); }
+    assert.equal((await call('GET', '/api/shop/config')).j.join, true); assert.equal((await call('GET', '/api/shop/config')).j.apply, false);
+    // a long name in another script still gets a link that works
+    const longName = '愛'.repeat(80);
+    assert.equal((await call('POST', '/api/auth/join', { name: longName, email: 'cjk@example.com', handle: '読'.repeat(80), agree: true, turnstile: 'join:tok' })).status, 200);
+    const lm = mocks.state.resend.sent.find(m => m.body.to[0] === 'cjk@example.com');
+    const ltok = new URL(lm.body.text.match(/https:\/\/\S+\/login\/verify\?t=\S+/)[0]).searchParams.get('t');
+    assert.equal((await call('GET', '/login/verify?t=' + encodeURIComponent(ltok))).status, 200, 'the confirm page accepts the long token');
+    mocks.reset();
     const j = b => call('POST', '/api/auth/join', { name: 'Tara Joshi', email: 'tara@example.com', handle: '@tarareads', agree: true, turnstile: 'join:tok', ...b });
     assert.equal((await j({ turnstile: 'login:tok' })).status, 403); assert.equal((await j({ agree: false })).status, 400); assert.equal((await j({ name: '' })).status, 400);
     assert.equal((await j()).status, 200);
@@ -530,6 +540,11 @@ test('admin settings: switches, prices and terms apply at once, survive a restar
     assert.equal((await call('GET', '/api/shop/config')).j.on, false);
     assert.equal((await fetch(s2.url + '/shop/terms')).status, 404, 'terms stay private until their numbers are set');
     assert.equal((await set({ products: { hardcover: { price: 0 } } })).status, 400); assert.equal((await set({ shipDays: 0 })).status, 400);
+    // a rejected request changes nothing, now or after a restart
+    assert.equal((await set({ visible: false, join: false, shipDays: 0 })).status, 400);
+    v = (await call('GET', '/api/admin/settings', undefined, { cookie: ADMIN_COOKIE() })).j; assert.equal(v.visible, true); assert.equal(v.join, true);
+    await s2.stop(); s2 = await startServer(env({ SHOP_CONFIG: f, DATA_DIR: dir })); srv = s2;
+    v = (await call('GET', '/api/admin/settings', undefined, { cookie: ADMIN_COOKIE() })).j; assert.equal(v.visible, true); assert.equal(v.join, true);
     v = (await set({ products: { hardcover: { price: 799, shipping: 0 }, collector: { price: 2999, shipping: 100, contentsConfirmed: true } }, shipDays: 4, returnDays: 7 })).j;
     assert.deepEqual(v.blockers, []); assert.equal(v.selling, true);
     const cfg = (await call('GET', '/api/shop/config')).j;

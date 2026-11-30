@@ -1167,7 +1167,8 @@ const applyPage = shopPage('/partners', 'Partner with Aakash', `Creators and boo
 <div class="pa-card pa-c3 in d4"><span class="pa-cover">${coverImg()}</span><div><p class="eyebrow">You earn</p><p class="pa-pct">${SHOP.partners.defaultCommissionPct}%</p><p class="muted">of every sale</p></div></div>
 </div></div>
 <ol class="pa-steps"><li class="rv"><b>1</b><span><strong>${SHOP.partners.open ? 'Join' : 'Apply'}</strong> ${SHOP.partners.open ? 'Confirm your email. That’s it.' : 'Tell Aakash about your audience.'}</span></li><li class="rv"><b>2</b><span><strong>Get your code</strong> Sign in to see your link and codes.</span></li><li class="rv"><b>3</b><span><strong>Share</strong> Your followers save; you earn on each copy.</span></li></ol>
-${SHOP.partners.open ? `<form class="shop-form shop-apply rv" data-join novalidate>
+<!-- both forms are built; shop.js shows the one that is open right now (the switch is in /admin/settings) -->
+<form class="shop-form shop-apply rv" data-join novalidate${SHOP.partners.open ? '' : ' hidden'}>
 <h2 class="h3" id="join">Join now</h2>
 <p class="muted">It takes a minute. We'll email you a link to confirm your address, and your dashboard opens straight away.</p>
 <div class="shop-fields">
@@ -1186,7 +1187,8 @@ ${SHOP.partners.open ? `<form class="shop-form shop-apply rv" data-join novalida
 <button class="btn btn-primary" type="submit">Join the programme</button>
 <p class="form-status" role="status" aria-live="polite"></p>
 <p class="muted pa-have">Already joined? <a href="/login">Sign in</a>.</p>
-</form>` : `<form class="shop-form shop-apply rv" data-apply novalidate>
+</form>
+<form class="shop-form shop-apply rv" data-apply novalidate${SHOP.partners.open ? ' hidden' : ''}>
 <div class="shop-fields">
 <label class="shop-f">Name<input name="name" autocomplete="name" required maxlength="100"></label>
 <label class="shop-f">Email<input name="email" type="email" autocomplete="email" required maxlength="254"></label>
@@ -1197,7 +1199,8 @@ ${SHOP.partners.open ? `<form class="shop-form shop-apply rv" data-join novalida
 <div class="ts-slot" data-action="partner"></div>
 <button class="btn btn-primary" type="submit">Apply</button>
 <p class="form-status" role="status" aria-live="polite"></p>
-</form>`}</div></section>`, { index: !!(SHOP.visible && (SHOP.partners.open || SHOP.partners.applicationsOpen)) });
+</form>
+</div></section>`, { index: !!(SHOP.visible && (SHOP.partners.open || SHOP.partners.applicationsOpen)) });
 /* The Collector's Edition: a pinned scene. Scrolling lifts the lid, and each keepsake rises out of the tray to its place.
    Without JavaScript, or with reduced motion, the same markup is a plain grid of the items. */
 const CE = SHOP.products.find(x => x.id === 'collector') || {};

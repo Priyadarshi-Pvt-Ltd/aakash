@@ -118,7 +118,7 @@ export function createShop(ctx) {
       : { id: p.id, name: p.name, kind: p.kind, blurb: p.blurb, price: p.price ? paise(p.price) : null, shipping: p.shipping ? paise(p.shipping) : 0,
         maxPerOrder: p.maxPerOrder || 1, limit: p.limit || null, letter: !!p.letter, numbered: !!p.numbered, signed: !!p.signed,
         contents: p.contentsConfirmed || showcase() || admin ? p.contents || [] : [], buyable: canSell(req, p), left: store && p.limit && (shopOn() || admin) ? remaining(p) : null });
-    return json(res, 200, { on: shopOn(), showcase: showcase(), join: joinOpen(), preview: !shopOn() && admin, payReady: admin ? previewPay || shopOn() : undefined, mode: admin ? MODE : undefined, currency: cfg.currency, shipsTo: cfg.shipsTo, key: canSell(req, cfg.byId.hardcover) || canSell(req, cfg.byId.collector) ? RZP_ID : null, products, letters: { maxChars: L.maxChars } });
+    return json(res, 200, { on: shopOn(), showcase: showcase(), join: joinOpen(), apply: !!(publicOn() && P.applicationsOpen && !P.open), preview: !shopOn() && admin, payReady: admin ? previewPay || shopOn() : undefined, mode: admin ? MODE : undefined, currency: cfg.currency, shipsTo: cfg.shipsTo, key: canSell(req, cfg.byId.hardcover) || canSell(req, cfg.byId.collector) ? RZP_ID : null, products, letters: { maxChars: L.maxChars } });
   }
 
   async function quote(req, res) {
@@ -160,8 +160,11 @@ export function createShop(ctx) {
     if (Object.keys(errors).length) return json(res, 400, { error: Object.values(errors)[0], fields: errors });
     const ts = await turnstileOk(f.token, 'checkout', ip);
     if (!ts.ok) { log('checkout_blocked', { reason: ts.reason }); return json(res, 403, { error: BOT_MSG, code: 'turnstile' }); }
+    // Settings can change while Turnstile is being checked: make sure this edition can still be sold, at a real price.
+    if (!canSell(req, p)) return json(res, 404, { error: 'This edition isn’t available yet.' });
     const q = priceFor(p, f.qty, f.coupon, refOf(req));
     if (q.couponError) return json(res, 400, { error: q.couponError, fields: { coupon: q.couponError } });
+    if (!(q.unit >= 100 && q.total >= 100)) return json(res, 404, { error: 'This edition isn’t available yet.' });
     // The discount applies to everyone, but nobody earns commission on their own order.
     if (q.partner_id && (store.partner(q.partner_id) || {}).email === f.email) q.commission = 0;
     const id = randomId(), access = crypto.randomBytes(18).toString('base64url');
@@ -481,7 +484,8 @@ export function createShop(ctx) {
         return json(res, 200, { ok: true });
       }
       if (p === 'settings') {
-        const set = (k, v) => store.setSetting(k, v);
+        // Validate the whole change first; then save it in one transaction, so a rejected request changes nothing.
+        const changes = [], set = (k, v) => changes.push([k, v]);
         for (const k of ['visible', 'checkout', 'join']) if (typeof b[k] === 'boolean') set(k, b[k]);
         const days = v => { const n = Math.trunc(Number(v)); if (!(n >= 1 && n <= 60)) throw fail('bad_days'); return n; };
         for (const k of ['shipDays', 'returnDays']) if (b[k] !== undefined && b[k] !== '' && b[k] !== null) set(k, days(b[k]));
@@ -490,6 +494,7 @@ export function createShop(ctx) {
           if (v.price !== undefined) set(pr.id + '.price', v.price === '' || v.price === null ? null : money(v.price, 1));
           if (v.shipping !== undefined) set(pr.id + '.shipping', v.shipping === '' || v.shipping === null ? null : money(v.shipping, 0));
           if (typeof v.contentsConfirmed === 'boolean' && pr.contents) set(pr.id + '.contentsConfirmed', v.contentsConfirmed); }
+        store.tx(() => { for (const [k, v] of changes) store.setSetting(k, v); })();
         applySettings();
         log('admin_settings', { visible: cfg.visible, checkout: cfg.enabled, join: P.open, on: shopOn() });
         return json(res, 200, settingsView());

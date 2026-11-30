@@ -323,7 +323,7 @@ const authKey = purpose => crypto.createHmac('sha256', AUTH_SECRET || crypto.ran
 const LINK_KEY = authKey('link'), SESSION_KEY = authKey('session');
 const LINK_TTL = 15 * 60e3, SESSION_TTL = 14 * 86400e3;
 const COOKIE = IS_PROD ? '__Host-ap_admin' : 'ap_admin'; // __Host- binds the cookie to this exact host, HTTPS only
-const TOKEN_SHAPE = /^[A-Za-z0-9_-]{10,600}\.[A-Za-z0-9_-]{43}$/;
+const TOKEN_SHAPE = /^[A-Za-z0-9_-]{10,1600}\.[A-Za-z0-9_-]{43}$/; // room for a sign-up link carrying a name and handle in any script
 function sealAuth(key, data) { const body = b64u(JSON.stringify(data)); return body + '.' + b64u(crypto.createHmac('sha256', key).update(body).digest()); }
 function openAuth(key, token) {
   if (!AUTH_ON || typeof token !== 'string' || !TOKEN_SHAPE.test(token)) return null;
@@ -345,7 +345,9 @@ const homeOf = e => ADMIN_EMAILS.has(e) ? '/admin' : '/partner';
 function sendAdmin(req, res, name, status = 200, swap = s => s, { index = false } = {}) {
   const entry = load(path.join(DIST, '.admin', name + '.html'));
   if (!entry) return json(res, 500, { error: 'Server error' });
-  const body = Buffer.from(swap(entry.body.toString('utf8')));
+  // The built pages say "noindex"; a page that is public right now says so in its HTML as well as in its headers.
+  const html = swap(entry.body.toString('utf8'));
+  const body = Buffer.from(index ? html.replace('<meta name="robots" content="noindex, follow">', '<meta name="robots" content="index, follow, max-image-preview:large, max-snippet:-1">') : html);
   res.writeHead(status, { ...SECURITY, 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store', ...(index ? {} : { 'X-Robots-Tag': 'noindex, nofollow' }), 'Referrer-Policy': 'same-origin', 'Content-Length': body.length });
   res.end(req.method === 'HEAD' ? undefined : body);
 }
@@ -396,11 +398,12 @@ async function sendLink(res, email, join) {
 }
 // Anyone may join the partner programme when it is open. The account is created only after the emailed link is
 // confirmed, so nobody can be signed up by someone else.
+// name and handle are capped at 80 characters each, so the link stays well inside TOKEN_SHAPE in any script
 async function authJoin(req, res) {
   if (!originOk(req)) return json(res, 403, { error: 'Forbidden' });
   if (limited('authjoin:' + clientIp(req), 5, 15 * 60e3)) return json(res, 429, { error: 'Too many requests. Please wait a few minutes and try again.' });
   let b, email, name, handle;
-  try { b = await readJson(req, 6144); email = str(b, 'email', 254).trim().toLowerCase(); name = str(b, 'name', 100).trim(); handle = str(b, 'handle', 100).trim(); } catch (e) { return json(res, e.status || 400, { error: 'Please check the form and try again.' }); }
+  try { b = await readJson(req, 6144); email = str(b, 'email', 254).trim().toLowerCase(); name = str(b, 'name', 80).trim(); handle = str(b, 'handle', 80).trim(); } catch (e) { return json(res, e.status || 400, { error: 'Please check the form and try again.' }); }
   if (!EMAIL.test(email) || name.length < 2) return json(res, 400, { error: 'Please enter your name and a valid email address.' });
   if (b.agree !== true) return json(res, 400, { error: 'Please agree to the programme terms to join.' });
   const ts = await turnstileOk(str(b, 'turnstile', 4096), 'join', clientIp(req));

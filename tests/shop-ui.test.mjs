@@ -278,7 +278,10 @@ test('admin settings page: a switch saves at once and shows what checkout still 
   await page.waitForFunction(() => /Saved/.test(document.querySelector('[data-set-status]').textContent));
   assert.equal((await api('GET', '/api/admin/settings', null, ADMIN)).j.join, !before);
   await page.locator('.adm-switch', { has: page.locator('[data-set=join]') }).click();
-  await page.waitForFunction(v => document.querySelector('[data-set=join]').checked === v, before);
+  // wait until the restore has really been saved (the server says so), not just until the box looks restored
+  for (let i = 0; i < 100 && (await api('GET', '/api/admin/settings', null, ADMIN)).j.join !== before; i++) await new Promise(r => setTimeout(r, 50));
+  assert.equal((await api('GET', '/api/admin/settings', null, ADMIN)).j.join, before);
+  await page.waitForFunction(() => /Saved/.test(document.querySelector('[data-set-status]').textContent));
   await page.fill('[name=shipDays]', '5'); await page.click('[data-set-prices] button[type=submit]');
   await page.waitForFunction(() => /Saved/.test(document.querySelector('[data-set-prices] .form-status').textContent));
   assert.equal((await api('GET', '/api/admin/settings', null, ADMIN)).j.shipDays, 5);
