@@ -13,6 +13,7 @@ import net from 'node:net';
 import { spawn } from 'node:child_process';
 import { openStore } from './store.mjs';
 import { createShop, loadShopConfig } from './shop.mjs';
+import { escHtml, mailButton, renderMail } from './mail.mjs';
 
 const ROOT = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..');
 const DIST_BASE = path.resolve(process.env.DIST_DIR || path.join(ROOT, 'dist'));
@@ -393,7 +394,7 @@ async function sendLink(res, email, join) {
   const link = `${CANONICAL.origin}/login/verify?t=${sealAuth(LINK_KEY, { e: email, n, x: Date.now() + LINK_TTL, k: 'l', ...(join ? { j: join } : {}) })}`;
   const lead = join ? `Confirm your email to join the partner programme on ${CANONICAL.host}` : `Here is your link to sign in to ${CANONICAL.host}`;
   const text = `${lead}:\n\n${link}\n\nIt works once, for the next 15 minutes. If you didn't ask for it, you can ignore this email; nothing happens without it.`;
-  const html = `<div style="font-family:system-ui,sans-serif;font-size:15px;line-height:1.6;color:#1a1c24"><p>${escHtml(lead)}.</p><p><a href="${escHtml(link)}" style="display:inline-block;padding:10px 18px;border-radius:999px;background:#12141C;color:#F2B35B;text-decoration:none;font-weight:600">${join ? 'Confirm and join' : 'Sign in'}</a></p><p style="color:#666;font-size:13px">It works once, for the next 15 minutes. If you didn't ask for it, you can ignore this email; nothing happens without it.</p></div>`;
+  const html = `<p>${escHtml(lead)}.</p>${mailButton(link, join ? 'Confirm and join' : 'Sign in')}<p>It works once, for the next 15 minutes. If you didn't ask for it, you can ignore this email; nothing happens without it.</p>`;
   const r = await sendMail({ to: [email], subject: join ? 'Confirm your email to join' : 'Your sign-in link', text, html, idem: sha('auth|' + n) });
   log('auth_request', { sent: r.ok, status: r.status || null, join: !!join });
   // Admins (whose address is public) get the honest failure. Everyone else gets the same conditional message as any
@@ -602,8 +603,14 @@ async function existingFlow(existing, { email, firstName, interests, referrer, f
     else {
       const link = `${CANONICAL.origin}/preferences#t=${encodeURIComponent(signPrefs(email, added.sort()))}`;
       const names = { book_launch: 'Book launches', author_updates: 'Author updates', signed_copies: 'Signed copies', events: 'Events', technical_articles: 'Technical articles' };
-      const mail = { to: [email], subject: 'Confirm your email preferences', idem: sha('prefs|' + email + '|' + added.join(',') + '|' + new Date().toISOString().slice(0, 10)), noReplyTo: true,
-        text: `Hello${firstName ? ' ' + firstName : ''},\n\nSomeone (hopefully you) asked to add these topics to your subscription on ${CANONICAL.host}:\n\n${added.map(k => '• ' + names[k]).join('\n')}\n\nTo confirm, open this link within 3 days and press "Confirm":\n${link}\n\nIf this wasn't you, ignore this email and nothing will change.\n\n— Aakash Priyadarshi` };
+      const greeting = `Hello${firstName ? ' ' + firstName : ''},`;
+      const intro = `Someone (hopefully you) asked to add these topics to your subscription on ${CANONICAL.host}:`;
+      const topics = added.map(k => names[k]);
+      const confirm = 'Open your preferences within 3 days and press “Confirm”.';
+      const ignore = "If this wasn't you, ignore this email and nothing will change.";
+      const mail = { to: [email], subject: 'Confirm your email preferences', idem: sha('prefs|' + email + '|' + added.join(',') + '|' + new Date().toISOString().slice(0, 10)),
+        text: `${greeting}\n\n${intro}\n\n${topics.map(name => '• ' + name).join('\n')}\n\n${confirm}\n${link}\n\n${ignore}`,
+        html: `<p>${escHtml(greeting)}</p><p>${escHtml(intro)}</p><ul>${topics.map(name => `<li>${escHtml(name)}</li>`).join('')}</ul><p>${confirm}</p>${mailButton(link, 'Review email preferences')}<p>${ignore}</p>` };
       const r = await sendMail(mail);
       if (!r.ok) { log('prefs_mail_failed', { status: r.status }); unsent = true; retryMail(mail); }
     }
@@ -716,12 +723,12 @@ async function ensureResendDomain() {
     } else log('resend', { state: 'verified', domain: d.name });
   } catch (e) { log('resend', { state: 'error', msg: e.name }); setTimeout(ensureResendDomain, 10 * 60e3).unref(); }
 }
-const escHtml = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 async function sendMail({ subject, text, replyTo, idem, to, html: htmlBody }) {
   if (!RESEND_KEY) return { ok: false, status: 0 };
-  const html = htmlBody || `<div style="font-family:system-ui,sans-serif;font-size:15px;line-height:1.6;color:#1a1c24">${escHtml(text).replace(/\n/g, '<br>')}</div>`;
+  const html = renderMail({ origin: CANONICAL.origin, host: CANONICAL.host, name: site.person.name, book: site.book.title, subject, text, bodyHtml: htmlBody });
+  const signedText = `${text}\n\n— ${site.person.name}\nAuthor of ${site.book.title}\n${CANONICAL.origin}/`;
   // The idempotency key makes retries safe: Resend sends at most one email per key.
-  const r = await resendApi('POST', '/emails', { from: MAIL_FROM, to: to || MAIL_TO, subject, text, html, ...(replyTo ? { reply_to: replyTo } : {}) }, idem ? { 'Idempotency-Key': idem.slice(0, 64) } : {});
+  const r = await resendApi('POST', '/emails', { from: MAIL_FROM, to: to || MAIL_TO, subject, text: signedText, html, ...(replyTo ? { reply_to: replyTo } : {}) }, idem ? { 'Idempotency-Key': idem.slice(0, 64) } : {});
   if (!r.ok) log('mail_error', { status: r.status, err: r.error || null });
   return { ok: r.ok, status: r.status };
 }

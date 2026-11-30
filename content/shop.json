@@ -58,7 +58,7 @@
       "contents": [
         "Signed hardcover, in a numbered box",
         "Aayan's Diary and a pen: for the things left unsaid",
-        "A sealed letter: your own words, or a letter from Aakash",
+        "A sealed letter from Aakash, personalised if you choose to write to him",
         "Handkerchief, embroidered: it's okay to feel",
         "Candle: Atta Deepo Bhava, be your own light",
         "Aayan's White Tea, from Darjeeling",
@@ -69,6 +69,7 @@
   "letters": {
     "maxChars": 1500,
     "keepDaysAfterShipping": 60,
+    "readerLetter": "Dear reader,\n\nThank you for spending some of your time with Aayan’s story. I hope that somewhere in these pages you find a little warmth, and that the things you carry feel a little less lonely.",
     "helpline": "Tele-MANAS 14416 (free, 24×7, India)"
   },
   "partners": {

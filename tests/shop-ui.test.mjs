@@ -53,7 +53,7 @@ async function seedOrder(o = {}) {
   assert.equal(v.status, 200);
   return { id: c.j.order, access: c.j.access, url: `/book/order?o=${c.j.order}&k=${c.j.access}` };
 }
-const shot = (page, name) => SHOTS ? page.screenshot({ path: path.join(SHOTS, name + '.png'), fullPage: true }) : null;
+const shot = (page, name, fullPage = true) => SHOTS ? page.screenshot({ path: path.join(SHOTS, name + '.png'), fullPage }) : null;
 const fill = async (page, o = {}) => {
   const v = { name: 'Ria Sen', email: 'ria@example.com', phone: '9876543210', addr1: '12 Lake Road', city: 'Patna', state: 'Bihar', pincode: '800001', ...o };
   for (const [k, val] of Object.entries(v)) await page.fill(`[data-co-form] [name=${k}]`, val);
@@ -106,7 +106,10 @@ test('checkout → payment → order page → letter: personal letter saved, gen
   await page.locator('[data-letter]').waitFor({ state: 'visible' });
   assert.match(await page.locator('[data-o-title]').innerText(), /Thank you, Ria\./);
   assert.match(await page.locator('[data-o-sub]').innerText(), /Box \d+ of 100/);
+  assert.equal(await page.locator('[data-letter-jump] a').getAttribute('href'), '#collector-letter');
+  assert.match(await page.locator('[data-letter]').innerText(), /personal reply to seal in your box/);
   assert.equal(await page.locator('[data-letter-body]').isVisible(), false, 'the letter starts unticked');
+  assert.equal(await page.locator('[data-legacy-generic]').isVisible(), false);
   await page.click('[data-letter-form] button[type=submit]');
   await page.waitForFunction(() => /letter from Aakash/.test(document.querySelector('[data-letter-form] .form-status').textContent));
   await page.check('[name=personal]');
@@ -123,21 +126,45 @@ test('checkout → payment → order page → letter: personal letter saved, gen
   assert.deepEqual(errors, []); await ctx.close();
 });
 
-test('admin: orders list, order detail with address and letter, printing the letter, marking packed; partners screen adds a partner', async () => {
+test('letter page keeps a legacy letter until the buyer explicitly replaces it', async () => {
+  const order = await seedOrder();
+  const text = 'My original letter for the box.';
+  const saved = await api('POST', '/api/shop/letter', { order: order.id, access: order.access, mode: 'personal', body: text });
+  assert.equal(saved.status, 200);
+
+  const { ctx, page } = await open(order.url);
+  await page.locator('[data-legacy-letter]').waitFor({ state: 'visible' });
+  await page.getByRole('button', { name: 'Save my choice' }).click();
+  await page.getByRole('status').filter({ hasText: 'Your original letter is still saved' }).waitFor();
+  const readLetter = async () => (await api('GET', '/api/shop/order?' + order.url.split('?')[1])).j.letter;
+  const original = await readLetter();
+  assert.equal(original.mode, 'personal');
+  assert.equal(original.body, text);
+
+  await page.getByRole('button', { name: 'Replace with Aakash’s letter to readers' }).click();
+  await page.getByRole('status').filter({ hasText: 'your box will carry a letter from Aakash' }).waitFor();
+  const generic = await readLetter();
+  assert.equal(generic.mode, 'generic');
+  assert.equal(generic.body, '');
+  await ctx.close();
+});
+
+test('admin: orders list, order detail with address and letter, printing the personal reply, marking packed; partners screen adds a partner', async () => {
   const o = await seedOrder({ addr1: '21 Admin Street' });
-  assert.equal((await api('POST', '/api/shop/letter', { order: o.id, access: o.access, mode: 'personal', body: 'Dear Didi, <thank you>.' })).status, 200);
+  assert.equal((await api('POST', '/api/shop/letter', { order: o.id, access: o.access, mode: 'reply', body: 'Dear Aakash, <thank you>.' })).status, 200);
   const { ctx, page, errors } = await open('/admin/orders', { cookieFor: ADMIN });
   const row = page.locator(`[data-orders] tr[data-id="${o.id}"]`);
   await row.waitFor();
   assert.match(await page.locator('[data-summary]').innerText(), /\d+ \/ 100/);
   await row.click();
   await page.locator('[data-order-dialog][open]').waitFor();
-  assert.match(await page.locator('[data-order-detail]').innerText(), /21 Admin Street[\s\S]*Dear Didi, <thank you>\.[\s\S]*Emails[\s\S]*paid buyer/);
-  // printing writes the escaped letter into a fresh window and prints it
+  assert.match(await page.locator('[data-order-detail]').innerText(), /21 Admin Street[\s\S]*Dear Aakash, <thank you>\.[\s\S]*Emails[\s\S]*paid buyer/);
   await page.evaluate(() => { window.__printed = null; window.open = function () { var html = ''; return { opener: 1, document: { write: function (h) { html += h; }, close: function () {} }, focus: function () {}, print: function () { window.__printed = html; } }; }; });
-  await page.click('[data-print-letter]');
+  await page.fill('[name=reply]', 'Dear reader, <keep writing>.');
+  await page.click('[data-print-reply] button');
   const printed = await page.evaluate(() => window.__printed);
-  assert.ok(printed && printed.includes('Dear Didi, &lt;thank you&gt;.'), 'letter printed, escaped');
+  assert.match(printed, /Dear reader, &lt;keep writing&gt;\.[\s\S]*Aakash Priyadarshi/);
+  assert.doesNotMatch(printed, /Dear Aakash|thank you/, 'only the reply is printed');
   // "Send now" (no email service in development, so it stays unsent) must not wipe unsaved edits
   await page.fill('[data-status-form] [name=note]', 'Wrap in tissue');
   await page.locator('[data-retry-mail]').first().click();
@@ -145,6 +172,9 @@ test('admin: orders list, order detail with address and letter, printing the let
   assert.equal(await page.inputValue('[data-status-form] [name=note]'), 'Wrap in tissue');
   await shot(page, 'admin-order');
   await page.selectOption('[data-status-form] [name=status]', 'packed');
+  await page.click('[data-status-form] button[type=submit]');
+  await page.waitForFunction(() => /included your personal reply/.test(document.querySelector('[data-status-form] .form-status').textContent));
+  await page.check('[name=replyIncluded]');
   await page.click('[data-status-form] button[type=submit]');
   await page.waitForFunction(() => /packed \(now\)/.test(document.querySelector('[data-status-form] select').textContent), null, { timeout: 5000 });
   await page.click('[data-close]');
@@ -244,8 +274,8 @@ test('motion: with reduced motion the box is shown open and numbers appear at on
   await ctx.close();
 });
 
-test('Collector’s Edition page: scrolling lifts the lid and brings every keepsake out, level captions, nothing off-screen', async () => {
-  for (const viewport of [{ width: 1280, height: 800 }, { width: 390, height: 844 }]) {
+test('Collector’s Edition page: the packed tray and final flat lay follow the reference, with room for captions', async () => {
+  for (const viewport of [{ width: 1280, height: 800 }, { width: 390, height: 844 }, { width: 360, height: 640 }]) {
     const ctx = await browser.newContext({ viewport }); const page = await ctx.newPage(); const errors = [];
     page.on('pageerror', e => { if (!/Transition was aborted/.test(String(e))) errors.push(String(e)); });
     await page.goto(srv.url + '/book/collectors-edition');
@@ -254,11 +284,59 @@ test('Collector’s Edition page: scrolling lifts the lid and brings every keeps
     await at(0);
     assert.equal(await page.evaluate(() => getComputedStyle(document.querySelector('.ce-lid')).opacity), '1', 'closed at the top');
     assert.ok(await page.evaluate(() => [...document.querySelectorAll('.ce-item')].every(i => Number(i.style.opacity) === 0)), 'nothing out yet');
+    await at(0.33);
+    const trayItems = () => page.evaluate(() => {
+      const tray = document.querySelector('.ce-tray').getBoundingClientRect();
+      return [...document.querySelectorAll('.ce-item')].map(i => {
+        const r = i.querySelector('img').getBoundingClientRect();
+        return { name: i.dataset.ceItem, x: (r.left + r.width / 2 - tray.left) / tray.width, y: (r.top + r.height / 2 - tray.top) / tray.height,
+          opacity: Number(i.style.opacity) };
+      });
+    });
+    const packed = await trayItems();
+    for (const item of packed) {
+      assert.ok(item.x > 0.15 && item.x < 0.9 && item.y > 0.15 && item.y < 0.81, 'the item sits in the tray');
+      assert.equal(item.opacity, 1, 'visible before lifting');
+    }
+    const slots = Object.fromEntries(packed.map(i => [i.name, i]));
+    assert.equal(new Set(packed.map(i => `${i.x.toFixed(2)},${i.y.toFixed(2)}`)).size, 9, 'each item starts in a different slot');
+    assert.ok(slots.book.x < slots.diary.x && slots.diary.x < slots.pen.x && slots.pen.x < slots.tea.x && slots.tea.x < slots.candle.x);
+    assert.ok(slots.handkerchief.y > slots.diary.y && slots.bookmark.y > slots.pen.y);
+    assert.ok(slots.letter.x > slots.bookmark.x && Math.abs(slots.letter.x - slots.certificate.x) < 0.04);
+    assert.ok(slots.letter.y < slots.certificate.y, 'the sealed envelope sits directly above the certificate');
+    await shot(page, 'collectors-packed-' + viewport.width, false);
+    await at(0.391);
+    const lifting = (await trayItems()).filter((item, i) => Math.hypot(item.x - packed[i].x, item.y - packed[i].y) > 0.005).map(item => item.name);
+    assert.deepEqual(lifting, ['book'], 'the book starts moving while the other pieces remain packed');
     await at(1);
     const end = await page.evaluate(() => ({ lid: getComputedStyle(document.querySelector('.ce-lid')).opacity, done: document.querySelector('.ce').classList.contains('ce-done'),
-      items: [...document.querySelectorAll('.ce-item')].map(i => { const r = i.querySelector('img').getBoundingClientRect(), c = i.querySelector('.ce-cap').getBoundingClientRect(); return { n: i.dataset.ceItem, o: Number(i.style.opacity), in: r.left >= -2 && r.right <= innerWidth + 2 && r.top >= 0 && r.bottom <= innerHeight + 2, capLevel: Math.abs(c.height - i.querySelector('.ce-cap').offsetHeight) < 2 }; }) }));
-    assert.equal(end.lid, '0'); assert.equal(end.done, true); assert.equal(end.items.length, 8);
-    for (const it of end.items) { assert.equal(it.o, 1, it.n + ' is out'); assert.ok(it.in, it.n + ' is on screen'); assert.ok(it.capLevel, it.n + ' caption is level'); }
+      items: [...document.querySelectorAll('.ce-item')].map(i => {
+        const r = i.querySelector('img').getBoundingClientRect(), cap = i.querySelector('.ce-cap'), c = cap.getBoundingClientRect();
+        return { n: i.dataset.ceItem, o: Number(i.style.opacity), x: (r.left + r.right) / 2, y: (r.top + r.bottom) / 2,
+          in: r.left >= -2 && r.right <= innerWidth + 2 && r.top >= 0 && r.bottom <= innerHeight + 2,
+          capIn: c.left >= -2 && c.right <= innerWidth + 2 && c.top >= 0 && c.bottom <= innerHeight + 2,
+          capLevel: Math.abs(c.height - cap.offsetHeight) < 2, caption: c.toJSON(), picture: r.toJSON() };
+      }) }));
+    assert.equal(end.lid, '0'); assert.equal(end.done, true); assert.equal(end.items.length, 9);
+    for (const [i, it] of end.items.entries()) {
+      assert.equal(it.o, 1, it.n + ' is out'); assert.ok(it.in, it.n + ' is on screen');
+      assert.ok(it.capIn && it.capLevel, it.n + ' caption is level and on screen');
+      for (const other of end.items.slice(i + 1)) {
+        const a = it.caption, b = other.caption;
+        assert.ok(Math.min(a.right, b.right) - Math.max(a.left, b.left) <= 2 || Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top) <= 2,
+          `${viewport.width}px: ${it.n} and ${other.n} captions do not overlap`);
+      }
+    }
+    const spread = Object.fromEntries(end.items.map(i => [i.n, i]));
+    assert.ok(spread.book.x < spread.diary.x && spread.handkerchief.y > spread.book.y);
+    assert.ok(spread.letter.x > spread.bookmark.x && Math.abs(spread.letter.x - spread.certificate.x) < 6 && spread.letter.y < spread.certificate.y);
+    assert.ok(spread.letter.caption.bottom <= spread.certificate.picture.top + 2, 'the certificate leaves the letter description readable');
+    await shot(page, 'collectors-spread-' + viewport.width, false);
+    if (viewport.width < 700) {
+      const details = page.locator('.ce-keepsake-details');
+      await details.locator('summary').click();
+      assert.equal(await details.locator('dd:visible').count(), 9, 'compact layout offers all descriptions below the scene');
+    }
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
     assert.deepEqual(errors, []); await ctx.close();
   }
@@ -266,7 +344,7 @@ test('Collector’s Edition page: scrolling lifts the lid and brings every keeps
   const ctx = await browser.newContext({ reducedMotion: 'reduce' }); const page = await ctx.newPage();
   await page.goto(srv.url + '/book/collectors-edition');
   assert.equal(await page.evaluate(() => document.querySelector('.ce').classList.contains('ce-live')), false);
-  assert.equal(await page.locator('.ce-item img').count(), 8); assert.ok(await page.locator('.ce-item').first().isVisible());
+  assert.equal(await page.locator('.ce-item img').count(), 9); assert.ok(await page.locator('.ce-item').first().isVisible());
   await ctx.close();
 });
 

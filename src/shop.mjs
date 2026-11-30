@@ -9,6 +9,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
+import { mailButton } from './mail.mjs';
 
 export function loadShopConfig(root, file = process.env.SHOP_CONFIG) { // SHOP_CONFIG: an alternative file, for tests only
   const cfg = JSON.parse(fs.readFileSync(file ? path.resolve(file) : path.join(root, 'content/shop.json'), 'utf8'));
@@ -45,6 +46,8 @@ export async function createShop(ctx) {
   const MODE = /^rzp_live_/.test(RZP_ID) ? 'live' : 'test';
   if (store) store.setMode(MODE);
   const L = cfg.letters, P = cfg.partners;
+  // Existing 'personal' records were written to be printed as-is. 'reply' records are addressed to Aakash.
+  const replyVersion = letter => letter?.mode === 'reply' ? sha(JSON.stringify([letter.updated_at, letter.body])) : null;
   // A signed-in admin may place orders before launch, but only with Razorpay test keys.
   const previewPay = payReady && MODE === 'test';
   /* Switches and prices. content/shop.json holds the defaults; what the author sets in /admin/settings is stored in the
@@ -230,20 +233,20 @@ export async function createShop(ctx) {
     const lines = [`${p.name || order.product} × ${order.qty}`, `Total paid: ₹${rupees(order.total_paise)}`, order.edition_no ? `Your box is number ${order.edition_no} of ${p.limit}.` : ''].filter(Boolean);
     const test = order.mode === 'test' ? '[TEST] ' : '';
     if (kind === 'paid_buyer') {
-      const letterLine = p.letter ? 'Your box can carry a letter. Write it on your order page, or leave it and you will receive a letter from Aakash.' : '';
+      const letterLine = p.letter ? 'If you’d like, tell Aakash what’s on your heart from your order page. He’ll write a personal reply and seal it in your box. If you skip this, your box will include his letter to readers.' : '';
       return { to: [order.email], subject: `${test}Order ${order.id} confirmed`,
         text: `Thank you, ${order.name}.\n\n${lines.join('\n')}\n\n${letterLine ? letterLine + '\n\n' : ''}Your order page (keep this link private):\n${link}\n\nWe'll email you again when it ships.`,
-        html: mailHtml(`<p>Thank you, ${escHtml(order.name)}.</p><p>${lines.map(escHtml).join('<br>')}</p>${letterLine ? `<p>${escHtml(letterLine)}</p>` : ''}${button(link, p.letter ? 'View order and write your letter' : 'View your order')}<p style="color:#666;font-size:13px">Keep this link private: it opens your order. We'll email you again when it ships.</p>`) };
+        html: `<p>Thank you, ${escHtml(order.name)}.</p><p>${lines.map(escHtml).join('<br>')}</p>${letterLine ? `<p>${escHtml(letterLine)}</p>` : ''}${mailButton(link, 'View your order')}<p>Keep this link private. It opens your order. We'll email you again when it ships.</p>` };
     }
     if (kind === 'paid_alert') {
       const over = p.numbered && !order.edition_no ? '\nPAID AFTER THE EDITION FILLED: refund or fulfil.' : '';
       return { to: MAIL_TO, subject: `${test}New order ${order.id}: ${p.name || order.product} × ${order.qty}`,
         text: `New order ${order.id}\n${lines.join('\n')}\nShip to: ${order.city}, ${order.state}\nCoupon: ${order.coupon || 'none'}${over}\n\n${CANONICAL.origin}/admin/orders`,
-        html: mailHtml(`<p><strong>New order ${escHtml(order.id)}</strong></p><p>${lines.map(escHtml).join('<br>')}<br>Ship to: ${escHtml(order.city)}, ${escHtml(order.state)}<br>Coupon: ${escHtml(order.coupon || 'none')}${over ? '<br><strong>' + escHtml(over.trim()) + '</strong>' : ''}</p>${button(CANONICAL.origin + '/admin/orders', 'Open orders')}`) };
+        html: `<p>${lines.map(escHtml).join('<br>')}<br>Ship to: ${escHtml(order.city)}, ${escHtml(order.state)}<br>Coupon: ${escHtml(order.coupon || 'none')}${over ? '<br><strong>' + escHtml(over.trim()) + '</strong>' : ''}</p>${mailButton(CANONICAL.origin + '/admin/orders', 'Open orders')}` };
     }
     if (kind === 'shipped') return { to: [order.email], subject: `${test}Your order ${order.id} is on its way`,
       text: `Good news, ${order.name}: your order has shipped.\n\n${order.courier ? 'Courier: ' + order.courier + '\n' : ''}Tracking: ${order.tracking}\n\n${link}`,
-      html: mailHtml(`<p>Good news, ${escHtml(order.name)}: your order has shipped.</p><p>${order.courier ? 'Courier: ' + escHtml(order.courier) + '<br>' : ''}Tracking: <strong>${escHtml(order.tracking)}</strong></p>${button(link, 'View your order')}`) };
+      html: `<p>Good news, ${escHtml(order.name)}: your order has shipped.</p><p>${order.courier ? 'Courier: ' + escHtml(order.courier) + '<br>' : ''}Tracking: <strong>${escHtml(order.tracking)}</strong></p>${mailButton(link, 'View your order')}` };
     return null;
   }
   let flushing = null;
@@ -273,9 +276,6 @@ export async function createShop(ctx) {
     })().finally(() => { flushing = null; });
     return flushing;
   }
-  const button = (href, label) => `<p><a href="${escHtml(href)}" style="display:inline-block;padding:10px 18px;border-radius:999px;background:#12141C;color:#F2B35B;text-decoration:none;font-weight:600">${escHtml(label)}</a></p>`;
-  const mailHtml = inner => `<div style="font-family:system-ui,sans-serif;font-size:15px;line-height:1.6;color:#1a1c24">${inner}</div>`;
-
   async function confirm(req, res) {
     if (!originOk(req)) return json(res, 403, { error: 'Forbidden' });
     if (limited('confirm:' + clientIp(req), 30, 15 * 60e3)) return json(res, 429, { error: 'Too many requests.' });
@@ -353,18 +353,20 @@ export async function createShop(ctx) {
     if (!p || !p.letter) return json(res, 400, { error: 'This order has no letter.' });
     if (o.status !== 'paid') return json(res, 409, { error: o.status === 'pending' ? 'The letter opens once payment is confirmed.' : 'Your box is already being packed, so the letter can no longer be changed.' });
     if ([...body].length > L.maxChars) return json(res, 400, { error: `Please keep the letter under ${L.maxChars} characters.` });
-    // An unticked box or an empty letter means the generic letter from Aakash.
-    if (mode !== 'personal' || !body) { mode = 'generic'; body = ''; sendCopy = false; }
-    // The check above is only a quick answer; this write checks again, in the same step as the save.
+    // Keep older clients and existing records on the original fulfilment path.
+    if (!['reply', 'personal'].includes(mode) || !body) { mode = 'generic'; body = ''; sendCopy = false; }
+    // The write checks again while holding the same order row that packing locks.
     if (!await store.saveLetter(o.id, mode, body || null, sendCopy)) return json(res, 409, { error: 'Your box is already being packed, so the letter can no longer be changed.' });
     await store.logOrder(o.id, 'letter', mode);
     let copy = 'none';
     if (sendCopy) {
       if (limited('lettercopy:' + o.id, 3, 3600e3)) copy = 'limited';
       else {
+        const intro = `Here's a copy of the letter you wrote for your Collector's Box (${o.id}).`;
+        const timing = 'You can change it on your order page until your box is packed.';
         const r = await sendMail({ to: [o.email], subject: 'Your letter, as you wrote it', idem: sha('letter|' + o.id + '|' + sha(body)),
-          text: `This is the letter you wrote for your Collector's Box (${o.id}). Only you and Aakash will see it.\n\n----\n\n${body}\n\n----\n\nYou can change it on your order page until your box is packed.`,
-          html: mailHtml(`<p>This is the letter you wrote for your Collector's Box (${escHtml(o.id)}). Only you and Aakash will see it.</p><div style="border-left:3px solid #F2B35B;padding:4px 0 4px 16px;margin:18px 0;white-space:pre-wrap;font-family:Georgia,serif;font-size:16px">${escHtml(body)}</div><p style="color:#666;font-size:13px">You can change it on your order page until your box is packed.</p>`) });
+          text: `${intro}\n\n----\n\n${body}\n\n----\n\n${timing}`,
+          html: `<p>${escHtml(intro)}</p><blockquote style="margin:20px 0;border-left:1px solid #F2B35B;padding-left:16px;font-family:Georgia,serif;white-space:pre-wrap">${escHtml(body)}</blockquote><p>${timing}</p>` });
         if (r.ok) { await store.letterCopySent(o.id); copy = 'sent'; } else copy = 'failed';
       }
     }
@@ -464,7 +466,8 @@ export async function createShop(ctx) {
       }
       if (p === 'order') { const o = await store.order(url.searchParams.get('id') || ''); if (!o) return json(res, 404, { error: 'Not found' });
         const [l, entries, outbox] = await Promise.all([store.letter(o.id), store.orderLog(o.id), store.outboxOf(o.id)]);
-        return json(res, 200, { order: await adminOrder(o), letter: l, log: entries, next: NEXT[o.status], outbox }); }
+        const readerLetter = cfg.byId[o.product]?.letter && (!l || l.mode === 'generic') ? L.readerLetter : null;
+        return json(res, 200, { order: await adminOrder(o), letter: l, readerLetter, replyVersion: replyVersion(l), log: entries, next: NEXT[o.status], outbox }); }
       if (p === 'orders.csv') {
         const cols = ['id', 'created_at', 'status', 'product', 'qty', 'total_paise', 'discount_paise', 'coupon', 'edition_no', 'name', 'email', 'phone', 'addr1', 'addr2', 'city', 'state', 'pincode', 'country', 'courier', 'tracking', 'rzp_payment'];
         const rows = (await store.orders({ limit: 100000 })).map(o => cols.map(c => csvCell(c === 'created_at' ? new Date(o[c]).toISOString() : o[c])).join(','));
@@ -493,9 +496,22 @@ export async function createShop(ctx) {
         if (status !== o.status && !(NEXT[o.status] || []).includes(status)) return json(res, 400, { error: `An order that is ${o.status} can't become ${status}.` });
         const tracking = typeof b.tracking === 'string' && b.tracking.trim() ? b.tracking.trim().slice(0, 80) : null; // anything else keeps the stored number
         if (status === 'shipped' && !(tracking || o.tracking)) return json(res, 400, { error: 'Add the tracking number before marking it shipped.' });
-        const moved = await store.setStatus(o.id, status, { from: o.status, courier: typeof b.courier === 'string' ? b.courier.trim().slice(0, 60) : null, tracking, note: typeof b.note === 'string' ? b.note.slice(0, 500) : null,
-          ...(status === 'shipped' && o.status !== 'shipped' ? { notify: 'shipped' } : {}) });
-        if (!moved) return json(res, 409, { error: 'This order changed while you were updating it. Reload it and try again.' });
+        const fields = { from: o.status, courier: typeof b.courier === 'string' ? b.courier.trim().slice(0, 60) : null, tracking, note: typeof b.note === 'string' ? b.note.slice(0, 500) : null,
+          ...(status === 'shipped' && o.status !== 'shipped' ? { notify: 'shipped' } : {}) };
+        const changed = 'This order changed while you were updating it. Reload it and try again.';
+        let error;
+        if (o.status === 'paid' && status === 'packed' && cfg.byId[o.product]?.letter) {
+          error = await store.tx(async t => {
+            // Keep this lock through the letter check and status change. A buyer’s save must wait for it.
+            const current = await t.orderForUpdate(o.id);
+            if (current?.status !== o.status) return changed;
+            const version = replyVersion(await t.letter(o.id));
+            if ((version || b.replyVersion) && version !== b.replyVersion) return 'The letter changed or has not been reviewed. Reopen this order before packing.';
+            if (version && b.replyIncluded !== true) return 'Confirm that you included your personal reply before marking the box packed.';
+            if (!await t.setStatus(o.id, status, fields)) return changed;
+          });
+        } else if (!await store.setStatus(o.id, status, fields)) error = changed;
+        if (error) return json(res, 409, { error });
         if (status !== o.status) await store.logOrder(o.id, 'status', `${o.status} → ${status}`);
         const now = await store.order(o.id);
         if (status === 'shipped' && o.status !== 'shipped') await flush();
@@ -518,7 +534,7 @@ export async function createShop(ctx) {
         const invite = b.invite !== false;
         if (invite) await sendMail({ to: [email], subject: 'You’re a partner for A Happy Man Who Didn’t Cry', idem: sha('invite|' + id),
           text: `Hi ${name},\n\nAakash has added you as a partner. Sign in with this email address to get your referral link and discount code, and to see how they're doing:\n\n${CANONICAL.origin}/login\n\nThere's no password: you'll get a one-time sign-in link by email.`,
-          html: mailHtml(`<p>Hi ${escHtml(name)},</p><p>Aakash has added you as a partner. Sign in with this email address to get your referral link and discount code, and to see how they're doing.</p>${button(CANONICAL.origin + '/login', 'Sign in')}<p style="color:#666;font-size:13px">There's no password: you'll get a one-time sign-in link by email.</p>`) });
+          html: `<p>Hi ${escHtml(name)},</p><p>Aakash has added you as a partner. Sign in with this email address to get your referral link and discount code, and to see how they're doing.</p>${mailButton(CANONICAL.origin + '/login', 'Sign in')}<p>You'll get a one-time sign-in link by email.</p>` });
         log('admin_partner', { partner: id, invite });
         return json(res, 200, { ok: true, id });
       }
