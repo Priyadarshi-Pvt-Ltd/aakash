@@ -10,7 +10,7 @@ Visitor ──► Cloudflare (DNS, proxy, WAF/bot features, edge rate-limit rule
               │
               ▼
            Railway service "website" (Docker, one replica, region asia-southeast1)
-              │  node src/server.mjs  — no runtime dependencies
+              │  node src/server.mjs  — one runtime dependency (pg, for the shop's database)
               │   ├─ serves the static pages in DIST_DIR (/app/site/dist) with security headers and real 404s
               │   ├─ POST /api/subscribe        → Kit v4 (subscribers, form 10250837 double opt-in, tags)
               │   ├─ GET  /api/preferences/status, POST /api/preferences → signed preference links (read-only page + explicit Confirm)
@@ -86,6 +86,9 @@ plans, so this workflow is followed by convention, by CodeRabbit's checks and by
 | `npm run test:docker` | Builds the real Dockerfile, checks the initial build, publishes a scheduled essay as `USER node`, checks it survives a restart |
 | `npm run qa` | Screenshots at 360–1440 px plus overflow, overlapping text, tap-target and axe-core checks → `qa/` |
 
+The shop's tests need a throwaway Postgres: set `TEST_DATABASE_URL` (CI starts one as a service container; locally, any empty
+database works, e.g. `postgres://postgres@127.0.0.1:5432/apt_test`). Each test server gets its own schema in it.
+
 CI runs all of them on every pull request and push to `main`. Tests never contact the real Kit, Resend or
 Turnstile, so they cannot email anyone or change real subscribers. Live checks on production use only the dedicated
 test address, and the test subscriber is unsubscribed afterwards.
@@ -105,7 +108,8 @@ Values live in Railway → service `website` → Variables. Never commit them or
 | `PORT` | set by Railway | Listen port (8080) |
 | `ADMIN_EMAILS` | for the admin area | Comma-separated addresses that may sign in at `/login` (case-insensitive). Empty: sign-in is off |
 | `AUTH_SECRET` | for the admin area | At least 32 random characters; signs sign-in links and session cookies. Changing it signs everyone out |
-| `DATA_DIR` | for the shop | A writable directory on a Railway volume, e.g. `/data`. Holds `shop.sqlite` (orders, letters, partners). Unset in production: the shop stays off |
+| `DATABASE_URL` | for the shop | Connection string of the Railway Postgres database (orders, letters, partners, settings). Unset: the shop stays off. In Railway, reference the database service's private URL (`${{Postgres.DATABASE_URL}}`) |
+| `DATABASE_SCHEMA`, `DATABASE_CONNECT_DELAYS_MS` | tests only | Use a separate schema inside the database; override the start-up retry waits |
 | `RAZORPAY_KEY_ID` | for the shop | Razorpay key id (`rzp_test_…` for test mode, `rzp_live_…` for live). The only Razorpay value the browser sees |
 | `RAZORPAY_KEY_SECRET` | for the shop | Razorpay key secret. Server-side only: creates orders and verifies payment signatures |
 | `RAZORPAY_WEBHOOK_SECRET` | for the shop | Secret of the Razorpay webhook (`https://aakashpriyadarshi.com/api/shop/webhook`, events `payment.captured` and `order.paid`). Settles payments if a buyer closes the tab before the browser confirms |
@@ -143,7 +147,8 @@ Public identifiers in the repository (Turnstile site key, Kit form and tag ids) 
 ## 5b. Shop, collector's letters and partners
 
 > **Switches (since the settings page):** the author controls the features at **`/admin/settings`**, stored in the
-> database and applied at once. `content/shop.json` only holds the defaults.
+> database and applied at once on the server that saved them; any other running server process picks them up within a minute
+> (the site runs as one replica, so this only matters while a deploy overlaps the old one). `content/shop.json` only holds the defaults.
 > - **Shop pages** (`visible`): `/book/buy` and `/book/collectors-edition` are public as a showcase. Off: visitors are
 >   sent to `/book`; the author can still preview.
 > - **Partner programme** (`join`): anyone can join at `/partners`. The account is created only after the emailed link
@@ -152,15 +157,11 @@ Public identifiers in the repository (Turnstile site key, Kit form and tag ids) 
 >   webhook secret, a price and shipping for each edition, confirmed box contents, and the two numbers in the shop
 >   terms (days to dispatch, days to report damage). The page lists what is still missing. These replace the old
 >   build-time `[CONFIRM]` checks; where the notes below say "set in shop.json", the settings page now does it.
-> - **Storage on Railway:** a volume mounted at `/data`, `DATA_DIR=/data`, `RAILWAY_RUN_UID=0`. With that variable the
->   server starts as root only to hand the folder to the `node` user, then drops root before serving anything
->   (log line `privileges {"dropped":true}`); if it cannot, it exits rather than serve as root.
->   **Rolling back past this change:** versions before PR #19 do not drop root. Before redeploying one of them, delete
->   `RAILWAY_RUN_UID` (and `DATA_DIR`) in Railway first, then roll back; put them back only once a current version runs.
->   Before doing that, switch Checkout off in `/admin/settings` and wait for open payments to finish: the older version
->   cannot see orders. To recover: deploy a current version again, put `DATA_DIR` and `RAILWAY_RUN_UID` back with the
->   same volume attached, and only then compare Razorpay's payments for that window with `/admin/orders` and re-send
->   any missed webhook from the Razorpay dashboard. Prefer fixing forward with a new PR over rolling back past this change.
+> - **Storage on Railway:** a Postgres database service in the same Railway project; the website service gets its
+>   `DATABASE_URL` as a variable reference. The tables are created on first start (and are left alone afterwards); the
+>   server tries a few times to reach the database at start-up and, if it cannot, logs `store_unavailable
+>   connect_failed` and keeps serving the site with the shop off. **Rollbacks need care:** only a build that reads
+>   PostgreSQL can settle and email the orders stored there (see "Bad deploy" in section 6).
 > - **Partner commission:** no commission is recorded on a partner's own order (same mailbox, or signed in as that
 >   partner). That cannot catch a second address, so look at the buyer before paying: commission is only owed after
 >   delivery, and every payout is made by hand.
@@ -168,7 +169,7 @@ Public identifiers in the repository (Turnstile site key, Kit form and tag ids) 
 >   `assets/shop.js` (`WIDE` / `TALL`). With reduced motion or no JavaScript the same items show as a plain grid.
 
 Everything is **off** until all of these are true: `"enabled": true` in `content/shop.json`, and the server has
-`DATA_DIR`, `RAZORPAY_KEY_ID`, `RAZORPAY_KEY_SECRET` and `RAZORPAY_WEBHOOK_SECRET`. Until then the public gets 404 at
+`DATABASE_URL`, `RAZORPAY_KEY_ID`, `RAZORPAY_KEY_SECRET` and `RAZORPAY_WEBHOOK_SECRET`. Until then the public gets 404 at
 `/book/buy`, `/shop/terms` and `/partners`, and an empty catalogue from `/api/shop/config`; a signed-in admin can preview
 them, and place orders only with `rzp_test_` keys (with live keys the preview is read-only).
 
@@ -188,7 +189,7 @@ them, and place orders only with `rzp_test_` keys (with live keys the preview is
   `order_oversold_error` and flagged in the author's alert, to refund or fulfil. Cancelling a numbered order releases its number; the next paid box takes the lowest free number.
 - **Emails**: confirmation to the buyer (with their private order link), new-order alert to `CONTACT_TO`, a tracking
   email when an order is marked shipped. These are written to an outbox in the same transaction as the change and
-  retried with backoff (fixed idempotency keys, capped at a few hours, never abandoned) until Resend accepts them; the order detail shows their state and has **Send now**. Also:
+  retried with backoff (fixed idempotency keys, capped at a few hours, never abandoned) until Resend accepts them; the order detail shows their state and has **Send now**. Resend remembers an idempotency key for 24 hours, so an email that was marked "sending" and is still unsent after 20 hours is not sent again by itself (it could already have been delivered): the log says `outbox_needs_review` with the order; check the order, then press **Send now**. Also:
   the letter copy on request and partner invitations.
 - **Letters** (Collector's Box only): written after payment on the order page; unticked or empty = the generic letter
   from Aakash; "email me a copy" sends their text to them; editable until the order is packed; the text is deleted
@@ -199,10 +200,12 @@ them, and place orders only with `rzp_test_` keys (with live keys the preview is
   never see customer details. Pausing a partner signs them out and stops their codes.
 - **Admin**: `/admin/orders` (filter, address, letter + print, status: paid → packed → shipped (tracking required) →
   delivered, or cancelled; CSV export). Refunds are made in the Razorpay dashboard, then mark the order cancelled.
-- **Backups**: the database is one SQLite file in `DATA_DIR`; **Railway volume backups are the recovery copy**. The
-  CSV is an order report (for packing and accounts): it can't restore order links, letters, partners or payouts.
-- If the database can't be opened, the log says `store_unavailable open_failed`: the site stays up, the shop stays off,
-  and the file is left untouched for recovery.
+- **Backups**: orders, letters, partners and payouts live only in the Postgres database. Turn on **Railway's backups
+  for the database service** (service → Backups) and test a restore before real orders arrive; that is the recovery
+  copy. The CSV is an order report (for packing and accounts): it can't restore order links, letters, partners or payouts.
+- If the database can't be reached, the log says `store_unavailable connect_failed` (the reason and error code, never the
+  connection string): the site stays up and the shop stays off until it is back; restart the website service once the
+  database is healthy.
 
 **Go-live checklist** (each needs the author's decision):
 1. Prices and shipping for Hardcover and Collector's Box; confirm the box contents (`contentsConfirmed: true`).
@@ -210,21 +213,18 @@ them, and place orders only with `rzp_test_` keys (with live keys the preview is
    `/shop/terms` is public for Razorpay's review while the shop is still off. The build refuses `termsPublic` or
    `enabled` while a `[CONFIRM]` remains, and `enabled` while a direct edition lacks a price, shipping (0 = free) or
    confirmed contents. Update the privacy notice at the same time.
-3. Railway: add a volume mounted at `/data`, set `DATA_DIR=/data`. Railway mounts volumes owned by root and the
-   container runs as `node`, so the mount must be made writable for the `node` user (uid 1000) without running the
-   app as root. This is a deployment decision to make together (e.g. a small entrypoint that only fixes the mount's
-   ownership, then drops to `node`); until then the log says `store_unavailable data_dir_not_writable` and the shop
-   stays off. (Superseded: the server now drops root itself when `RAILWAY_RUN_UID=0`; see the note at the top of this section.)
+3. Railway: add the Postgres database service to the project, give the website service `DATABASE_URL` (a variable
+   reference to the database's private URL), turn on database backups, and check the deploy log for `store ready`.
 4. Razorpay: activate the account (it reviews the public terms, privacy, contact and refund pages), set the keys and
    the webhook (`/api/shop/webhook`, events `payment.captured`, `order.paid`). Rehearse the whole flow with `rzp_test_`
    keys from the admin preview. Test orders are kept apart from live ones automatically, but they stay in the database
-   and admin list (marked test); a separate deployment and volume for rehearsals keeps production completely clean.
+   and admin list (marked test); a separate deployment and database for rehearsals keeps production completely clean.
 5. Retailer links for Paperback and Kindle in `site.json` once they exist; add the shop (order details, letters, Razorpay, couriers) to the privacy notice.
 6. Set `"enabled": true` (and `partners.applicationsOpen` when wanted) in a PR.
 
 ## 6. Recovery procedures
 
-**Bad deploy.** Railway → Deployments → previous `SUCCESS` deployment → *Redeploy* (or *Rollback*). If that deployment is older than PR #19, remove `RAILWAY_RUN_UID` and `DATA_DIR` first (see 5b). Then open a PR
+**Bad deploy.** Railway → Deployments → previous `SUCCESS` deployment → *Redeploy* (or *Rollback*). Roll back only to a build that reads PostgreSQL: an older build from before the PostgreSQL change reads `DATA_DIR/shop.sqlite`, so it cannot settle or email orders that exist only in PostgreSQL (a customer could pay and never be confirmed). Before any such rollback, turn Checkout off in `/admin/settings` and reconcile Razorpay payments against `/admin/orders`, or fix forward instead. A rollback to a build that reads PostgreSQL leaves the stored orders as they are. Then open a PR
 that reverts the faulty commit, so `main` matches what is running.
 
 **Site down / health check failing.** Check Railway deploy logs for `server_error`, then Cloudflare (DNS records
