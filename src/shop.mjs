@@ -65,8 +65,8 @@ export async function createShop(ctx) {
   const L = cfg.letters, P = cfg.partners;
   // Existing 'personal' records were written to be printed as-is. 'reply' records are addressed to Aakash.
   const replyVersion = letter => letter?.mode === 'reply' ? sha(JSON.stringify([letter.updated_at, letter.body])) : null;
-  // A signed-in admin may place orders before launch, but only with test keys.
-  const previewPay = payReady && MODE === 'test';
+  // Let the author rehearse Stripe checkout and its signed webhook before launch.
+  const previewPay = payReady && MODE === 'test' && (PROVIDER !== 'stripe' || !!STRIPE_HOOK);
   /* Switches and prices. content/shop.json holds the defaults; what the author sets in /admin/settings is stored in the
      database and laid over them here, at start-up and after every change. */
   const DIRECT = cfg.products.filter(p => p.kind === 'direct');
@@ -95,9 +95,11 @@ export async function createShop(ctx) {
     ...(RZP_ID && !rzpBaseOk && (PROVIDER === 'razorpay' || !PROVIDER) ? ['RAZORPAY_API_BASE is not an https:// address, so the Razorpay keys are not used. Remove it from Railway.'] : []),
     ...(PROVIDER ? [] : ['No payment provider is connected: add the Stripe keys (or, once approved, the Razorpay keys) in Railway. See the setup checklist.']),
     ...(PROVIDER === 'stripe' && !stripeKeys ? ['PAYMENT_PROVIDER is stripe, but the Stripe secret key is not set in Railway (STRIPE_SECRET_KEY).'] : []),
+    ...(PROVIDER === 'stripe' && stripeKeys && MODE === 'test' ? ['Stripe sandbox checkout is available only in the signed-in shop preview. Live Stripe credentials are required for public checkout.'] : []),
     ...(PROVIDER === 'razorpay' && !rzpKeys ? ['PAYMENT_PROVIDER is razorpay, but the Razorpay keys are not set in Railway (RAZORPAY_KEY_ID, RAZORPAY_KEY_SECRET).'] : []),
     ...(PROVIDER && !HOOK ? [`The ${PROVIDER_NAME} webhook secret is not set in Railway (${PROVIDER === 'stripe' ? 'STRIPE_WEBHOOK_SECRET' : 'RAZORPAY_WEBHOOK_SECRET'}).`] : []),
     ...DIRECT.flatMap(p => [
+      ...(PROVIDER === 'stripe' && !p.stripeProduct ? [`${p.name} has no Stripe catalog product.`] : []),
       ...(typeof p.price === 'number' && p.price >= 1 ? [] : [`${p.name} has no price.`]),
       ...(typeof p.shipping === 'number' && p.shipping >= 0 ? [] : [`${p.name} has no shipping charge (0 for free).`]),
       ...(p.contents && !p.contentsConfirmed ? [`The ${p.name} contents are not confirmed.`] : [])]),
@@ -125,7 +127,7 @@ export async function createShop(ctx) {
   // Admins come from ADMIN_EMAILS, so this needs no database.
   const isAdmin = req => { const e = ctx.sessionEmail(req); return !!e && ctx.ADMIN_EMAILS.has(e); };
   // Who may buy right now: everyone when the shop is on; a signed-in admin can also preview with test keys.
-  const canSell = (req, p) => !!(p && p.kind === 'direct' && p.price > 0 && (shopOn() || (previewPay && isAdmin(req))));
+  const canSell = (req, p) => !!(p && p.kind === 'direct' && p.price > 0 && (PROVIDER !== 'stripe' || p.stripeProduct) && (shopOn() || (previewPay && isAdmin(req))));
   const remaining = async p => p.limit ? Math.max(0, p.limit - await store.unitsTaken(p.id, Date.now() - HOLD)) : null;
 
   async function priceFor(p, qty, couponCode, refCode) {
@@ -164,7 +166,7 @@ export async function createShop(ctx) {
       : { id: p.id, name: p.name, kind: p.kind, blurb: p.blurb, price: p.price ? paise(p.price) : null, shipping: p.shipping ? paise(p.shipping) : 0,
         maxPerOrder: p.maxPerOrder || 1, limit: p.limit || null, letter: !!p.letter, numbered: !!p.numbered, signed: !!p.signed,
         contents: p.contentsConfirmed || showcase() || admin ? p.contents || [] : [], buyable: canSell(req, p), left: store && p.limit && (shopOn() || admin) ? await remaining(p) : null }));
-    return json(res, 200, { on: shopOn(), showcase: showcase(), join: joinOpen(), apply: !!(publicOn() && P.applicationsOpen && !P.open), preview: !shopOn() && admin, payReady: admin ? previewPay || shopOn() : undefined, mode: admin ? MODE : undefined, currency: cfg.currency, shipsTo: cfg.shipsTo, provider: admin || shopOn() ? PROVIDER : undefined, key: PROVIDER === 'razorpay' && (canSell(req, cfg.byId.hardcover) || canSell(req, cfg.byId.collector)) ? RZP_ID : null, products, letters: { maxChars: L.maxChars } });
+    return json(res, 200, { on: shopOn(), showcase: showcase(), join: joinOpen(), apply: !!(publicOn() && P.applicationsOpen && !P.open), preview: !shopOn() && admin, payReady: admin ? previewPay || shopOn() : undefined, mode: admin ? MODE : undefined, currency: cfg.currency, shipsTo: cfg.shipsTo, provider: admin || shopOn() ? PROVIDER : undefined, key: PROVIDER === 'razorpay' && products.some(p => p.buyable) ? RZP_ID : null, products, letters: { maxChars: L.maxChars } });
   }
 
   async function quote(req, res) {
@@ -236,12 +238,12 @@ export async function createShop(ctx) {
     };
     if (PROVIDER === 'stripe') {
       // Stripe's hosted payment page. The buyer comes back to the order page; the access key stays in their browser (never sent to Stripe),
-      // and the confirmation email carries the full link. The page lasts at least as long as the stock hold (Stripe allows 30 minutes to 24 hours).
+      // and the confirmation email carries the full link. Keep the stock reserved until the payment page expires.
       const origin = CANONICAL.origin, ttl = STRIPE_TTL;
       const s = await stripe('POST', '/v1/checkout/sessions', {
         mode: 'payment', client_reference_id: id, customer_email: f.email,
-        line_items: [{ quantity: 1, price_data: { currency: cfg.currency.toLowerCase(), unit_amount: q.total,
-          product_data: { name: `${site.book.title}: ${p.name}${f.qty > 1 ? ' × ' + f.qty : ''}`, description: `Order ${id}. Includes ${q.shipping ? 'shipping ₹' + rupees(q.shipping) : 'free shipping'}${q.discount ? ' and a ₹' + rupees(q.discount) + ' discount' : ''}.` } } }],
+        line_items: [{ quantity: 1, price_data: { currency: cfg.currency.toLowerCase(), unit_amount: q.total, product: p.stripeProduct } }],
+        custom_text: { submit: { message: `Order ${id}. Includes ${q.shipping ? 'shipping ₹' + rupees(q.shipping) : 'free shipping'}${q.discount ? ' and a ₹' + rupees(q.discount) + ' discount' : ''}.` } },
         metadata: { order: id, product: p.id }, payment_intent_data: { metadata: { order: id } },
         success_url: `${origin}/book/order?o=${id}&session_id={CHECKOUT_SESSION_ID}`, cancel_url: `${origin}/book/buy?payment=cancelled`,
         expires_at: Math.floor(Date.now() / 1000) + ttl }, 'checkout-' + id);
@@ -566,7 +568,7 @@ export async function createShop(ctx) {
     { id: 'storage', title: 'Order storage (Railway Postgres)', done: !!store, steps: ['Connected through DATABASE_URL on the website service. Backups: Railway → Postgres → Backups.'] },
     { id: 'stripe', title: 'Stripe payments' + (PROVIDER === 'stripe' ? ` (in use, ${MODE} mode)` : ''), done: stripeKeys && !!STRIPE_HOOK, optional: PROVIDER === 'razorpay', vars: ['STRIPE_SECRET_KEY', 'STRIPE_WEBHOOK_SECRET'],
       have: { STRIPE_SECRET_KEY: stripeKeys, STRIPE_WEBHOOK_SECRET: !!STRIPE_HOOK },
-      steps: ['Stripe Dashboard → Developers → API keys. Start in test mode and copy the Secret key (sk_test_…).',
+      steps: ['In a Stripe sandbox, create a restricted key with Checkout Sessions write access. The Collector’s Box product must exist in the same sandbox.',
         'Railway → website service → Variables → New variable: STRIPE_SECRET_KEY = that key. Never paste keys into chats or emails.',
         `Stripe → Developers → Webhooks → Add endpoint: ${SITE}/api/shop/stripe-webhook, with the events checkout.session.completed, checkout.session.async_payment_succeeded and checkout.session.expired.`,
         'Copy that endpoint’s Signing secret (whsec_…) into Railway as STRIPE_WEBHOOK_SECRET. Railway redeploys by itself.',
@@ -581,9 +583,9 @@ export async function createShop(ctx) {
     { id: 'prices', title: 'Prices and shipping', done: DIRECT.every(p => typeof p.price === 'number' && p.price >= 1 && typeof p.shipping === 'number' && p.shipping >= 0), steps: ['Fill in the Prices section below and save.'] },
     { id: 'contents', title: 'Collector’s Box contents confirmed', done: DIRECT.every(p => !p.contents || p.contentsConfirmed), steps: ['Tick the confirmation under the Collector’s Box price once the list matches the real box.'] },
     { id: 'terms', title: 'Shop terms numbers', done: termsReady(), steps: ['Set the days to dispatch and the days to report damage below. The terms page goes public once both are set.'] },
-    { id: 'test', title: 'A test order', done: null, steps: ['With test keys, open the shop preview (/book/buy) while signed in and buy the Hardcover.',
+    { id: 'test', title: 'A test order', done: null, steps: ['With test keys, open the shop preview (/book/buy) while signed in and buy the Collector’s Box.',
       'Stripe test card: 4242 4242 4242 4242, any future date, any CVC. Razorpay shows its own test options.', 'Check the order in Orders, the two emails, and the letter page for a Collector’s Box.'] },
-    { id: 'live', title: 'Going live', done: payReady && MODE === 'live' && shopOn(), steps: ['Replace the test keys with live keys (sk_live_… or rzp_live_…) and add a live webhook with its own secret.',
+    { id: 'live', title: 'Going live', done: payReady && MODE === 'live' && shopOn(), steps: ['For Stripe, create the Collector’s Box catalog product with the same ID in the live account. Replace the test credentials with live payment keys and a live webhook signing secret.',
       'Then turn on Checkout above. Real orders start straight away.'] }
   ];
   const settingsView = () => ({ provider: PROVIDER, providerName: PROVIDER_NAME, setup: setup(), visible: !!cfg.visible, checkout: !!cfg.enabled, join: !!P.open, shipDays: cfg.shipDays ?? null, returnDays: cfg.returnDays ?? null,

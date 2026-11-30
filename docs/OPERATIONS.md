@@ -157,7 +157,7 @@ Public identifiers in the repository (Turnstile site key, Kit form and tag ids) 
 > - **Partner programme** (`join`): anyone can join at `/partners`. The account is created only after the emailed link
 >   is confirmed; partners then make their own codes at `/partner`. Own orders get the discount but no commission.
 > - **Checkout**: takes orders only when the switch is on **and** nothing is missing: storage, the payment provider's keys and
->   webhook secret (Stripe or Razorpay), a price and shipping for each edition, confirmed box contents, and the two numbers in the shop
+>   webhook secret (Stripe or Razorpay), a price and shipping for the Collector's Box, confirmed box contents, and the two numbers in the shop
 >   terms (days to dispatch, days to report damage). The page lists what is still missing. These replace the old
 >   build-time `[CONFIRM]` checks; where the notes below say "set in shop.json", the settings page now does it.
 > - **Storage on Railway:** a Postgres database service in the same Railway project; the website service gets its
@@ -175,17 +175,19 @@ Everything is **off** until all of these are true: `"enabled": true` in `content
 `DATABASE_URL` and one payment provider's keys and webhook secret (Stripe: `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET`;
 or Razorpay: `RAZORPAY_KEY_ID`, `RAZORPAY_KEY_SECRET`, `RAZORPAY_WEBHOOK_SECRET`). `/admin/settings` has a setup checklist
 with the exact steps and shows which variables are set (never their values). A signed-in admin can preview the shop and
-place orders only with test keys (`sk_test_…` / `rzp_test_…`; with live keys the preview is read-only).
+place preview orders with test keys (`rk_test_…` / `sk_test_…` / `rzp_test_…`). Stripe sandbox checkout is available only to signed-in admins.
 
-- **Editions** (`content/shop.json`): Paperback and Kindle link out to the retailers in `site.json` → `book.retailers`
-  ("Coming soon" while a URL is empty). Hardcover and Collector's Box are sold here; `price` / `shipping` are in rupees,
-  `null` = not for sale yet. The Collector's Box is limited (`limit`) and numbered in payment order.
+- **Editions** (`content/shop.json`): the Collector's Box is the only edition sold here. Paperback, Kindle and Hardcover
+  are handled by the publisher and link to their listings in `site.json` → `book.retailers` when available. Set the box's
+  price and shipping in rupees at `/admin/settings`. Boxes are limited (`limit`) and numbered in payment order.
 - **Pictures**: each edition shows an animated scene drawn around the real cover (a floating paperback, an e-reader,
   a turning signed hardcover, a numbered box whose lid lifts as it comes into view). To use a photo instead, add
   `assets/img/<name>.jpg` and `<name>.webp` (4:3, about 1600×1200) and set that edition's `"image": "<name>"` in
   `content/shop.json`; the build swaps it in. All motion stops with reduced motion and pauses off-screen.
 - **Payments**: the server computes every amount. With **Stripe**, it creates a Checkout Session (Stripe's hosted page,
-  no SDK, no Stripe script on the site) for the exact total; the buyer pays there and returns to the order page; the
+  no SDK, no Stripe script on the site) using the Collector's Box catalog product ID in `content/shop.json` and an inline
+  price for the server-computed total, including shipping and any discount. Use that same product ID in the sandbox and the live Stripe account.
+  The buyer pays there and returns to the order page; the
   order is marked paid only when Stripe reports that session paid for this order's amount and currency, either on the
   return or through the signed webhook (`Stripe-Signature`, five-minute tolerance). The order's access key is kept in the
   buyer's browser and never sent to Stripe. An expired, unpaid session releases its reservation at once. A Stripe page stays open at least 31 minutes, so with Stripe connected the stock hold is at least 33 minutes (a unit stays reserved while it can still be paid for). `STRIPE_API_BASE` / `RAZORPAY_API_BASE` (tests only) must be `https://` (or a loopback address); anything else switches that provider off, so a key is never sent in clear text. With
@@ -223,7 +225,7 @@ place orders only with test keys (`sk_test_…` / `rzp_test_…`; with live keys
   database is healthy.
 
 **Go-live checklist** (each needs the author's decision):
-1. Prices and shipping for Hardcover and Collector's Box; confirm the box contents (`contentsConfirmed: true`).
+1. Set the price and shipping for the Collector's Box and confirm its contents.
 2. Fill every `[CONFIRM: …]` in the shop terms (`termsPage` in `src/build.mjs`) and set `"termsPublic": true`, so
    `/shop/terms` is public for Razorpay's review while the shop is still off. The build refuses `termsPublic` or
    `enabled` while a `[CONFIRM]` remains, and `enabled` while a direct edition lacks a price, shipping (0 = free) or
@@ -235,7 +237,7 @@ place orders only with test keys (`sk_test_…` / `rzp_test_…`; with live keys
    `payment.captured`, `order.paid`). Follow the checklist in `/admin/settings`. Rehearse the whole flow with test keys
    from the admin preview (Stripe test card 4242 4242 4242 4242). Test orders are kept apart from live ones automatically, but they stay in the database
    and admin list (marked test); a separate deployment and database for rehearsals keeps production completely clean.
-5. Retailer links for Paperback and Kindle in `site.json` once they exist; add the shop (order details, letters, Stripe or Razorpay, couriers) to the privacy notice.
+5. Add the publisher's Paperback, Kindle and Hardcover listing links in `site.json` once they exist. Add the shop (order details, letters, Stripe or Razorpay, couriers) to the privacy notice.
 6. Set `"enabled": true` (and `partners.applicationsOpen` when wanted) in a PR.
 
 ## 5c. Email templates
