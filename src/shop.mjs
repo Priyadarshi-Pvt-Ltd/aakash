@@ -34,14 +34,44 @@ export function createShop(ctx) {
   const payReady = !!(store && RZP_ID && RZP_SECRET);
   const MODE = /^rzp_live_/.test(RZP_ID) ? 'live' : 'test';
   if (store) store.setMode(MODE);
-  // Going public needs the webhook too: it settles payments when the buyer closes the tab before the browser confirms.
-  const shopOn = !!(cfg.enabled && payReady && RZP_HOOK);
+  const L = cfg.letters, P = cfg.partners;
   // A signed-in admin may place orders before launch, but only with Razorpay test keys.
   const previewPay = payReady && MODE === 'test';
-  const publicOn = shopOn; // the catalogue and applications go public only when the whole shop is ready
+  /* Switches and prices. content/shop.json holds the defaults; what the author sets in /admin/settings is stored in the
+     database and laid over them here, at start-up and after every change. */
+  const DIRECT = cfg.products.filter(p => p.kind === 'direct');
+  const DEFAULTS = JSON.parse(JSON.stringify({ visible: !!cfg.visible, checkout: !!cfg.enabled, join: !!P.open, shipDays: cfg.shipDays ?? null, returnDays: cfg.returnDays ?? null,
+    products: Object.fromEntries(DIRECT.map(p => [p.id, { price: p.price ?? null, shipping: p.shipping ?? null, contentsConfirmed: p.contents ? p.contentsConfirmed === true : null }])) }));
+  function applySettings() {
+    const o = store ? store.settings() : {};
+    const pick = (k, d) => o[k] === undefined || o[k] === null ? d : o[k];
+    cfg.visible = !!pick('visible', DEFAULTS.visible); cfg.enabled = !!pick('checkout', DEFAULTS.checkout); P.open = !!pick('join', DEFAULTS.join);
+    cfg.shipDays = pick('shipDays', DEFAULTS.shipDays); cfg.returnDays = pick('returnDays', DEFAULTS.returnDays);
+    for (const p of DIRECT) { const d = DEFAULTS.products[p.id];
+      p.price = pick(p.id + '.price', d.price); p.shipping = pick(p.id + '.shipping', d.shipping);
+      if (p.contents) p.contentsConfirmed = !!pick(p.id + '.contentsConfirmed', d.contentsConfirmed); }
+  }
+  applySettings();
+  // Everything that must be true before real orders can be taken. Checkout stays off, whatever the switch says, until this is empty.
+  const blockers = () => [
+    ...(store ? [] : ['Storage for orders is not connected (DATA_DIR on a Railway volume).']),
+    ...(RZP_ID && RZP_SECRET ? [] : ['Razorpay keys are not set in Railway (RAZORPAY_KEY_ID, RAZORPAY_KEY_SECRET).']),
+    ...(RZP_HOOK ? [] : ['The Razorpay webhook secret is not set in Railway (RAZORPAY_WEBHOOK_SECRET).']),
+    ...DIRECT.flatMap(p => [
+      ...(typeof p.price === 'number' && p.price >= 1 ? [] : [`${p.name} has no price.`]),
+      ...(typeof p.shipping === 'number' && p.shipping >= 0 ? [] : [`${p.name} has no shipping charge (0 for free).`]),
+      ...(p.contents && !p.contentsConfirmed ? [`The ${p.name} contents are not confirmed.`] : [])]),
+    ...(cfg.shipDays > 0 ? [] : ['Shop terms: days to dispatch is not set.']),
+    ...(cfg.returnDays > 0 ? [] : ['Shop terms: days to report damage is not set.'])
+  ];
+  const shopOn = () => !!cfg.enabled && blockers().length === 0;
+  // "visible" shows the editions and the Collector's Edition page to everyone as a showcase; buying needs shopOn().
+  const showcase = () => !!cfg.visible;
+  const publicOn = () => shopOn() || showcase();
+  const joinOpen = () => !!(store && showcase() && P.open);
+  const termsReady = () => cfg.shipDays > 0 && cfg.returnDays > 0;
   const HOLD = (cfg.holdMinutes || 30) * 60e3;
   const RETRY_MS = Number(ctx.env('OUTBOX_RETRY_MS', '60000')) || 60000, FLUSH_MS = Number(ctx.env('OUTBOX_INTERVAL_MS', '120000')) || 120000; // shorter only in tests
-  const L = cfg.letters, P = cfg.partners;
   const retailerUrl = name => ((site.book.retailers || []).find(r => r.name === name) || {}).url || '';
 
   const isPartner = email => !!(store && (store.partnerByEmail(email) || {}).active);
@@ -49,7 +79,7 @@ export function createShop(ctx) {
   const whoOf = req => { const e = ctx.sessionEmail(req); const role = e && roleOf(e); return role ? { email: e, role } : null; };
   const isAdmin = req => (whoOf(req) || {}).role === 'admin';
   // Who may buy right now: everyone when the shop is on; a signed-in admin can also preview with test keys.
-  const canSell = (req, p) => !!(p && p.kind === 'direct' && p.price > 0 && (shopOn || (previewPay && isAdmin(req))));
+  const canSell = (req, p) => !!(p && p.kind === 'direct' && p.price > 0 && (shopOn() || (previewPay && isAdmin(req))));
   const remaining = p => p.limit ? Math.max(0, p.limit - store.unitsTaken(p.id, Date.now() - HOLD)) : null;
 
   function priceFor(p, qty, couponCode, refCode) {
@@ -82,13 +112,13 @@ export function createShop(ctx) {
   /* ---------- public API ---------- */
   function config(req, res) {
     const admin = isAdmin(req);
-    if (!publicOn && !admin) return json(res, 200, { on: false, preview: false, products: [] });
+    if (!publicOn() && !admin) return json(res, 200, { on: false, preview: false, products: [] });
     const products = cfg.products.map(p => p.kind === 'retail'
       ? { id: p.id, name: p.name, kind: p.kind, blurb: p.blurb, retailers: p.retailers.map(n => ({ name: n, url: retailerUrl(n) })) }
       : { id: p.id, name: p.name, kind: p.kind, blurb: p.blurb, price: p.price ? paise(p.price) : null, shipping: p.shipping ? paise(p.shipping) : 0,
         maxPerOrder: p.maxPerOrder || 1, limit: p.limit || null, letter: !!p.letter, numbered: !!p.numbered, signed: !!p.signed,
-        contents: p.contentsConfirmed || admin ? p.contents || [] : [], buyable: canSell(req, p), left: store && p.limit && (shopOn || admin) ? remaining(p) : null });
-    return json(res, 200, { on: shopOn, preview: !shopOn && admin, payReady: admin ? previewPay || shopOn : undefined, mode: admin ? MODE : undefined, currency: cfg.currency, shipsTo: cfg.shipsTo, key: canSell(req, cfg.byId.hardcover) || canSell(req, cfg.byId.collector) ? RZP_ID : null, products, letters: { maxChars: L.maxChars } });
+        contents: p.contentsConfirmed || showcase() || admin ? p.contents || [] : [], buyable: canSell(req, p), left: store && p.limit && (shopOn() || admin) ? remaining(p) : null });
+    return json(res, 200, { on: shopOn(), showcase: showcase(), join: joinOpen(), preview: !shopOn() && admin, payReady: admin ? previewPay || shopOn() : undefined, mode: admin ? MODE : undefined, currency: cfg.currency, shipsTo: cfg.shipsTo, key: canSell(req, cfg.byId.hardcover) || canSell(req, cfg.byId.collector) ? RZP_ID : null, products, letters: { maxChars: L.maxChars } });
   }
 
   async function quote(req, res) {
@@ -132,6 +162,8 @@ export function createShop(ctx) {
     if (!ts.ok) { log('checkout_blocked', { reason: ts.reason }); return json(res, 403, { error: BOT_MSG, code: 'turnstile' }); }
     const q = priceFor(p, f.qty, f.coupon, refOf(req));
     if (q.couponError) return json(res, 400, { error: q.couponError, fields: { coupon: q.couponError } });
+    // The discount applies to everyone, but nobody earns commission on their own order.
+    if (q.partner_id && (store.partner(q.partner_id) || {}).email === f.email) q.commission = 0;
     const id = randomId(), access = crypto.randomBytes(18).toString('base64url');
     // Reserve the units and record the order in one transaction, so two buyers can't take the last box.
     const reserved = store.tx(() => {
@@ -311,14 +343,14 @@ export function createShop(ctx) {
     if (!row || !row.active || !partner || !partner.active) { res.writeHead(302, { ...SECURITY, Location: '/book', 'Cache-Control': 'no-store' }); return res.end(); }
     const day = new Date().toISOString().slice(0, 10);
     store.addClick(partner.id, code, day, sha(day + '|' + clientIp(req) + '|' + (req.headers['user-agent'] || '')).slice(0, 24));
-    res.writeHead(302, { ...SECURITY, 'Cache-Control': 'no-store', Location: shopOn ? `/book/buy?code=${code}` : '/book',
+    res.writeHead(302, { ...SECURITY, 'Cache-Control': 'no-store', Location: shopOn() ? `/book/buy?code=${code}` : '/book',
       'Set-Cookie': `ap_ref=${code}; Path=/; Max-Age=${P.cookieDays * 86400}; SameSite=Lax; HttpOnly${IS_PROD ? '; Secure' : ''}` });
     res.end();
   }
 
   async function apply(req, res) {
     if (!originOk(req)) return json(res, 403, { error: 'Forbidden' });
-    if (!(publicOn && P.applicationsOpen) && !isAdmin(req)) return json(res, 404, { error: 'Applications are closed.' });
+    if (!(publicOn() && P.applicationsOpen && !P.open) && !isAdmin(req)) return json(res, 404, { error: 'Applications are closed.' });
     if (limited('apply:' + clientIp(req), 3, 3600e3)) return json(res, 429, { error: 'Too many requests. Please try again later.' });
     let a, token;
     try { const b = await readJson(req, 8192); a = { name: str(b, 'name', 100).trim(), email: str(b, 'email', 254).trim().toLowerCase(), handles: str(b, 'handles', 400).trim(), audience: str(b, 'audience', 100).trim(), message: str(b, 'message', 1500).trim() }; token = str(b, 'turnstile', 4096); }
@@ -332,10 +364,19 @@ export function createShop(ctx) {
     return json(res, 200, { ok: true, message: 'Thank you. Aakash reads every application and will reply by email.' });
   }
 
+  // Self-serve sign-up: the server calls this once the person has proved the email is theirs (sign-in link).
+  function join(email, name, handle) {
+    if (!joinOpen()) return false;
+    if (store.partnerByEmail(email)) return isPartner(email);
+    const id = store.insertPartner({ email, name: String(name || '').slice(0, 100) || email.split('@')[0], handle: String(handle || '').slice(0, 100) || null,
+      discount_pct: P.defaultDiscountPct, commission_pct: P.defaultCommissionPct, max_codes: 3 });
+    log('partner_joined', { partner: id });
+    return true;
+  }
   /* ---------- partner (influencer) API ---------- */
   const partnerView = pt => ({ name: pt.name, handle: pt.handle, email: pt.email, discountPct: pt.discount_pct, commissionPct: pt.commission_pct, maxCodes: pt.max_codes,
     codes: store.couponsOf(pt.id).map(c => ({ code: c.code, pct: c.pct, active: !!c.active, link: `${CANONICAL.origin}/r/${c.code}`, uses: store.couponUses(c.code, Date.now() - HOLD) })),
-    stats: store.partnerStats(pt.id), orders: store.partnerOrders(pt.id).map(o => ({ ...o, product: (cfg.byId[o.product] || {}).name || o.product })), payouts: store.payouts(pt.id), shopOn });
+    stats: store.partnerStats(pt.id), orders: store.partnerOrders(pt.id).map(o => ({ ...o, product: (cfg.byId[o.product] || {}).name || o.product })), payouts: store.payouts(pt.id), shopOn: shopOn() });
   function partnerMe(req, res) {
     const who = whoOf(req);
     if (!who || who.role !== 'partner') return json(res, 401, { error: 'Please sign in.' });
@@ -357,13 +398,16 @@ export function createShop(ctx) {
 
   /* ---------- admin API ---------- */
   const adminOrder = o => ({ ...o, productName: (cfg.byId[o.product] || {}).name || o.product, partner: o.partner_id ? (store.partner(o.partner_id) || {}).name : null });
+  const settingsView = () => ({ visible: !!cfg.visible, checkout: !!cfg.enabled, join: !!P.open, shipDays: cfg.shipDays ?? null, returnDays: cfg.returnDays ?? null,
+    products: DIRECT.map(p => ({ id: p.id, name: p.name, price: p.price ?? null, shipping: p.shipping ?? null, contentsConfirmed: p.contents ? !!p.contentsConfirmed : null, contents: p.contents || null })),
+    blockers: blockers(), selling: shopOn(), joinWorking: joinOpen(), storage: !!store, mode: MODE, previewPay });
   async function admin(req, res, url) {
     const who = whoOf(req);
     if (!who || who.role !== 'admin') return json(res, 401, { error: 'Please sign in.' });
     const p = url.pathname.slice('/api/admin/'.length);
     if (req.method === 'GET') {
       if (p === 'orders') return json(res, 200, { orders: store.orders({ status: url.searchParams.get('status'), product: url.searchParams.get('product') }).map(adminOrder),
-        summary: Object.fromEntries(cfg.products.filter(x => x.kind === 'direct').map(x => [x.id, { sold: store.unitsSold(x.id), limit: x.limit || null }])), shopOn, payReady: previewPay || shopOn, mode: MODE });
+        summary: Object.fromEntries(cfg.products.filter(x => x.kind === 'direct').map(x => [x.id, { sold: store.unitsSold(x.id), limit: x.limit || null }])), shopOn: shopOn(), payReady: previewPay || shopOn(), mode: MODE });
       if (p === 'order') { const o = store.order(url.searchParams.get('id') || ''); if (!o) return json(res, 404, { error: 'Not found' });
         const l = store.letter(o.id); return json(res, 200, { order: adminOrder(o), letter: l, log: store.orderLog(o.id), next: NEXT[o.status], outbox: store.outboxOf(o.id) }); }
       if (p === 'orders.csv') {
@@ -373,6 +417,7 @@ export function createShop(ctx) {
         res.writeHead(200, { ...SECURITY, 'Content-Type': 'text/csv; charset=utf-8', 'Content-Disposition': `attachment; filename="orders-${new Date().toISOString().slice(0, 10)}.csv"`, 'Cache-Control': 'no-store' });
         return res.end(body);
       }
+      if (p === 'settings') return json(res, 200, settingsView());
       if (p === 'partners') return json(res, 200, { partners: store.partners().map(pt => ({ ...pt, stats: store.partnerStats(pt.id), codes: store.couponsOf(pt.id) })), coupons: store.coupons(), applications: store.applications(), defaults: P });
       return json(res, 404, { error: 'Not found' });
     }
@@ -435,6 +480,20 @@ export function createShop(ctx) {
         store.addPayout(pt.id, amount, String(b.note || '').slice(0, 200));
         return json(res, 200, { ok: true });
       }
+      if (p === 'settings') {
+        const set = (k, v) => store.setSetting(k, v);
+        for (const k of ['visible', 'checkout', 'join']) if (typeof b[k] === 'boolean') set(k, b[k]);
+        const days = v => { const n = Math.trunc(Number(v)); if (!(n >= 1 && n <= 60)) throw fail('bad_days'); return n; };
+        for (const k of ['shipDays', 'returnDays']) if (b[k] !== undefined && b[k] !== '' && b[k] !== null) set(k, days(b[k]));
+        for (const pr of DIRECT) { const v = b.products && b.products[pr.id]; if (!v || typeof v !== 'object') continue;
+          const money = (x, min) => { const n = Math.round(Number(x) * 100) / 100; if (!(n >= min && n <= 200000)) throw fail('bad_money'); return n; };
+          if (v.price !== undefined) set(pr.id + '.price', v.price === '' || v.price === null ? null : money(v.price, 1));
+          if (v.shipping !== undefined) set(pr.id + '.shipping', v.shipping === '' || v.shipping === null ? null : money(v.shipping, 0));
+          if (typeof v.contentsConfirmed === 'boolean' && pr.contents) set(pr.id + '.contentsConfirmed', v.contentsConfirmed); }
+        applySettings();
+        log('admin_settings', { visible: cfg.visible, checkout: cfg.enabled, join: P.open, on: shopOn() });
+        return json(res, 200, settingsView());
+      }
       if (p === 'outbox/retry') {
         const n = store.retryNow(String(b.id || ''), String(b.kind || ''));
         if (!n) return json(res, 404, { error: 'Nothing waiting to be sent.' });
@@ -446,7 +505,7 @@ export function createShop(ctx) {
         if (!['declined', 'new'].includes(b.status)) return json(res, 400, { error: 'Use the partner form to approve.' });
         store.setApplication(a.id, b.status); return json(res, 200, { ok: true });
       }
-    } catch (e) { if (e.code === 'bad_pct') return json(res, 400, { error: 'Percentages are out of range.' }); throw e; }
+    } catch (e) { if (e.code === 'bad_pct') return json(res, 400, { error: 'Percentages are out of range.' }); if (e.code === 'bad_days') return json(res, 400, { error: 'Days must be between 1 and 60.' }); if (e.code === 'bad_money') return json(res, 400, { error: 'Please check the prices: at least ₹1, and shipping ₹0 or more.' }); throw e; }
     return json(res, 404, { error: 'Not found' });
   }
 
@@ -455,6 +514,7 @@ export function createShop(ctx) {
   async function handle(req, res, url) {
     const p = url.pathname, m = req.method;
     if (p.startsWith('/api/shop/') || p.startsWith('/api/partner') || p.startsWith('/api/admin/')) {
+      if (p === '/api/shop/config' && m === 'GET' && (store || showcase())) { config(req, res); return true; }
       if (!store) { json(res, 503, { error: 'The shop is not available yet.' }); return true; }
       if (p === '/api/shop/webhook' && m === 'POST') { await webhook(req, res); return true; }
       if (p === '/api/shop/config' && m === 'GET') { config(req, res); return true; }
@@ -474,10 +534,13 @@ export function createShop(ctx) {
     if (m !== 'GET' && m !== 'HEAD') return false;
     if (p.startsWith('/r/')) { referral(req, res, p.slice(3).toUpperCase()); return true; }
     const viewer = isAdmin(req);
-    if (p === '/book/buy') { if (!(shopOn || viewer) || !store) { sendNotFound(req, res); return true; } sendPrivate(req, res, 'buy', 200, { index: shopOn }); return true; }
-    if (p === '/shop/terms') { if (!(shopOn || cfg.termsPublic || viewer)) { sendNotFound(req, res); return true; } sendPrivate(req, res, 'terms', 200, { index: shopOn || !!cfg.termsPublic }); return true; }
+    if (p === '/book/buy' || p === '/book/collectors-edition') { if (!(publicOn() || viewer)) { res.writeHead(302, { ...SECURITY, Location: '/book', 'Cache-Control': 'no-store' }); res.end(); return true; } sendPrivate(req, res, p === '/book/buy' ? 'buy' : 'collectors', 200, { index: publicOn() }); return true; }
+    if (p === '/shop/terms') { // public once its numbers are set; the author can always preview it
+      if (!((publicOn() && termsReady()) || viewer)) { sendNotFound(req, res); return true; }
+      const n = v => v > 0 ? String(v) : '[not set yet]';
+      sendPrivate(req, res, 'terms', 200, { index: publicOn() && termsReady(), swap: h => h.replace(/__SHIP_DAYS__/g, n(cfg.shipDays)).replace(/__RETURN_DAYS__/g, n(cfg.returnDays)) }); return true; }
     if (p === '/book/order') { if (!store) { sendNotFound(req, res); return true; } sendPrivate(req, res, 'order'); return true; }
-    if (p === '/partners') { if (!((publicOn && P.applicationsOpen) || viewer) || !store) { sendNotFound(req, res); return true; } sendPrivate(req, res, 'partners-apply', 200, { index: publicOn && P.applicationsOpen }); return true; }
+    if (p === '/partners') { const open = publicOn() && (P.open || P.applicationsOpen); if (!(open || viewer)) { res.writeHead(302, { ...SECURITY, Location: '/', 'Cache-Control': 'no-store' }); res.end(); return true; } sendPrivate(req, res, 'partners-apply', 200, { index: open }); return true; }
     if (p === '/partner') {
       const who = whoOf(req);
       if (!who) { res.writeHead(303, { ...SECURITY, Location: '/login', 'Cache-Control': 'no-store' }); res.end(); return true; }
@@ -493,5 +556,5 @@ export function createShop(ctx) {
     setTimeout(sweep, 30e3).unref(); setInterval(sweep, 86400e3).unref();
     setTimeout(flush, Math.min(10e3, FLUSH_MS)).unref(); setInterval(flush, FLUSH_MS).unref(); // owed emails: retried with backoff
   }
-  return { handle, roleOf, isPartner, shopOn, payReady, state: () => ({ store: !!store, payments: payReady, mode: MODE, webhook: !!RZP_HOOK, on: shopOn }) };
+  return { handle, roleOf, isPartner, join, joinOpen, shopOn, payReady, state: () => ({ visible: showcase(), join: joinOpen(), store: !!store, payments: payReady, mode: MODE, webhook: !!RZP_HOOK, on: shopOn() }) };
 }

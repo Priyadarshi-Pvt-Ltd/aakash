@@ -142,6 +142,22 @@ Public identifiers in the repository (Turnstile site key, Kit form and tag ids) 
 
 ## 5b. Shop, collector's letters and partners
 
+> **Switches (since the settings page):** the author controls the features at **`/admin/settings`**, stored in the
+> database and applied at once. `content/shop.json` only holds the defaults.
+> - **Shop pages** (`visible`): `/book/buy` and `/book/collectors-edition` are public as a showcase. Off: visitors are
+>   sent to `/book`; the author can still preview.
+> - **Partner programme** (`join`): anyone can join at `/partners`. The account is created only after the emailed link
+>   is confirmed; partners then make their own codes at `/partner`. Own orders get the discount but no commission.
+> - **Checkout**: takes orders only when the switch is on **and** nothing is missing: storage, Razorpay keys and
+>   webhook secret, a price and shipping for each edition, confirmed box contents, and the two numbers in the shop
+>   terms (days to dispatch, days to report damage). The page lists what is still missing. These replace the old
+>   build-time `[CONFIRM]` checks; where the notes below say "set in shop.json", the settings page now does it.
+> - **Storage on Railway:** a volume mounted at `/data`, `DATA_DIR=/data`, `RAILWAY_RUN_UID=0`. With that variable the
+>   server starts as root only to hand the folder to the `node` user, then drops root before serving anything
+>   (log line `privileges {"dropped":true}`); if it cannot, it exits rather than serve as root.
+> - **Collector's Edition page:** item pictures are transparent WebP files in `assets/img/box/`; positions are in
+>   `assets/shop.js` (`WIDE` / `TALL`). With reduced motion or no JavaScript the same items show as a plain grid.
+
 Everything is **off** until all of these are true: `"enabled": true` in `content/shop.json`, and the server has
 `DATA_DIR`, `RAZORPAY_KEY_ID`, `RAZORPAY_KEY_SECRET` and `RAZORPAY_WEBHOOK_SECRET`. Until then the public gets 404 at
 `/book/buy`, `/shop/terms` and `/partners`, and an empty catalogue from `/api/shop/config`; a signed-in admin can preview
@@ -189,7 +205,7 @@ them, and place orders only with `rzp_test_` keys (with live keys the preview is
    container runs as `node`, so the mount must be made writable for the `node` user (uid 1000) without running the
    app as root. This is a deployment decision to make together (e.g. a small entrypoint that only fixes the mount's
    ownership, then drops to `node`); until then the log says `store_unavailable data_dir_not_writable` and the shop
-   stays off. Do **not** use `RAILWAY_RUN_UID=0`: it would run the whole server as root.
+   stays off. (Superseded: the server now drops root itself when `RAILWAY_RUN_UID=0`; see the note at the top of this section.)
 4. Razorpay: activate the account (it reviews the public terms, privacy, contact and refund pages), set the keys and
    the webhook (`/api/shop/webhook`, events `payment.captured`, `order.paid`). Rehearse the whole flow with `rzp_test_`
    keys from the admin preview. Test orders are kept apart from live ones automatically, but they stay in the database

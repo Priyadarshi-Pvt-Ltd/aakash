@@ -16,8 +16,8 @@ before(async () => {
   build();
   tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'ap-shopui-'));
   const c = JSON.parse(fs.readFileSync(path.join(ROOT, 'content/shop.json'), 'utf8'));
-  c.enabled = true; const hc = c.products.find(p => p.id === 'hardcover'); hc.price = 699; hc.shipping = 60;
-  const cb = c.products.find(p => p.id === 'collector'); cb.price = 2499; cb.contentsConfirmed = true;
+  c.enabled = true; c.shipDays = 3; c.returnDays = 7; const hc = c.products.find(p => p.id === 'hardcover'); hc.price = 699; hc.shipping = 60;
+  const cb = c.products.find(p => p.id === 'collector'); cb.price = 2499; cb.shipping = 0; cb.contentsConfirmed = true;
   fs.writeFileSync(path.join(tmp, 'shop.json'), JSON.stringify(c));
   mocks = await startMocks();
   srv = await startServer({ ADMIN_EMAILS: ADMIN, AUTH_SECRET: SECRET, SHOP_CONFIG: path.join(tmp, 'shop.json'), RAZORPAY_KEY_ID: 'rzp_test_ui', RAZORPAY_KEY_SECRET: KEY_SECRET, RAZORPAY_WEBHOOK_SECRET: 'ui_hook', RAZORPAY_API_BASE: mocks.base + '/razorpay' });
@@ -242,4 +242,45 @@ test('motion: with reduced motion the box is shown open and numbers appear at on
   assert.equal(state.closed, 'none'); assert.doesNotMatch(state.open, /inset\(100%/, 'the open box is shown straight away');
   await page.waitForFunction(() => /\d+ of \d+ left/.test((document.querySelector('.shop-left') || {}).textContent || ''));
   await ctx.close();
+});
+
+test('Collector’s Edition page: scrolling lifts the lid and brings every keepsake out, level captions, nothing off-screen', async () => {
+  for (const viewport of [{ width: 1280, height: 800 }, { width: 390, height: 844 }]) {
+    const ctx = await browser.newContext({ viewport }); const page = await ctx.newPage(); const errors = [];
+    page.on('pageerror', e => { if (!/Transition was aborted/.test(String(e))) errors.push(String(e)); });
+    await page.goto(srv.url + '/book/collectors-edition');
+    await page.waitForFunction(() => document.querySelector('[data-ce]').classList.contains('ce-live'));
+    const at = async f => { await page.evaluate(v => { const c = document.querySelector('.ce'); scrollTo(0, c.getBoundingClientRect().top + scrollY + (c.offsetHeight - innerHeight) * v); }, f); await page.waitForFunction(v => Math.abs(Number(getComputedStyle(document.querySelector('.ce')).getPropertyValue('--p')) - v) < 0.002, f); };
+    await at(0);
+    assert.equal(await page.evaluate(() => getComputedStyle(document.querySelector('.ce-lid')).opacity), '1', 'closed at the top');
+    assert.ok(await page.evaluate(() => [...document.querySelectorAll('.ce-item')].every(i => Number(i.style.opacity) === 0)), 'nothing out yet');
+    await at(1);
+    const end = await page.evaluate(() => ({ lid: getComputedStyle(document.querySelector('.ce-lid')).opacity, done: document.querySelector('.ce').classList.contains('ce-done'),
+      items: [...document.querySelectorAll('.ce-item')].map(i => { const r = i.querySelector('img').getBoundingClientRect(), c = i.querySelector('.ce-cap').getBoundingClientRect(); return { n: i.dataset.ceItem, o: Number(i.style.opacity), in: r.left >= -2 && r.right <= innerWidth + 2 && r.top >= 0 && r.bottom <= innerHeight + 2, capLevel: Math.abs(c.height - i.querySelector('.ce-cap').offsetHeight) < 2 }; }) }));
+    assert.equal(end.lid, '0'); assert.equal(end.done, true); assert.equal(end.items.length, 8);
+    for (const it of end.items) { assert.equal(it.o, 1, it.n + ' is out'); assert.ok(it.in, it.n + ' is on screen'); assert.ok(it.capLevel, it.n + ' caption is level'); }
+    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
+    assert.deepEqual(errors, []); await ctx.close();
+  }
+  // reduced motion: no pinning; the items are simply listed
+  const ctx = await browser.newContext({ reducedMotion: 'reduce' }); const page = await ctx.newPage();
+  await page.goto(srv.url + '/book/collectors-edition');
+  assert.equal(await page.evaluate(() => document.querySelector('.ce').classList.contains('ce-live')), false);
+  assert.equal(await page.locator('.ce-item img').count(), 8); assert.ok(await page.locator('.ce-item').first().isVisible());
+  await ctx.close();
+});
+
+test('admin settings page: a switch saves at once and shows what checkout still needs', async () => {
+  const { ctx, page, errors } = await open('/admin/settings', { cookieFor: ADMIN });
+  await page.waitForFunction(() => document.querySelector('[data-state=visible]').textContent.length > 0);
+  const before = await page.isChecked('[data-set=join]');
+  await page.locator('.adm-switch', { has: page.locator('[data-set=join]') }).click();
+  await page.waitForFunction(() => /Saved/.test(document.querySelector('[data-set-status]').textContent));
+  assert.equal((await api('GET', '/api/admin/settings', null, ADMIN)).j.join, !before);
+  await page.locator('.adm-switch', { has: page.locator('[data-set=join]') }).click();
+  await page.waitForFunction(v => document.querySelector('[data-set=join]').checked === v, before);
+  await page.fill('[name=shipDays]', '5'); await page.click('[data-set-prices] button[type=submit]');
+  await page.waitForFunction(() => /Saved/.test(document.querySelector('[data-set-prices] .form-status').textContent));
+  assert.equal((await api('GET', '/api/admin/settings', null, ADMIN)).j.shipDays, 5);
+  assert.deepEqual(errors, []); await ctx.close();
 });
