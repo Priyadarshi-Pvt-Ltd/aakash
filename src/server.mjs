@@ -433,6 +433,9 @@ async function authVerify(req, res) {
   let allowed = await canSignIn(d.e);
   if (!allowed) { try { allowed = !!(d.j && shop && await shop.join(d.e, d.j.n, d.j.h)); } catch (e) { log('auth_verify', { ok: false, reason: 'join_error', msg: e.message }); return sendAdmin(req, res, 'link-error', 500); } }
   if (!allowed) { log('auth_verify', { ok: false, reason: d.j ? 'join_closed' : 'no_access' }); return sendAdmin(req, res, 'link-error', 400); }
+  // Checked again here, after the waits above and with nothing awaited before the use is recorded: two requests holding the same link
+  // cannot both pass, and a link that ran out while we waited does not start a session.
+  if (usedLinks.has(d.n) || d.x < Date.now()) { log('auth_verify', { ok: false, reason: 'link_used_or_expired' }); return sendAdmin(req, res, 'link-error', 400); }
   usedLinks.set(d.n, d.x);
   log('auth_verify', { ok: true, joined: !!d.j });
   res.writeHead(303, { ...SECURITY, Location: homeOf(d.e), 'Cache-Control': 'no-store', 'Set-Cookie': sessionCookie(sealAuth(SESSION_KEY, { e: d.e, x: Date.now() + SESSION_TTL, k: 's' }), SESSION_TTL) });

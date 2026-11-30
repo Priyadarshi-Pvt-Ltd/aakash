@@ -61,7 +61,7 @@ CREATE UNIQUE INDEX IF NOT EXISTS orders_edition ON orders(mode, product, editio
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 const COUNTED = `('paid','packed','shipped','delivered')`;
 
-export async function openStore({ url, schema, log = () => {}, retryDelays = [0, 2000, 5000, 10000] }) {
+export async function openStore({ url, schema, log = () => {}, retryDelays = [0, 2000, 5000, 10000], prepareMs = 15000 }) {
   if (!url) { log('store', { state: 'off', reason: 'DATABASE_URL not set' }); return null; }
   // Loaded only when there is a database to talk to, so a missing driver can never stop the site itself from starting.
   let pg; try { pg = (await import('pg')).default; } catch { log('store_unavailable', { reason: 'driver_missing' }); return null; }
@@ -71,8 +71,11 @@ export async function openStore({ url, schema, log = () => {}, retryDelays = [0,
   const clean = e => { let m = String(e && e.message || e); try { const u = new URL(url); for (const s of [url, u.password && decodeURIComponent(u.password), u.password]) if (s) m = m.split(s).join('[hidden]'); } catch {} return m.slice(0, 160); };
   const lockKey = 'ap-schema|' + (schema || 'public');
   // A slow or unreachable database must never take the public site down: after a few tries the shop just stays off.
+  // Every step is bounded twice: by the server (statement_timeout, which also ends a wait for the schema lock) and by the client
+  // (query_timeout), so a database that accepts the connection but never answers cannot hold the site's start-up.
   const prepare = async () => {
-    const c = new pg.Client({ connectionString: url, connectionTimeoutMillis: 4000, types });
+    const c = new pg.Client({ connectionString: url, connectionTimeoutMillis: 4000, statement_timeout: prepareMs, query_timeout: prepareMs + 3000, types });
+    c.on('error', () => {}); // a connection dropped mid-way surfaces through the query; the retry loop handles it
     await c.connect();
     try {
       await c.query('SELECT pg_advisory_lock(hashtext($1))', [lockKey]); // two servers starting together do not race to create the tables
@@ -80,7 +83,7 @@ export async function openStore({ url, schema, log = () => {}, retryDelays = [0,
         if (schema) { await c.query(`CREATE SCHEMA IF NOT EXISTS ${schema}`); await c.query(`SET search_path TO ${schema}`); }
         await c.query(SCHEMA);
       } finally { await c.query('SELECT pg_advisory_unlock(hashtext($1))', [lockKey]).catch(() => {}); }
-    } finally { await c.end().catch(() => {}); }
+    } finally { await Promise.race([c.end().catch(() => {}), sleep(1500)]); } // never wait on a stuck socket to close
   };
   let pool = null, last = null;
   for (const [i, wait] of retryDelays.entries()) {
@@ -90,7 +93,7 @@ export async function openStore({ url, schema, log = () => {}, retryDelays = [0,
       pool = new pg.Pool({ connectionString: url, max: 10, idleTimeoutMillis: 30000, connectionTimeoutMillis: 5000, statement_timeout: 15000, idle_in_transaction_session_timeout: 30000, types,
         ...(schema ? { options: `-c search_path=${schema}` } : {}) });
       pool.on('error', e => log('store_error', { code: e.code || null })); // an idle connection dropped by the server: the pool replaces it
-      await pool.query('SELECT 1 FROM orders LIMIT 1');
+      await pool.query('SELECT 1 FROM orders LIMIT 1'); await pool.query('SELECT key FROM settings LIMIT 1'); // the first reads the shop makes, inside the bounded retry
       break;
     } catch (e) {
       last = e;
@@ -136,16 +139,18 @@ export async function openStore({ url, schema, log = () => {}, retryDelays = [0,
       // Units that count against a limited edition: everything paid or in fulfilment, plus checkouts still within their hold.
       unitsTaken: async (product, holdSince) => (await one(`SELECT COALESCE(SUM(qty), 0) AS n FROM orders WHERE mode = $1 AND product = $2 AND (status IN ${COUNTED} OR (status = 'pending' AND created_at >= $3))`, [mode, product, holdSince])).n,
       unitsSold: async product => (await one(`SELECT COALESCE(SUM(qty), 0) AS n FROM orders WHERE mode = $1 AND product = $2 AND status IN ${COUNTED}`, [mode, product])).n,
+      // `extra.from` is the status the caller checked the move against: if the order has changed since, nothing is written and the
+      // answer is false (two admin requests at once cannot both apply). Without it the write is unconditional.
       setStatus: (id, status, extra = {}) => self.tx(async t => {
         const stamp = { packed: 'packed_at', shipped: 'shipped_at', delivered: 'delivered_at', cancelled: 'cancelled_at' }[status];
+        const o = (await t.q('SELECT status, edition_no FROM orders WHERE id = $1 FOR UPDATE', [id])).rows[0];
+        if (!o || (extra.from !== undefined && o.status !== extra.from)) return false;
         // A cancelled box gives its number back, so reservations and numbering always count the same boxes.
-        if (status === 'cancelled') {
-          const o = await one2(t, 'SELECT edition_no FROM orders WHERE id = $1 FOR UPDATE', [id]);
-          if (o && o.edition_no) { await t.q('UPDATE orders SET edition_no = NULL WHERE id = $1', [id]); await t.logOrder(id, 'number_released', '#' + o.edition_no); }
-        }
+        if (status === 'cancelled' && o.edition_no) { await t.q('UPDATE orders SET edition_no = NULL WHERE id = $1', [id]); await t.logOrder(id, 'number_released', '#' + o.edition_no); }
         await t.q(`UPDATE orders SET status = $2, updated_at = $3${stamp ? `, ${stamp} = COALESCE(${stamp}, $3)` : ''}, courier = COALESCE($4::text, courier), tracking = COALESCE($5::text, tracking), note = COALESCE($6::text, note) WHERE id = $1`,
           [id, status, Date.now(), extra.courier ?? null, extra.tracking ?? null, extra.note ?? null]);
         if (extra.notify) await t.queue(id, extra.notify);
+        return true;
       }),
       logOrder: (orderId, kind, detail = '') => run('INSERT INTO order_log (order_id, at, kind, detail) VALUES ($1, $2, $3, $4)', [orderId, Date.now(), kind, String(detail).slice(0, 500)]),
       orderLog: orderId => all('SELECT at, kind, detail FROM order_log WHERE order_id = $1 ORDER BY id', [orderId]),
@@ -158,14 +163,25 @@ export async function openStore({ url, schema, log = () => {}, retryDelays = [0,
       // Never given up on: after the backoff reaches its cap, an unsent email is retried every few hours, and the admin
       // can retry it at once from the order.
       due: now => all('SELECT * FROM outbox WHERE sent_at IS NULL AND next_at <= $1 ORDER BY next_at, id LIMIT 20', [now]),
-      retryNow: (orderId, kind) => count('UPDATE outbox SET next_at = $1, attempts = 0 WHERE order_id = $2 AND kind = $3 AND sent_at IS NULL', [Date.now(), orderId, kind]),
+      // A review by the author ("Send now") clears the "sending" mark too, which is what lets a held email go out.
+      retryNow: (orderId, kind) => count('UPDATE outbox SET next_at = $1, attempts = 0, last_status = CASE WHEN last_status = -1 THEN NULL ELSE last_status END WHERE order_id = $2 AND kind = $3 AND sent_at IS NULL', [Date.now(), orderId, kind]),
+      // Marked just before a send (status -1, "sending"), and not due again for `holdMs`: a second pass or server cannot send it
+      // at the same moment, and an email that was accepted but never recorded as sent is recognisable later.
+      outboxClaim: (id, holdMs) => run('UPDATE outbox SET last_status = -1, next_at = $1 WHERE id = $2', [Date.now() + holdMs, id]),
       outboxSent: (id, status) => run('UPDATE outbox SET sent_at = $1, last_status = $2, attempts = attempts + 1 WHERE id = $3', [Date.now(), status, id]),
       outboxFailed: (id, status, attempts, base = 60e3) => run('UPDATE outbox SET attempts = attempts + 1, last_status = $1, next_at = $2 WHERE id = $3', [status, Date.now() + Math.min(6 * 3600e3, base * 2 ** Math.min(attempts, 20)), id]),
       outboxOf: orderId => all('SELECT kind, attempts, sent_at, last_status FROM outbox WHERE order_id = $1 ORDER BY id', [orderId]),
       // ---- letters ----
       letter: orderId => one('SELECT * FROM letters WHERE order_id = $1', [orderId]),
-      saveLetter: (orderId, letterMode, body, sendCopy) => run(`INSERT INTO letters (order_id, mode, body, send_copy, updated_at) VALUES ($1, $2, $3, $4, $5)
-        ON CONFLICT (order_id) DO UPDATE SET mode = EXCLUDED.mode, body = EXCLUDED.body, send_copy = EXCLUDED.send_copy, updated_at = EXCLUDED.updated_at`, [orderId, letterMode, body, sendCopy ? 1 : 0, Date.now()]),
+      // Saved only while the order is still paid. The share lock on the order row means a status change cannot slip in between the
+      // check and the write (the change waits for this to finish, or this sees the new status); false means "no longer paid".
+      saveLetter: (orderId, letterMode, body, sendCopy) => self.tx(async t => {
+        const o = (await t.q('SELECT status FROM orders WHERE id = $1 FOR SHARE', [orderId])).rows[0];
+        if (!o || o.status !== 'paid') return false;
+        await t.q(`INSERT INTO letters (order_id, mode, body, send_copy, updated_at) VALUES ($1, $2, $3, $4, $5)
+          ON CONFLICT (order_id) DO UPDATE SET mode = EXCLUDED.mode, body = EXCLUDED.body, send_copy = EXCLUDED.send_copy, updated_at = EXCLUDED.updated_at`, [orderId, letterMode, body, sendCopy ? 1 : 0, Date.now()]);
+        return true;
+      }),
       letterCopySent: orderId => run('UPDATE letters SET copy_sent_at = $1 WHERE order_id = $2', [Date.now(), orderId]),
       // Letters are kept only as long as they are needed to pack the box, plus a grace period.
       purgeLetters: olderThan => count(`UPDATE letters SET body = NULL, purged_at = $1 WHERE purged_at IS NULL AND body IS NOT NULL AND order_id IN

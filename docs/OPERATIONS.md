@@ -147,7 +147,8 @@ Public identifiers in the repository (Turnstile site key, Kit form and tag ids) 
 ## 5b. Shop, collector's letters and partners
 
 > **Switches (since the settings page):** the author controls the features at **`/admin/settings`**, stored in the
-> database and applied at once. `content/shop.json` only holds the defaults.
+> database and applied at once on the server that saved them; any other running server process picks them up within a minute
+> (the site runs as one replica, so this only matters while a deploy overlaps the old one). `content/shop.json` only holds the defaults.
 > - **Shop pages** (`visible`): `/book/buy` and `/book/collectors-edition` are public as a showcase. Off: visitors are
 >   sent to `/book`; the author can still preview.
 > - **Partner programme** (`join`): anyone can join at `/partners`. The account is created only after the emailed link
@@ -188,7 +189,7 @@ them, and place orders only with `rzp_test_` keys (with live keys the preview is
   `order_oversold_error` and flagged in the author's alert, to refund or fulfil. Cancelling a numbered order releases its number; the next paid box takes the lowest free number.
 - **Emails**: confirmation to the buyer (with their private order link), new-order alert to `CONTACT_TO`, a tracking
   email when an order is marked shipped. These are written to an outbox in the same transaction as the change and
-  retried with backoff (fixed idempotency keys, capped at a few hours, never abandoned) until Resend accepts them; the order detail shows their state and has **Send now**. Also:
+  retried with backoff (fixed idempotency keys, capped at a few hours, never abandoned) until Resend accepts them; the order detail shows their state and has **Send now**. Resend remembers an idempotency key for 24 hours, so an email that was marked "sending" and is still unsent after 20 hours is not sent again by itself (it could already have been delivered): the log says `outbox_needs_review` with the order; check the order, then press **Send now**. Also:
   the letter copy on request and partner invitations.
 - **Letters** (Collector's Box only): written after payment on the order page; unticked or empty = the generic letter
   from Aakash; "email me a copy" sends their text to them; editable until the order is packed; the text is deleted
@@ -223,7 +224,7 @@ them, and place orders only with `rzp_test_` keys (with live keys the preview is
 
 ## 6. Recovery procedures
 
-**Bad deploy.** Railway → Deployments → previous `SUCCESS` deployment → *Redeploy* (or *Rollback*). Orders are in the database, so a rollback does not touch them. Then open a PR
+**Bad deploy.** Railway → Deployments → previous `SUCCESS` deployment → *Redeploy* (or *Rollback*). Roll back only to a build that reads PostgreSQL: an older build from before the PostgreSQL change reads `DATA_DIR/shop.sqlite`, so it cannot settle or email orders that exist only in PostgreSQL (a customer could pay and never be confirmed). Before any such rollback, turn Checkout off in `/admin/settings` and reconcile Razorpay payments against `/admin/orders`, or fix forward instead. Orders are in the database, so a rollback does not touch them. Then open a PR
 that reverts the faulty commit, so `main` matches what is running.
 
 **Site down / health check failing.** Check Railway deploy logs for `server_error`, then Cloudflare (DNS records

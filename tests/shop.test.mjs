@@ -6,7 +6,12 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { startMocks, startServer, build, ROOT } from './helpers.mjs';
+import pg from 'pg';
+import { startMocks, startServer, build, ROOT, TEST_DB, dbName, dropSchema } from './helpers.mjs';
+import { openStore } from '../src/store.mjs';
+import { createShop, loadShopConfig } from '../src/shop.mjs';
+
+const sleep = ms => new Promise(r => setTimeout(r, ms));
 
 const AUTH_SECRET = 'test-auth-secret-0123456789abcdefghijklmnop', KEY_SECRET = 'rzp_test_secret', HOOK_SECRET = 'rzp_hook_secret';
 const ORIGIN = 'https://aakashpriyadarshi.com', ADMIN = 'author@aakashpriyadarshi.com';
@@ -618,4 +623,107 @@ test('partners: codes requested at the same moment cannot go past the partner’
   assert.equal((await call('POST', '/api/admin/payout', { partner_id: 'x', amount: 5 }, { cookie: ADMIN_COOKIE() })).status, 400);
   const co = await call('POST', '/api/shop/checkout', buyer({ name: 'Nul\u0000Name', email: 'nul@example.com' }));
   assert.ok(co.status === 200 || co.status === 400, 'a NUL character in a field is dropped or refused, never a 500: ' + co.status);
+});
+
+test('sign-in: one link confirmed several times at the same moment starts one session', async () => {
+  const email = 'twin-link@example.com';
+  assert.equal((await call('POST', '/api/admin/partner', { name: 'Twin Link', email, invite: false }, { cookie: ADMIN_COOKIE() })).status, 200);
+  assert.equal((await call('POST', '/api/auth/request', { email, turnstile: 'login:tok' })).status, 200);
+  const t = new URL(mocks.state.resend.sent.find(m => m.body.to[0] === email).body.text.match(/https:\/\/\S+\/login\/verify\?t=\S+/)[0]).searchParams.get('t');
+  const verify = () => fetch(srv.url + '/api/auth/verify', { method: 'POST', redirect: 'manual', headers: { 'Content-Type': 'application/x-www-form-urlencoded', Origin: ORIGIN, 'X-Real-IP': nextIp() }, body: new URLSearchParams({ t }).toString() });
+  // Hold the partners table so every request is parked at the "may this address sign in?" lookup, all having already seen the link unused.
+  const db = new pg.Client({ connectionString: TEST_DB, options: `-c search_path=${dbName(tmp)}` }); await db.connect();
+  let rs;
+  try {
+    await db.query('BEGIN'); await db.query('LOCK TABLE partners IN ACCESS EXCLUSIVE MODE');
+    const all = Promise.all([verify(), verify(), verify()]);
+    await sleep(400); await db.query('COMMIT');
+    rs = await all;
+  } finally { await db.query('ROLLBACK').catch(() => {}); await db.end(); }
+  assert.deepEqual(rs.map(r => r.status).sort(), [303, 400, 400], 'exactly one of them gets a session');
+});
+
+test('admin: two status changes sent at the same moment cannot both apply', async () => {
+  const run = async i => {
+    const o = await buy({ email: `flip${i}@example.com` });
+    const as = b => call('POST', '/api/admin/order', { id: o.order, ...b }, { cookie: ADMIN_COOKIE() });
+    assert.equal((await as({ status: 'packed' })).status, 200);
+    const rs = await Promise.all([as({ status: 'shipped', tracking: 'TRK' + i }), as({ status: 'paid' })]); // both read "packed" first
+    assert.equal(rs.filter(r => r.status === 200).length, 1, JSON.stringify(rs.map(r => r.status)));
+    assert.ok(rs.filter(r => r.status !== 200).every(r => r.status === 409 || r.status === 400));
+    const d = (await call('GET', '/api/admin/order?id=' + o.order, undefined, { cookie: ADMIN_COOKIE() })).j;
+    const shipped = d.order.status === 'shipped';
+    assert.equal(!!d.outbox.find(x => x.kind === 'shipped'), shipped, 'a shipping email is queued only for an order that did ship');
+  };
+  await Promise.all([0, 1, 2, 3].map(run));
+});
+
+test('store: a letter is saved only while the order is paid, even while the order is being packed at that moment', async () => {
+  const schema = dbName('letter-lock-' + Date.now() + Math.random());
+  const store = await openStore({ url: TEST_DB, schema, retryDelays: [0] });
+  try {
+    const mk = async id => { await store.insertOrder({ id, access: 'a', now: Date.now(), product: 'collector', qty: 1, unit: 1, subtotal: 1, discount: 0, shipping: 0, total: 1, commission: 0, name: 'N', email: 'n@example.com', phone: '1', addr1: 'a', city: 'c', state: 's', pincode: '1', country: 'India' });
+      await store.q("UPDATE orders SET status = 'paid' WHERE id = $1", [id]); };
+    await mk('AP-LOCKAA'); await mk('AP-LOCKBB');
+    assert.equal(await store.saveLetter('AP-LOCKBB', 'personal', 'Dear reader', false), true, 'saved while paid');
+    // the author's change to "packed" is under way: it holds the order until it commits
+    let locked, release; const held = new Promise(r => locked = r), go = new Promise(r => release = r);
+    const packing = store.tx(async t => { await t.q('SELECT 1 FROM orders WHERE id = $1 FOR UPDATE', ['AP-LOCKAA']); locked(); await go; await t.q("UPDATE orders SET status = 'packed' WHERE id = $1", ['AP-LOCKAA']); });
+    await held;
+    let done = false; const saving = store.saveLetter('AP-LOCKAA', 'personal', 'Too late', false).then(r => { done = true; return r; });
+    await sleep(300); assert.equal(done, false, 'the save waits for the status change instead of slipping past it');
+    release(); await packing;
+    assert.equal(await saving, false, 'the order is packed by the time the save looks, so nothing is written');
+    assert.equal(await store.letter('AP-LOCKAA'), undefined);
+  } finally { await store.close(); await dropSchema(schema); }
+});
+
+test('store: a database that holds the schema lock cannot hold up start-up for ever', async () => {
+  const schema = dbName('prep-lock-' + Date.now() + Math.random());
+  const blocker = new pg.Client({ connectionString: TEST_DB }); await blocker.connect();
+  await blocker.query('SELECT pg_advisory_lock(hashtext($1))', ['ap-schema|' + schema]);
+  const logs = [], t0 = Date.now();
+  try {
+    const store = await openStore({ url: TEST_DB, schema, retryDelays: [0], prepareMs: 400, log: (type, o) => logs.push({ type, ...o }) });
+    assert.equal(store, null, 'gives up (the shop stays off)'); assert.ok(Date.now() - t0 < 10000, 'in a few seconds, not never');
+    assert.ok(logs.some(l => l.type === 'store_unavailable' && l.reason === 'connect_failed'));
+  } finally { await blocker.end(); await dropSchema(schema).catch(() => {}); }
+});
+
+test('shop: if the first read of the saved settings fails, the shop starts off and the site still starts', async () => {
+  const logs = []; let closed = false;
+  const store = { settings: async () => { const e = new Error('connection terminated'); e.code = '57P01'; throw e; }, close: async () => { closed = true; }, setMode() {} };
+  const shop = await createShop({ cfg: loadShopConfig(ROOT), store, site: { book: {} }, IS_PROD: true, CANONICAL: { origin: ORIGIN }, SECURITY: {}, log: (type, o) => logs.push({ type, ...o }), env: (k, d = '') => d, ADMIN_EMAILS: new Set([ADMIN]) });
+  assert.equal(shop.state().store, false); assert.equal(shop.state().on, false); assert.equal(closed, true, 'the dead pool is closed');
+  assert.ok(logs.some(l => l.type === 'store_unavailable' && l.reason === 'settings_read_failed'));
+});
+
+test('shop: a change saved by another server process reaches this one within the refresh interval', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ap-shop-refresh-'));
+  const s2 = await startServer(env({ DATA_DIR: dir, SETTINGS_REFRESH_MS: 200 })), prev = srv; srv = s2;
+  const db = new pg.Client({ connectionString: TEST_DB, options: `-c search_path=${dbName(dir)}` });
+  try {
+    assert.equal((await call('GET', '/api/shop/config')).j.join, false);
+    await db.connect(); await db.query("INSERT INTO settings (key, value, updated_at) VALUES ('join', 'true', $1) ON CONFLICT (key) DO UPDATE SET value = 'true'", [Date.now()]);
+    let on = false; for (let i = 0; i < 40 && !on; i++) { await sleep(100); on = (await call('GET', '/api/shop/config')).j.join === true; }
+    assert.equal(on, true);
+  } finally { await db.end(); srv = prev; await s2.stop(); }
+});
+
+test('shop: an email whose send may already have been accepted is not sent again by itself after 20 hours; "Send now" releases it', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ap-shop-hold-'));
+  const s2 = await startServer(env({ DATA_DIR: dir, OUTBOX_RETRY_MS: 3600e3 })), prev = srv; srv = s2;
+  const db = new pg.Client({ connectionString: TEST_DB, options: `-c search_path=${dbName(dir)}` });
+  try {
+    mocks.state.resend.failTimes = 1000;
+    const o = await buy({ email: 'held@example.com' }); await sleep(700); // the first attempts fail and are pushed an hour out
+    await db.connect();
+    // as if the provider had accepted this one 21 hours ago and the record of it was lost
+    await db.query("UPDATE outbox SET last_status = -1, next_at = $1 WHERE order_id = $2 AND kind = 'paid_buyer'", [Date.now() - 21 * 3600e3 + 15 * 60e3, o.order]);
+    mocks.state.resend.failTimes = 0; await sleep(1200); // several passes (every 250 ms)
+    assert.equal(mocks.state.resend.sent.filter(m => m.body.to[0] === 'held@example.com').length, 0, 'not sent again by itself');
+    assert.equal(s2.logs.filter(l => l.type === 'outbox_needs_review' && l.order === o.order).length, 1, 'reported once');
+    const r = await call('POST', '/api/admin/outbox/retry', { id: o.order, kind: 'paid_buyer' }, { cookie: ADMIN_COOKIE() });
+    assert.equal(r.status, 200); assert.equal(mocks.state.resend.sent.filter(m => m.body.to[0] === 'held@example.com').length, 1, 'sent once the author asks');
+  } finally { await db.end(); srv = prev; await s2.stop(); }
 });

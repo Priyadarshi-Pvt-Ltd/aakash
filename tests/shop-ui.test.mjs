@@ -270,6 +270,31 @@ test('Collector’s Edition page: scrolling lifts the lid and brings every keeps
   await ctx.close();
 });
 
+test('admin settings page: with storage connected the notice stays hidden; without it, or when the request fails, it names DATABASE_URL and locks the switches', async () => {
+  const ok = await open('/admin/settings', { cookieFor: ADMIN });
+  await ok.page.waitForFunction(() => document.querySelector('[data-state=visible]').textContent.length > 0);
+  assert.equal(await ok.page.isHidden('[data-set-storage]'), true, 'nothing to warn about while storage works');
+  assert.equal(await ok.page.isDisabled('[data-set=join]'), false);
+  await ok.ctx.close();
+  const locked = async (page, why) => {
+    await page.waitForFunction(() => !document.querySelector('[data-set-storage]').hidden);
+    const note = await page.textContent('[data-set-storage]');
+    assert.match(note, /DATABASE_URL/, why); assert.doesNotMatch(note, /DATA_DIR/, why);
+    for (const k of ['visible', 'join', 'checkout']) assert.equal(await page.isDisabled(`[data-set=${k}]`), true, `${why}: ${k} cannot be switched`);
+  };
+  // no database connected at all
+  const off = await startServer({ ADMIN_EMAILS: ADMIN, AUTH_SECRET: SECRET, DATA_DIR: '' });
+  try {
+    const ctx = await browser.newContext(); await ctx.addCookies([{ name: 'ap_admin', value: session(ADMIN), url: off.url }]);
+    const page = await ctx.newPage(); await page.goto(off.url + '/admin/settings');
+    await locked(page, 'storage off'); await ctx.close();
+  } finally { await off.stop(); }
+  // the settings request itself fails
+  const c2 = await browser.newContext(); await c2.addCookies([{ name: 'ap_admin', value: session(ADMIN), url: srv.url }]);
+  const p2 = await c2.newPage(); await p2.route('**/api/admin/settings', r => r.fulfill({ status: 500, contentType: 'application/json', body: '{"error":"x"}' }));
+  await p2.goto(srv.url + '/admin/settings'); await locked(p2, 'request failed'); await c2.close();
+});
+
 test('admin settings page: a switch saves at once and shows what checkout still needs', async () => {
   const { ctx, page, errors } = await open('/admin/settings', { cookieFor: ADMIN });
   await page.waitForFunction(() => document.querySelector('[data-state=visible]').textContent.length > 0);

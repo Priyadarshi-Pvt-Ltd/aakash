@@ -33,7 +33,12 @@ export function sameMailbox(a, b) {
   const x = norm(a); return !!x && x === norm(b);
 }
 export async function createShop(ctx) {
-  const { cfg, store, site, IS_PROD, CANONICAL, SECURITY, log, json, readJson, str, bool, num, fail, originOk, limited, clientIp, sendMail, turnstileOk, BOT_MSG, escHtml, sha, call, sendPrivate, sendNotFound, MAIL_TO } = ctx;
+  const { cfg, site, IS_PROD, CANONICAL, SECURITY, log, json, readJson, str, bool, num, fail, originOk, limited, clientIp, sendMail, turnstileOk, BOT_MSG, escHtml, sha, call, sendPrivate, sendNotFound, MAIL_TO } = ctx;
+  let { store } = ctx;
+  // The first read of the saved settings is part of start-up, not of the first request: if the database has gone away since it was
+  // opened, the shop starts off (and says so) instead of the whole site failing to start.
+  let boot = {};
+  if (store) { try { boot = await store.settings(); } catch (e) { log('store_unavailable', { reason: 'settings_read_failed', code: e.code || null }); await store.close().catch(() => {}); store = null; } }
   const RZP_ID = ctx.env('RAZORPAY_KEY_ID'), RZP_SECRET = ctx.env('RAZORPAY_KEY_SECRET'), RZP_HOOK = ctx.env('RAZORPAY_WEBHOOK_SECRET');
   const RZP_API = ctx.env('RAZORPAY_API_BASE', 'https://api.razorpay.com');
   const payReady = !!(store && RZP_ID && RZP_SECRET);
@@ -47,8 +52,12 @@ export async function createShop(ctx) {
   const DIRECT = cfg.products.filter(p => p.kind === 'direct');
   const DEFAULTS = JSON.parse(JSON.stringify({ visible: !!cfg.visible, checkout: !!cfg.enabled, join: !!P.open, shipDays: cfg.shipDays ?? null, returnDays: cfg.returnDays ?? null,
     products: Object.fromEntries(DIRECT.map(p => [p.id, { price: p.price ?? null, shipping: p.shipping ?? null, contentsConfirmed: p.contents ? p.contentsConfirmed === true : null }])) }));
-  async function applySettings() {
-    const o = store ? await store.settings() : {};
+  // One refresh at a time: each read starts only after the previous one has been applied, so an older snapshot can never land after a
+  // newer one and put a switch back. `snapshot` is a read that has already been made (start-up).
+  let applying = Promise.resolve();
+  const applySettings = snapshot => (applying = applying.catch(() => {}).then(() => applyOnce(snapshot)));
+  async function applyOnce(snapshot) {
+    const o = snapshot || (store ? await store.settings() : {});
     const pick = (k, d) => o[k] === undefined || o[k] === null ? d : o[k];
     cfg.visible = !!pick('visible', DEFAULTS.visible); cfg.enabled = !!pick('checkout', DEFAULTS.checkout); P.open = !!pick('join', DEFAULTS.join);
     cfg.shipDays = pick('shipDays', DEFAULTS.shipDays); cfg.returnDays = pick('returnDays', DEFAULTS.returnDays);
@@ -56,7 +65,7 @@ export async function createShop(ctx) {
       p.price = pick(p.id + '.price', d.price); p.shipping = pick(p.id + '.shipping', d.shipping);
       if (p.contents) p.contentsConfirmed = !!pick(p.id + '.contentsConfirmed', d.contentsConfirmed); }
   }
-  await applySettings();
+  await applySettings(boot);
   // Everything that must be true before real orders can be taken. Checkout stays off, whatever the switch says, until this is empty.
   const blockers = () => [
     ...(cfg.visible ? [] : ['Shop pages are switched off, so nobody can reach the checkout.']),
@@ -77,7 +86,8 @@ export async function createShop(ctx) {
   const joinOpen = () => !!(store && showcase() && P.open);
   const termsReady = () => cfg.shipDays > 0 && cfg.returnDays > 0;
   const HOLD = (cfg.holdMinutes || 30) * 60e3;
-  const RETRY_MS = Number(ctx.env('OUTBOX_RETRY_MS', '60000')) || 60000, FLUSH_MS = Number(ctx.env('OUTBOX_INTERVAL_MS', '120000')) || 120000; // shorter only in tests
+  const RETRY_MS = Number(ctx.env('OUTBOX_RETRY_MS', '60000')) || 60000, FLUSH_MS = Number(ctx.env('OUTBOX_INTERVAL_MS', '120000')) || 120000, SETTINGS_MS = Number(ctx.env('SETTINGS_REFRESH_MS', '60000')) || 60000; // shorter only in tests
+  const CLAIM_MS = 15 * 60e3, HOLD_AFTER_MS = 20 * 3600e3; // an email is not sent again by itself after 20 hours: Resend remembers a key for 24
   const retailerUrl = name => ((site.book.retailers || []).find(r => r.name === name) || {}).url || '';
 
   const isPartner = async email => !!(store && (await store.partnerByEmail(email) || {}).active);
@@ -237,6 +247,12 @@ export async function createShop(ctx) {
     return null;
   }
   let flushing = null;
+  const held = new Set(); // emails already reported as waiting for review, so the log says it once
+  // Accepted by the provider: write that down, trying again briefly if the database hiccups. If it still cannot be written, the row
+  // stays marked "sending" and is not sent again by itself after the provider's key has expired (see HOLD_AFTER_MS).
+  async function recordSent(id, status) {
+    for (let i = 0; ; i++) { try { return await store.outboxSent(id, status); } catch (e) { if (i >= 2) throw e; await new Promise(r => setTimeout(r, 300 * (i + 1))); } }
+  }
   // One pass at a time. A caller arriving mid-pass waits for it and then runs its own pass, so anything queued or
   // retried meanwhile (e.g. "Send now") is always attempted.
   function flush() {
@@ -246,8 +262,13 @@ export async function createShop(ctx) {
       for (const row of await store.due(Date.now())) {
         const order = await store.order(row.order_id), mail = order && emailFor(row.kind, order);
         if (!mail) { await store.outboxSent(row.id, 0); continue; }
+        // "Sending" was written when this send began (next_at is then claim time + CLAIM_MS). Still unsent long after that means the
+        // provider may have accepted it and the record failed: sending it again under a key the provider has forgotten would deliver
+        // a second copy, so it waits for the author ("Send now" after checking the order) and is reported.
+        if (row.last_status === -1 && Date.now() - (row.next_at - CLAIM_MS) > HOLD_AFTER_MS) { if (!held.has(row.id)) { held.add(row.id); log('outbox_needs_review', { order: row.order_id, kind: row.kind }); } continue; }
+        await store.outboxClaim(row.id, CLAIM_MS);
         const r = await sendMail({ ...mail, idem: sha(row.kind + '|' + row.order_id) });
-        if (r.ok) await store.outboxSent(row.id, r.status); else { await store.outboxFailed(row.id, r.status || 0, row.attempts, RETRY_MS); log('outbox_retry', { order: row.order_id, kind: row.kind, attempts: row.attempts + 1 }); }
+        if (r.ok) await recordSent(row.id, r.status); else { await store.outboxFailed(row.id, r.status || 0, row.attempts, RETRY_MS); log('outbox_retry', { order: row.order_id, kind: row.kind, attempts: row.attempts + 1 }); }
       }
     })().finally(() => { flushing = null; });
     return flushing;
@@ -334,7 +355,8 @@ export async function createShop(ctx) {
     if ([...body].length > L.maxChars) return json(res, 400, { error: `Please keep the letter under ${L.maxChars} characters.` });
     // An unticked box or an empty letter means the generic letter from Aakash.
     if (mode !== 'personal' || !body) { mode = 'generic'; body = ''; sendCopy = false; }
-    await store.saveLetter(o.id, mode, body || null, sendCopy);
+    // The check above is only a quick answer; this write checks again, in the same step as the save.
+    if (!await store.saveLetter(o.id, mode, body || null, sendCopy)) return json(res, 409, { error: 'Your box is already being packed, so the letter can no longer be changed.' });
     await store.logOrder(o.id, 'letter', mode);
     let copy = 'none';
     if (sendCopy) {
@@ -471,8 +493,9 @@ export async function createShop(ctx) {
         if (status !== o.status && !(NEXT[o.status] || []).includes(status)) return json(res, 400, { error: `An order that is ${o.status} can't become ${status}.` });
         const tracking = typeof b.tracking === 'string' && b.tracking.trim() ? b.tracking.trim().slice(0, 80) : null; // anything else keeps the stored number
         if (status === 'shipped' && !(tracking || o.tracking)) return json(res, 400, { error: 'Add the tracking number before marking it shipped.' });
-        await store.setStatus(o.id, status, { courier: typeof b.courier === 'string' ? b.courier.trim().slice(0, 60) : null, tracking, note: typeof b.note === 'string' ? b.note.slice(0, 500) : null,
+        const moved = await store.setStatus(o.id, status, { from: o.status, courier: typeof b.courier === 'string' ? b.courier.trim().slice(0, 60) : null, tracking, note: typeof b.note === 'string' ? b.note.slice(0, 500) : null,
           ...(status === 'shipped' && o.status !== 'shipped' ? { notify: 'shipped' } : {}) });
+        if (!moved) return json(res, 409, { error: 'This order changed while you were updating it. Reload it and try again.' });
         if (status !== o.status) await store.logOrder(o.id, 'status', `${o.status} → ${status}`);
         const now = await store.order(o.id);
         if (status === 'shipped' && o.status !== 'shipped') await flush();
@@ -598,6 +621,9 @@ export async function createShop(ctx) {
     const tick = () => flush().catch(e => log('outbox_flush_error', { msg: String(e.message).slice(0, 160) }));
     setTimeout(sweep, 30e3).unref(); setInterval(sweep, 86400e3).unref();
     setTimeout(tick, Math.min(10e3, FLUSH_MS)).unref(); setInterval(tick, FLUSH_MS).unref(); // owed emails: retried with backoff
+    // A change saved through another server process (a deploy overlapping the old one, say) reaches this one within a minute.
+    const refresh = () => applySettings().catch(e => log('settings_refresh_error', { msg: String(e.message).slice(0, 160) }));
+    setInterval(refresh, SETTINGS_MS).unref();
   }
   return { handle, roleOf, isPartner, join, joinOpen, shopOn, payReady, state: () => ({ visible: showcase(), join: joinOpen(), store: !!store, payments: payReady, mode: MODE, webhook: !!RZP_HOOK, on: shopOn() }) };
 }
