@@ -460,6 +460,16 @@ test('admin settings: the payment smoke test runs from its button and lists each
   assert.ok(items.length >= 3 && items.every(x => x.startsWith('1 ✓')), items.join(' | '));
   assert.match(await page.locator('[data-smoke-out]').innerText(), /Everything works/);
   assert.equal(await btn.isDisabled(), false, 'the button is usable again afterwards');
+  // While a run is in progress, a settings save that re-renders the page must not re-enable the button.
+  let release; const held = new Promise(r => { release = r; });
+  await page.route('**/api/admin/payments/smoke', async route => { await held; await route.continue(); });
+  await btn.click();
+  await page.locator('[data-smoke-out] [role=status]').waitFor();
+  const sw = page.locator('label.adm-switch', { has: page.locator('[data-set="join"]') }); await sw.click(); await page.waitForTimeout(400);
+  assert.equal(await page.locator('[data-smoke-run=razorpay]').isDisabled(), true, 'still disabled after the settings re-render');
+  release(); await page.locator('[data-smoke-ok]').waitFor({ timeout: 15000 });
+  assert.equal(await page.locator('[data-smoke-run=razorpay]').isDisabled(), false);
+  await sw.click(); await page.waitForTimeout(400); // put the switch back
   assert.equal((await page.content()).includes(KEY_SECRET), false);
   assert.deepEqual(errors, []); await ctx.close();
 });

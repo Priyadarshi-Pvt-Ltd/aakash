@@ -27,7 +27,7 @@ export async function startMocks() {
     resend: { verified: true, failTimes: 0, sent: [], delayMs: 0, gate: null, started: 0, onStart: null },
     turnstile: { success: true, action: null, hostname: '127.0.0.1', status: 200 },
     razorpay: { orders: [], fail: 0, payments: new Map() }, // payments: id → { order_id, amount, status }, registered by tests
-    stripe: { sessions: new Map(), fail: 0, onExpire: null } // Checkout Sessions by id; tests set payment_status to 'paid'
+    stripe: { sessions: new Map(), fail: 0, onExpire: null, garbleGet: false } // Checkout Sessions by id; tests set payment_status to 'paid'
   };
   let nextId = 1000;
   const server = http.createServer(async (req, res) => {
@@ -92,6 +92,7 @@ export async function startMocks() {
     if (sp && req.method === 'GET') {
       state.calls.push({ svc: 'stripe', method: req.method, path: p, headers: req.headers });
       const sess = state.stripe.sessions.get(sp[1]);
+      if (state.stripe.garbleGet) { res.writeHead(200, { 'Content-Type': 'application/json' }); return res.end('<html>not json'); }
       return sess ? send(200, sess) : send(404, { error: { type: 'invalid_request_error', message: 'No such checkout.session' } });
     }
     // Resend
@@ -162,7 +163,7 @@ export async function startMocks() {
   });
   await new Promise(r => server.listen(0, '127.0.0.1', r));
   const base = `http://127.0.0.1:${server.address().port}`;
-  return { state, base, close: () => new Promise(r => server.close(r)), reset() { state.calls.length = 0; state.kit.subscribers.clear(); state.kit.staleList.clear(); Object.assign(state.kit, { byIdGate: null, byIdGateSkip: 0, failNext: [], authFail: false, tagFail: false, lookupFail: false, fieldFail: false, listPages: null, delayMs: 0, inflightList: 0, maxInflightList: 0 }); Object.assign(state.resend, { verified: true, failTimes: 0, sent: [], delayMs: 0, gate: null, started: 0, onStart: null }); Object.assign(state.turnstile, { success: true, action: null, hostname: '127.0.0.1', status: 200 }); state.razorpay.orders.length = 0; state.razorpay.fail = 0; state.razorpay.payments.clear(); state.stripe.sessions.clear(); state.stripe.fail = 0; state.stripe.onExpire = null; } };
+  return { state, base, close: () => new Promise(r => server.close(r)), reset() { state.calls.length = 0; state.kit.subscribers.clear(); state.kit.staleList.clear(); Object.assign(state.kit, { byIdGate: null, byIdGateSkip: 0, failNext: [], authFail: false, tagFail: false, lookupFail: false, fieldFail: false, listPages: null, delayMs: 0, inflightList: 0, maxInflightList: 0 }); Object.assign(state.resend, { verified: true, failTimes: 0, sent: [], delayMs: 0, gate: null, started: 0, onStart: null }); Object.assign(state.turnstile, { success: true, action: null, hostname: '127.0.0.1', status: 200 }); state.razorpay.orders.length = 0; state.razorpay.fail = 0; state.razorpay.payments.clear(); state.stripe.sessions.clear(); state.stripe.fail = 0; state.stripe.onExpire = null; state.stripe.garbleGet = false; } };
 }
 
 // Start src/server.mjs on a free port. Returns { url, port, logs, stop }.

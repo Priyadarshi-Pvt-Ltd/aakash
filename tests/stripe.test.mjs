@@ -348,6 +348,13 @@ test('smoke test: says what is wrong when the webhook never arrives, is signed w
   const made = r.j.steps.find(x => x.name === 'Create a payment page');
   assert.equal(made.ok, false); assert.match(made.detail, /Stripe refused \(500\)/); assert.match(made.detail, /Checkout Sessions: Write/);
   assert.equal(r.j.steps.some(x => x.name === 'Webhook comes back signed'), false, 'stops at the first failure');
+  // Stripe answers 200 but with something unreadable: that is a failed read-back, and the whole test fails.
+  mocks.reset(); mocks.state.stripe.garbleGet = true; mocks.state.stripe.onExpire = sendHook(srv, HOOK);
+  r = await runSmoke(srv, 'stripe-test');
+  const back = r.j.steps.find(x => x.name === 'Read it back');
+  assert.equal(back.ok, false); assert.match(back.detail, /unreadable/);
+  assert.equal(r.j.ok, false, 'an unreadable answer is never a pass');
+  assert.ok(r.j.steps.every(x => typeof x.ok === 'boolean'));
 });
 
 test('smoke test: with sandbox and live keys, each test uses its own key and expects its own webhook secret', async () => {

@@ -303,13 +303,15 @@
       }).join('');
     };
     // Payment smoke test: one button per connected provider; each result lists its steps with a tick or a cross.
+    var smokeBusy = false; // a run is in progress: buttons stay disabled even if the settings re-render them
     var renderSmoke = function (d) {
       var box = $('[data-smoke-btns]'); if (!box || !d.smokeTargets) return;
       $('[data-smoke-none]').hidden = d.smokeTargets.length > 0;
-      box.innerHTML = d.smokeTargets.map(function (t) { return '<button type="button" class="btn btn-ghost" data-smoke-run="' + esc(t.id) + '">Test ' + esc(t.label) + '</button>'; }).join(' ');
+      box.innerHTML = d.smokeTargets.map(function (t) { return '<button type="button" class="btn btn-ghost" data-smoke-run="' + esc(t.id) + '"' + (smokeBusy ? ' disabled' : '') + '>Test ' + esc(t.label) + '</button>'; }).join(' ');
     };
     document.addEventListener('click', function (e) {
-      var b = e.target.closest && e.target.closest('[data-smoke-run]'); if (!b) return;
+      var b = e.target.closest && e.target.closest('[data-smoke-run]'); if (!b || smokeBusy) return;
+      smokeBusy = true;
       var out = $('[data-smoke-out]'), all = document.querySelectorAll('[data-smoke-run]');
       Array.prototype.forEach.call(all, function (x) { x.disabled = true; });
       out.innerHTML = '<p class="muted" role="status">Testing ' + esc(b.textContent.replace(/^Test /, '')) + '… this can take up to half a minute.</p>';
@@ -318,7 +320,7 @@
         out.innerHTML = '<div class="adm-smoke-result" data-smoke-ok="' + (r.j.ok ? '1' : '0') + '"><p><b>' + (r.j.ok ? '✓ Everything works.' : '✗ Something needs fixing.') + '</b></p><ul>' +
           r.j.steps.map(function (s) { return '<li data-ok="' + (s.ok ? '1' : '0') + '"><span aria-hidden="true">' + (s.ok ? '✓' : '✗') + '</span> <b>' + esc(s.name) + '</b>: ' + esc(s.detail) + '</li>'; }).join('') + '</ul></div>';
       }).catch(function () { out.innerHTML = '<p class="form-status err" role="alert">The test could not run. Please try again.</p>'; })
-        .then(function () { Array.prototype.forEach.call(document.querySelectorAll('[data-smoke-run]'), function (x) { x.disabled = false; }); });
+        .then(function () { smokeBusy = false; Array.prototype.forEach.call(document.querySelectorAll('[data-smoke-run]'), function (x) { x.disabled = false; }); });
     });
     var renderS = function (d) {
       $('[data-set-storage]').hidden = d.storage;

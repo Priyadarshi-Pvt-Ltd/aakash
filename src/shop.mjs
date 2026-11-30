@@ -436,8 +436,9 @@ export async function createShop(ctx) {
     ...(isLiveKey(STRIPE_LIVE_KEY) ? [{ id: 'stripe-live', label: 'Stripe live (nothing is charged)' }] : []),
     ...(RZP_ID ? [{ id: 'razorpay', label: 'Razorpay' + (/^rzp_live_/.test(RZP_ID) ? ' live (nothing is charged)' : ' test') }] : [])];
   async function smoke(target) {
-    const steps = [], step = (name, ok, detail) => { steps.push({ name, ok, detail }); return ok; };
-    const done = () => ({ target, ok: steps.every(x => x.ok !== false), steps, at: Date.now() });
+    // Every step is a strict pass or fail: an unreadable answer (ok but no data) is a fail, never a pass.
+    const steps = [], step = (name, ok, detail) => { ok = ok === true; steps.push({ name, ok, detail }); return ok; };
+    const done = () => ({ target, ok: steps.length > 0 && steps.every(x => x.ok === true), steps, at: Date.now() });
     if (target === 'stripe-test' || target === 'stripe-live') {
       const env = target === 'stripe-live' ? 'live' : 'test';
       const key = env === 'live' ? (isLiveKey(STRIPE_LIVE_KEY) ? STRIPE_LIVE_KEY : '') : (STRIPE_TEST_KEY || (STRIPE_LIVE_KEY && !isLiveKey(STRIPE_LIVE_KEY) ? STRIPE_LIVE_KEY : ''));
@@ -456,9 +457,11 @@ export async function createShop(ctx) {
       if (!step('Create a payment page', !!sess, sess ? `Stripe accepted the key and the product (₹1 test page ${sess.id.slice(0, 14)}…).`
         : `Stripe refused (${made.status || 'no answer'}): ${scrub(made.data && made.data.error && made.data.error.message) || 'no details'}. Check the key has Checkout Sessions: Write and the product exists in this ${env === 'live' ? 'live account' : 'sandbox'}.`)) return done();
       const back = await stripe('GET', '/v1/checkout/sessions/' + sess.id, null, null, key);
-      step('Read it back', back.ok && back.data && back.data.id === sess.id && back.data.amount_total === 100, back.ok ? 'Stripe returned the same page for ₹1.' : `Lookup failed (${back.status}).`);
+      const backOk = !!(back.ok && back.data && back.data.id === sess.id && back.data.amount_total === 100);
+      step('Read it back', backOk, backOk ? 'Stripe returned the same page for ₹1.' : back.ok ? 'Stripe answered, but not with this page for ₹1 (an unreadable or different answer).' : `Lookup failed (${back.status}).`);
       const closed = await stripe('POST', `/v1/checkout/sessions/${sess.id}/expire`, {}, null, key);
-      step('Close it again', closed.ok && closed.data && closed.data.status === 'expired', closed.ok ? 'Closed: nobody can pay on it.' : `Could not close it (${closed.status}); it expires by itself in 31 minutes.`);
+      const closedOk = !!(closed.ok && closed.data && closed.data.status === 'expired');
+      step('Close it again', closedOk, closedOk ? 'Closed: nobody can pay on it.' : `Could not confirm it closed (${closed.status}); it expires by itself in 31 minutes.`);
       if (!step('Webhook secret', !!hook, hook ? `${hookVar} is set.` : `${hookVar} is not set in Railway.`)) return done();
       // Closing the page makes Stripe send checkout.session.expired to the webhook: wait for it, signed with this environment's secret.
       const until = Date.now() + SMOKE_WAIT_MS;
@@ -477,7 +480,8 @@ export async function createShop(ctx) {
       const ord = r.ok && r.data && typeof r.data.id === 'string' ? r.data : null;
       if (!step('Create a payment order', !!ord, ord ? 'Razorpay accepted the keys (₹1 order, unpaid; it is never charged).' : `Razorpay refused (${r.status || 'no answer'}): ${scrub(r.data && r.data.error && r.data.error.description) || 'no details'}.`)) return done();
       const back = await call(RZP_API, 'GET', '/v1/orders/' + ord.id, null, rzpAuth(), { label: 'razorpay', retries: 0 });
-      step('Read it back', back.ok && back.data && back.data.id === ord.id, back.ok ? 'Razorpay returned the same order.' : `Lookup failed (${back.status}).`);
+      const backOk = !!(back.ok && back.data && back.data.id === ord.id);
+      step('Read it back', backOk, backOk ? 'Razorpay returned the same order.' : back.ok ? 'Razorpay answered, but not with this order.' : `Lookup failed (${back.status}).`);
       step('Webhook secret', !!RZP_HOOK, RZP_HOOK ? 'RAZORPAY_WEBHOOK_SECRET is set. Razorpay sends events only for payments, so the test order on /book/buy checks it end to end.' : 'RAZORPAY_WEBHOOK_SECRET is not set in Railway.');
       return done();
     }
