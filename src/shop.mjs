@@ -131,6 +131,7 @@ export async function createShop(ctx) {
   // so with Stripe connected the hold always outlasts the page (plus two minutes): a unit stays reserved for as long as it can be paid for.
   const BASE_HOLD = (cfg.holdMinutes || 30) * 60e3;
   const STRIPE_TTL = Math.min(86000, Math.max(31 * 60, Math.ceil(BASE_HOLD / 1000))); // seconds; Stripe allows 30 minutes to 24 hours
+  const SMOKE_WAIT_MS = Math.max(1000, Number(ctx.env('SMOKE_WEBHOOK_WAIT_MS', '') || 20000));
   const HOLD = stripeKeys ? Math.max(BASE_HOLD, (STRIPE_TTL + 120) * 1000) : BASE_HOLD;
   const RETRY_MS = Number(ctx.env('OUTBOX_RETRY_MS', '60000')) || 60000, FLUSH_MS = Number(ctx.env('OUTBOX_INTERVAL_MS', '120000')) || 120000, SETTINGS_MS = Number(ctx.env('SETTINGS_REFRESH_MS', '60000')) || 60000; // shorter only in tests
   const CLAIM_MS = 15 * 60e3, HOLD_AFTER_MS = 20 * 3600e3; // an email is not sent again by itself after 20 hours: Resend remembers a key for 24
@@ -398,16 +399,19 @@ export async function createShop(ctx) {
   // Stripe webhook: the Stripe-Signature header is t=<seconds>,v1=<hex HMAC of "t.body">; events older than five minutes are refused.
   async function stripeWebhook(req, res) {
     // The sandbox and the live account each have their own endpoint at this address, signed with their own secret.
-    const hooks = [STRIPE_LIVE_HOOK, STRIPE_TEST_HOOK].filter(Boolean);
+    const hooks = [['live', STRIPE_LIVE_HOOK], ['test', STRIPE_TEST_HOOK]].filter(x => x[1]);
     if (!store || !hooks.length) { res.writeHead(404, SECURITY); return res.end(); }
     let raw; try { raw = await readRaw(req); } catch { res.writeHead(413, SECURITY); return res.end(); }
     const parts = String(req.headers['stripe-signature'] || '').split(',').map(x => x.trim().split('='));
     const ts = String((parts.find(x => x[0] === 't') || [])[1] || ''), t = /^\d{1,12}$/.test(ts) ? Number(ts) : 0, sigs = parts.filter(x => x[0] === 'v1').map(x => x[1] || '');
-    const wants = hooks.map(h => crypto.createHmac('sha256', h).update(`${ts}.`).update(raw).digest('hex'));
-    if (!(t > 0) || Math.abs(Date.now() / 1000 - t) > 300 || !sigs.some(x => wants.some(w => safeEq(w, x)))) { log('webhook_rejected', { provider: 'stripe' }); res.writeHead(400, SECURITY); return res.end(); }
+    const wants = hooks.map(([env, h]) => [env, crypto.createHmac('sha256', h).update(`${ts}.`).update(raw).digest('hex')]);
+    const signedBy = (wants.find(([, w]) => sigs.some(x => safeEq(w, x))) || [])[0];
+    if (!(t > 0) || Math.abs(Date.now() / 1000 - t) > 300 || !signedBy) { hookSeen.rejected = Date.now(); log('webhook_rejected', { provider: 'stripe' }); res.writeHead(400, SECURITY); return res.end(); }
+    hookSeen[signedBy] = Date.now();
     let evt; try { evt = JSON.parse(raw.toString('utf8')); } catch { res.writeHead(400, SECURITY); return res.end(); }
     const s = evt.data && evt.data.object;
     if (s && s.object === 'checkout.session' && typeof s.id === 'string') {
+      if (s.metadata && s.metadata.smoke) { hookSeen.sessions.set(s.id, { env: signedBy, type: evt.type, at: Date.now() }); res.writeHead(200, SECURITY); return res.end(); } // an admin smoke test, never an order
       const o = await store.orderByRzp(s.id);
       if (evt.type === 'checkout.session.completed' || evt.type === 'checkout.session.async_payment_succeeded') {
         const v = o && stripePaid({ ok: true, data: s }, o);
@@ -419,6 +423,65 @@ export async function createShop(ctx) {
       }
     }
     res.writeHead(200, SECURITY); res.end();
+  }
+
+  /* ---------- payment smoke test (admin) ----------
+     Checks a provider end to end without charging anyone and without touching orders or stock: the key works, the product
+     exists, a payment page can be made, read back and closed, and (Stripe) the webhook comes back signed with the right
+     secret. What it reports never includes a key or secret. */
+  const hookSeen = { live: 0, test: 0, rejected: 0, sessions: new Map() };
+  const scrub = m => String(m || '').replace(/\b(sk|rk|pk|whsec)_[A-Za-z0-9_*]+/g, '[key]').replace(/rzp_(test|live)_[A-Za-z0-9]+/g, '[key]').slice(0, 300);
+  const smokeTargets = () => [
+    ...(STRIPE_TEST_RAW || STRIPE_LIVE_KEY && !isLiveKey(STRIPE_LIVE_KEY) ? [{ id: 'stripe-test', label: 'Stripe sandbox' }] : []),
+    ...(isLiveKey(STRIPE_LIVE_KEY) ? [{ id: 'stripe-live', label: 'Stripe live (nothing is charged)' }] : []),
+    ...(RZP_ID ? [{ id: 'razorpay', label: 'Razorpay' + (/^rzp_live_/.test(RZP_ID) ? ' live (nothing is charged)' : ' test') }] : [])];
+  async function smoke(target) {
+    const steps = [], step = (name, ok, detail) => { steps.push({ name, ok, detail }); return ok; };
+    const done = () => ({ target, ok: steps.every(x => x.ok !== false), steps, at: Date.now() });
+    if (target === 'stripe-test' || target === 'stripe-live') {
+      const env = target === 'stripe-live' ? 'live' : 'test';
+      const key = env === 'live' ? (isLiveKey(STRIPE_LIVE_KEY) ? STRIPE_LIVE_KEY : '') : (STRIPE_TEST_KEY || (STRIPE_LIVE_KEY && !isLiveKey(STRIPE_LIVE_KEY) ? STRIPE_LIVE_KEY : ''));
+      const keyVar = env === 'live' ? 'STRIPE_SECRET_KEY' : STRIPE_TEST_RAW ? 'STRIPE_TEST_SECRET_KEY' : 'STRIPE_SECRET_KEY';
+      const hookVar = env === 'live' ? 'STRIPE_WEBHOOK_SECRET' : STRIPE_TEST_RAW ? 'STRIPE_TEST_WEBHOOK_SECRET' : 'STRIPE_WEBHOOK_SECRET';
+      const hook = env === 'live' ? STRIPE_LIVE_HOOK : STRIPE_TEST_RAW ? STRIPE_TEST_HOOK : STRIPE_LIVE_HOOK;
+      if (env === 'test' && testSlotLive) { step('Sandbox key', false, 'STRIPE_TEST_SECRET_KEY holds a live key. Put a sandbox key (sk_test_/rk_test_) there.'); return done(); }
+      if (!step(env === 'live' ? 'Live key' : 'Sandbox key', !!key && stripeBaseOk, key ? `${keyVar} is set (${env === 'live' ? 'live' : 'sandbox'}).` : `${keyVar} is not set in Railway.`)) return done();
+      const product = (cfg.byId.collector || DIRECT[0] || {}).stripeProduct;
+      if (!step('Product in this Stripe account', !!product, product ? `Uses catalog product ${product}.` : 'No Stripe product is configured for the Collector’s Box.')) return done();
+      const made = await stripe('POST', '/v1/checkout/sessions', { mode: 'payment', client_reference_id: 'smoke-' + Date.now(),
+        line_items: [{ quantity: 1, price_data: { currency: cfg.currency.toLowerCase(), unit_amount: 100, product } }],
+        metadata: { smoke: '1' }, success_url: CANONICAL.origin + '/admin/settings', cancel_url: CANONICAL.origin + '/admin/settings',
+        expires_at: Math.floor(Date.now() / 1000) + 31 * 60 }, null, key);
+      const sess = made.ok && made.data && typeof made.data.id === 'string' ? made.data : null;
+      if (!step('Create a payment page', !!sess, sess ? `Stripe accepted the key and the product (₹1 test page ${sess.id.slice(0, 14)}…).`
+        : `Stripe refused (${made.status || 'no answer'}): ${scrub(made.data && made.data.error && made.data.error.message) || 'no details'}. Check the key has Checkout Sessions: Write and the product exists in this ${env === 'live' ? 'live account' : 'sandbox'}.`)) return done();
+      const back = await stripe('GET', '/v1/checkout/sessions/' + sess.id, null, null, key);
+      step('Read it back', back.ok && back.data && back.data.id === sess.id && back.data.amount_total === 100, back.ok ? 'Stripe returned the same page for ₹1.' : `Lookup failed (${back.status}).`);
+      const closed = await stripe('POST', `/v1/checkout/sessions/${sess.id}/expire`, {}, null, key);
+      step('Close it again', closed.ok && closed.data && closed.data.status === 'expired', closed.ok ? 'Closed: nobody can pay on it.' : `Could not close it (${closed.status}); it expires by itself in 31 minutes.`);
+      if (!step('Webhook secret', !!hook, hook ? `${hookVar} is set.` : `${hookVar} is not set in Railway.`)) return done();
+      // Closing the page makes Stripe send checkout.session.expired to the webhook: wait for it, signed with this environment's secret.
+      const until = Date.now() + SMOKE_WAIT_MS;
+      let seen = null;
+      while (Date.now() < until && !(seen = hookSeen.sessions.get(sess.id))) await new Promise(ok => setTimeout(ok, 250));
+      // hookSeen records which variable's secret matched ('live' = STRIPE_WEBHOOK_SECRET, 'test' = STRIPE_TEST_WEBHOOK_SECRET).
+      const slot = hookVar === 'STRIPE_TEST_WEBHOOK_SECRET' ? 'test' : 'live', other = slot === 'test' ? 'STRIPE_WEBHOOK_SECRET' : 'STRIPE_TEST_WEBHOOK_SECRET';
+      if (seen) step('Webhook comes back signed', seen.env === slot, seen.env === slot ? `Stripe’s ${seen.type} arrived and its signature matched ${hookVar}.` : `It arrived signed with ${other} instead: the two webhook secrets are swapped.`);
+      else step('Webhook comes back signed', false, (hookSeen.rejected > Date.now() - SMOKE_WAIT_MS - 5000 ? `An event arrived but its signature didn’t match: copy the endpoint’s signing secret into ${hookVar} again.` : `No event arrived within ${Math.round(SMOKE_WAIT_MS / 1000)} seconds.`) +
+        ` In this ${env === 'live' ? 'live account' : 'sandbox'}, the endpoint must be ${SITE}/api/shop/stripe-webhook with checkout.session.expired among its events.`);
+      return done();
+    }
+    if (target === 'razorpay') {
+      if (!step('Razorpay keys', rzpKeys, rzpKeys ? 'RAZORPAY_KEY_ID and RAZORPAY_KEY_SECRET are set.' : 'RAZORPAY_KEY_ID and RAZORPAY_KEY_SECRET must both be set (and RAZORPAY_API_BASE, if set, must be https).')) return done();
+      const r = await call(RZP_API, 'POST', '/v1/orders', { amount: 100, currency: cfg.currency, receipt: 'smoke-' + Date.now(), notes: { smoke: '1' } }, rzpAuth(), { label: 'razorpay', retries: 0 });
+      const ord = r.ok && r.data && typeof r.data.id === 'string' ? r.data : null;
+      if (!step('Create a payment order', !!ord, ord ? 'Razorpay accepted the keys (₹1 order, unpaid; it is never charged).' : `Razorpay refused (${r.status || 'no answer'}): ${scrub(r.data && r.data.error && r.data.error.description) || 'no details'}.`)) return done();
+      const back = await call(RZP_API, 'GET', '/v1/orders/' + ord.id, null, rzpAuth(), { label: 'razorpay', retries: 0 });
+      step('Read it back', back.ok && back.data && back.data.id === ord.id, back.ok ? 'Razorpay returned the same order.' : `Lookup failed (${back.status}).`);
+      step('Webhook secret', !!RZP_HOOK, RZP_HOOK ? 'RAZORPAY_WEBHOOK_SECRET is set. Razorpay sends events only for payments, so the test order on /book/buy checks it end to end.' : 'RAZORPAY_WEBHOOK_SECRET is not set in Railway.');
+      return done();
+    }
+    return null;
   }
 
   const rzpAuth = () => ({ Authorization: 'Basic ' + Buffer.from(RZP_ID + ':' + RZP_SECRET).toString('base64') });
@@ -602,12 +665,12 @@ export async function createShop(ctx) {
     { id: 'prices', title: 'Prices and shipping', done: DIRECT.every(p => typeof p.price === 'number' && p.price >= 1 && typeof p.shipping === 'number' && p.shipping >= 0), steps: ['Fill in the Prices section below and save.'] },
     { id: 'contents', title: 'Collector’s Box contents confirmed', done: DIRECT.every(p => !p.contents || p.contentsConfirmed), steps: ['Tick the confirmation under the Collector’s Box price once the list matches the real box.'] },
     { id: 'terms', title: 'Shop terms numbers', done: termsReady(), steps: ['Set the days to dispatch and the days to report damage below. The terms page goes public once both are set.'] },
-    { id: 'test', title: 'A test order', done: null, steps: ['With test keys, open the shop preview (/book/buy) while signed in and buy the Collector’s Box.',
+    { id: 'test', title: 'A test order', done: null, steps: ['First run the payment smoke test below: it checks the key, the product and the webhook without an order.', 'With test keys, open the shop preview (/book/buy) while signed in and buy the Collector’s Box.',
       'Stripe test card: 4242 4242 4242 4242, any future date, any CVC. Razorpay shows its own test options.', 'Check the order in Orders, the two emails, and the letter page for a Collector’s Box.'] },
     { id: 'live', title: 'Going live', done: payReady && MODE === 'live' && shopOn(), steps: ['For Stripe, create the Collector’s Box catalog product with the same ID in the live account, check the live key and live webhook secret are set, then add STRIPE_MODE = live in Railway (the sandbox keys can stay).',
       'Then turn on Checkout above. Real orders start straight away.'] }
   ];
-  const settingsView = () => ({ provider: PROVIDER, providerName: PROVIDER_NAME, setup: setup(), visible: !!cfg.visible, checkout: !!cfg.enabled, join: !!P.open, shipDays: cfg.shipDays ?? null, returnDays: cfg.returnDays ?? null,
+  const settingsView = () => ({ smokeTargets: smokeTargets(), provider: PROVIDER, providerName: PROVIDER_NAME, setup: setup(), visible: !!cfg.visible, checkout: !!cfg.enabled, join: !!P.open, shipDays: cfg.shipDays ?? null, returnDays: cfg.returnDays ?? null,
     products: DIRECT.map(p => ({ id: p.id, name: p.name, price: p.price ?? null, shipping: p.shipping ?? null, contentsConfirmed: p.contents ? !!p.contentsConfirmed : null, contents: p.contents || null })),
     blockers: blockers(), selling: shopOn(), joinWorking: joinOpen(), storage: !!store, mode: MODE, previewPay });
   async function admin(req, res, url) {
@@ -729,6 +792,13 @@ export async function createShop(ctx) {
         await applySettings();
         log('admin_settings', { visible: cfg.visible, checkout: cfg.enabled, join: P.open, on: shopOn() });
         return json(res, 200, settingsView());
+      }
+      if (p === 'payments/smoke') {
+        if (limited('smoke', 20, 60 * 60e3)) return json(res, 429, { error: 'That’s enough tests for this hour. Try again later.' });
+        if (!smokeTargets().some(x => x.id === b.target)) return json(res, 400, { error: 'Nothing to test there: its keys are not set in Railway.' });
+        const r = await smoke(b.target);
+        log('payments_smoke', { target: r.target, ok: r.ok, failed: r.steps.filter(x => x.ok === false).map(x => x.name) });
+        return json(res, 200, r);
       }
       if (p === 'outbox/retry') {
         const n = await store.retryNow(String(b.id || ''), String(b.kind || ''));

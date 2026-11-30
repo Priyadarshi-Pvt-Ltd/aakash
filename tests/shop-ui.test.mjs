@@ -446,3 +446,20 @@ test('admin settings: the setup checklist shows each step, which Railway variabl
   assert.match(await page.locator('[data-setup-left]').innerText(), /1 step left|All set/);
   assert.deepEqual(errors, []); await ctx.close();
 });
+
+test('admin settings: the payment smoke test runs from its button and lists each step with a tick or a cross', async () => {
+  const { ctx, page, errors } = await open('/admin/settings', { cookieFor: ADMIN });
+  const btn = page.locator('[data-smoke-run=razorpay]');
+  await btn.waitFor();
+  assert.match(await btn.textContent(), /Test Razorpay test/);
+  assert.equal(await page.locator('[data-smoke-none]').isHidden(), true);
+  await btn.click();
+  await page.locator('[data-smoke-ok]').waitFor({ timeout: 15000 });
+  assert.equal(await page.locator('[data-smoke-ok]').getAttribute('data-smoke-ok'), '1');
+  const items = await page.$$eval('[data-smoke-out] li', l => l.map(x => x.dataset.ok + ' ' + x.textContent));
+  assert.ok(items.length >= 3 && items.every(x => x.startsWith('1 ✓')), items.join(' | '));
+  assert.match(await page.locator('[data-smoke-out]').innerText(), /Everything works/);
+  assert.equal(await btn.isDisabled(), false, 'the button is usable again afterwards');
+  assert.equal((await page.content()).includes(KEY_SECRET), false);
+  assert.deepEqual(errors, []); await ctx.close();
+});

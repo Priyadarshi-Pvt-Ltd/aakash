@@ -1287,6 +1287,9 @@ ${sw('checkout', 'Checkout', 'Take real orders and payments for the Collector’
 <h2 class="h3 adm-h" id="setup">Setup checklist <small class="muted" data-setup-left></small></h2>
 <p class="muted adm-note">How to connect what isn't on yet. Keys go only into Railway (website service → Variables), never into emails or chats; Railway redeploys the site by itself after a change.</p>
 <div class="adm-setup" data-setup></div>
+<h2 class="h3 adm-h" id="smoke">Payment smoke test</h2>
+<p class="muted adm-note">Checks each connected payment provider end to end without charging anyone or creating an order: the key, the product, a ₹1 payment page made and closed again, and (Stripe) that the webhook comes back with the right signature. Takes up to half a minute.</p>
+<div class="adm-smoke" data-smoke><p class="muted" data-smoke-none hidden>No payment keys are set in Railway yet, so there is nothing to test.</p><div class="adm-smoke-btns" data-smoke-btns></div><div data-smoke-out aria-live="polite"></div></div>
 <h2 class="h3 adm-h">Prices</h2>
 <form class="adm-form" data-set-prices novalidate><div data-price-fields></div>
 <h2 class="h3 adm-h">Shop terms</h2>

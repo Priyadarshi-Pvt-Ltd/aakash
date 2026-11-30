@@ -27,7 +27,7 @@ export async function startMocks() {
     resend: { verified: true, failTimes: 0, sent: [], delayMs: 0, gate: null, started: 0, onStart: null },
     turnstile: { success: true, action: null, hostname: '127.0.0.1', status: 200 },
     razorpay: { orders: [], fail: 0, payments: new Map() }, // payments: id → { order_id, amount, status }, registered by tests
-    stripe: { sessions: new Map(), fail: 0 } // Checkout Sessions by id; tests set payment_status to 'paid'
+    stripe: { sessions: new Map(), fail: 0, onExpire: null } // Checkout Sessions by id; tests set payment_status to 'paid'
   };
   let nextId = 1000;
   const server = http.createServer(async (req, res) => {
@@ -50,6 +50,12 @@ export async function startMocks() {
       const o = { id: 'order_' + (state.razorpay.orders.length + 1) + Date.now().toString(36), entity: 'order', amount: body.amount, currency: body.currency, receipt: body.receipt, status: 'created' };
       state.razorpay.orders.push(o); return send(200, o);
     }
+    const ro = p.match(/^\/razorpay\/v1\/orders\/(order_[A-Za-z0-9]+)$/);
+    if (ro && req.method === 'GET') {
+      state.calls.push({ svc: 'razorpay', method: req.method, path: p, headers: req.headers });
+      const o = state.razorpay.orders.find(x => x.id === ro[1]);
+      return o ? send(200, o) : send(404, { error: { description: 'The id provided does not exist' } });
+    }
     const rp = p.match(/^\/razorpay\/v1\/payments\/(pay_[A-Za-z0-9]+)(\/capture)?$/);
     if (rp) {
       state.calls.push({ svc: 'razorpay', method: req.method, path: p, body });
@@ -70,8 +76,17 @@ export async function startMocks() {
       const qty = Number(form['line_items[0][quantity]']), unit = Number(form['line_items[0][price_data][unit_amount]']);
       const sess = { id, object: 'checkout.session', _idem: idem, url: 'https://checkout.stripe.com/c/pay/' + id, status: 'open', payment_status: 'unpaid', payment_intent: null,
         amount_total: qty * unit, currency: form['line_items[0][price_data][currency]'], client_reference_id: form.client_reference_id, customer_email: form.customer_email,
-        metadata: { order: form['metadata[order]'], product: form['metadata[product]'] }, success_url: form.success_url, cancel_url: form.cancel_url, expires_at: Number(form.expires_at) };
+        metadata: { order: form['metadata[order]'], product: form['metadata[product]'], smoke: form['metadata[smoke]'] }, success_url: form.success_url, cancel_url: form.cancel_url, expires_at: Number(form.expires_at) };
       state.stripe.sessions.set(id, sess); return send(200, sess);
+    }
+    const ex = p.match(/^\/stripe\/v1\/checkout\/sessions\/([A-Za-z0-9_]+)\/expire$/);
+    if (ex && req.method === 'POST') {
+      state.calls.push({ svc: 'stripe', method: req.method, path: p, headers: req.headers });
+      const sess = state.stripe.sessions.get(ex[1]);
+      if (!sess) return send(404, { error: { message: 'No such checkout.session' } });
+      sess.status = 'expired';
+      if (state.stripe.onExpire) setTimeout(() => state.stripe.onExpire(sess), 50); // like Stripe: the webhook follows shortly after
+      return send(200, sess);
     }
     const sp = p.match(/^\/stripe\/v1\/checkout\/sessions\/([A-Za-z0-9_]+)$/);
     if (sp && req.method === 'GET') {
@@ -147,7 +162,7 @@ export async function startMocks() {
   });
   await new Promise(r => server.listen(0, '127.0.0.1', r));
   const base = `http://127.0.0.1:${server.address().port}`;
-  return { state, base, close: () => new Promise(r => server.close(r)), reset() { state.calls.length = 0; state.kit.subscribers.clear(); state.kit.staleList.clear(); Object.assign(state.kit, { byIdGate: null, byIdGateSkip: 0, failNext: [], authFail: false, tagFail: false, lookupFail: false, fieldFail: false, listPages: null, delayMs: 0, inflightList: 0, maxInflightList: 0 }); Object.assign(state.resend, { verified: true, failTimes: 0, sent: [], delayMs: 0, gate: null, started: 0, onStart: null }); Object.assign(state.turnstile, { success: true, action: null, hostname: '127.0.0.1', status: 200 }); state.razorpay.orders.length = 0; state.razorpay.fail = 0; state.razorpay.payments.clear(); state.stripe.sessions.clear(); state.stripe.fail = 0; } };
+  return { state, base, close: () => new Promise(r => server.close(r)), reset() { state.calls.length = 0; state.kit.subscribers.clear(); state.kit.staleList.clear(); Object.assign(state.kit, { byIdGate: null, byIdGateSkip: 0, failNext: [], authFail: false, tagFail: false, lookupFail: false, fieldFail: false, listPages: null, delayMs: 0, inflightList: 0, maxInflightList: 0 }); Object.assign(state.resend, { verified: true, failTimes: 0, sent: [], delayMs: 0, gate: null, started: 0, onStart: null }); Object.assign(state.turnstile, { success: true, action: null, hostname: '127.0.0.1', status: 200 }); state.razorpay.orders.length = 0; state.razorpay.fail = 0; state.razorpay.payments.clear(); state.stripe.sessions.clear(); state.stripe.fail = 0; state.stripe.onExpire = null; } };
 }
 
 // Start src/server.mjs on a free port. Returns { url, port, logs, stop }.
