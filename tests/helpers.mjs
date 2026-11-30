@@ -178,7 +178,7 @@ export async function dropSchema(name) {
   const c = new pg.Client({ connectionString: TEST_DB }); await c.connect();
   try { await c.query(`DROP SCHEMA IF EXISTS ${name} CASCADE`); } finally { await c.end(); }
 }
-export async function startServer(rawEnv = {}) {
+export async function startServer(rawEnv = {}, tries = 3) {
   const { env, fresh } = await withDb(rawEnv);
   const port = 20000 + Math.floor(Math.random() * 20000);
   const child = spawn(process.execPath, [path.join(ROOT, 'src/server.mjs')], { cwd: ROOT, env: { ...process.env, PORT: String(port), KIT_RECONCILE: 'off', ...ISOLATE, ...Object.fromEntries(Object.entries(env).map(([k, v]) => [k, String(v).replaceAll('{PORT}', port)])) }, stdio: ['ignore', 'pipe', 'pipe'] });
@@ -186,7 +186,12 @@ export async function startServer(rawEnv = {}) {
   child.stdout.on('data', d => String(d).split('\n').filter(Boolean).forEach(l => { try { logs.push(JSON.parse(l)); } catch { logs.push({ raw: l }); } }));
   child.stderr.on('data', d => logs.push({ stderr: String(d) }));
   const url = `http://127.0.0.1:${port}`;
-  for (let i = 0; i < 100; i++) { try { const r = await fetch(url + '/healthz'); if (r.ok) break; } catch {} await new Promise(r => setTimeout(r, 50)); }
+  let exited = false; child.once('exit', () => { exited = true; });
+  for (let i = 0; i < 100 && !exited; i++) { try { const r = await fetch(url + '/healthz'); if (r.ok) break; } catch {} await new Promise(r => setTimeout(r, 50)); }
   await new Promise(r => setTimeout(r, 150)); // let startup checks (Resend domain, Turnstile) finish
-  return { url, port, logs, stop: async () => { await new Promise(r => { child.once('exit', r); child.kill('SIGTERM'); }); if (fresh) await dropSchema(fresh).catch(() => {}); } };
+  // The random port can be taken by another process: the server then exits at once. Try another port (the same env and schema).
+  if (exited) { if (fresh) await dropSchema(fresh).catch(() => {}); if (tries > 1) return startServer(rawEnv, tries - 1); throw new Error('server exited during start-up: ' + JSON.stringify(logs.slice(-5))); }
+  // A server that has already exited has nothing to wait for: stop() must never hang the test run.
+  const stop = async () => { if (child.exitCode === null && child.signalCode === null) await new Promise(r => { child.once('exit', r); child.kill('SIGTERM'); }); if (fresh) await dropSchema(fresh).catch(() => {}); };
+  return { url, port, logs, stop };
 }

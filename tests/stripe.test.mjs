@@ -206,3 +206,38 @@ test('stripe: a refused address for the unused provider does not stop the one in
     assert.equal(mocks.state.calls.some(x => x.svc === 'razorpay'), false);
   } finally { await s.stop(); await dropSchema(dbName(key)); }
 });
+
+// A refused address must stop confirmations of orders that already exist, too. 0.0.0.0 is not an allowed address, but it still reaches
+// the local mock: if a guard were missing, the request (and the key) would arrive there and be recorded.
+test('stripe and razorpay: after a restart with a non-HTTPS API address, an existing order is not confirmed and no request is sent', async () => {
+  const plain = mocks.base.replace('127.0.0.1', '0.0.0.0');
+  const sk = tmp + '-restart-s', rk = tmp + '-restart-r';
+  const rzp = { STRIPE_SECRET_KEY: '', STRIPE_WEBHOOK_SECRET: '', RAZORPAY_KEY_ID: 'rzp_test_rs', RAZORPAY_KEY_SECRET: 'rs_secret', RAZORPAY_WEBHOOK_SECRET: 'rs_hook' };
+  let s = null, r = null;
+  try {
+    // Stripe
+    s = await startServer(env({ DATA_DIR: sk }));
+    const c = (await call(s, 'POST', '/api/shop/checkout', buyer({ email: 'restart-s@example.com' }))).j, sess = markPaid(sessionOf(c));
+    await s.stop(); s = null;
+    s = await startServer(env({ DATA_DIR: sk, STRIPE_API_BASE: plain + '/stripe' }));
+    mocks.state.calls.length = 0;
+    const v = await call(s, 'POST', '/api/shop/confirm', { order: c.order, access: c.access, stripe_session: sess.id });
+    assert.equal(v.status, 400);
+    assert.equal((await call(s, 'GET', `/api/shop/order?o=${c.order}&k=${c.access}`)).j.status, 'pending');
+    assert.equal(mocks.state.calls.some(x => x.svc === 'stripe'), false, 'the Stripe key was not sent');
+    await s.stop(); s = null;
+    // Razorpay
+    r = await startServer(env({ ...rzp, DATA_DIR: rk, RAZORPAY_API_BASE: mocks.base + '/razorpay' }));
+    const o = (await call(r, 'POST', '/api/shop/checkout', buyer({ email: 'restart-r@example.com' }))).j;
+    assert.equal(o.provider, 'razorpay');
+    await r.stop(); r = null;
+    r = await startServer(env({ ...rzp, DATA_DIR: rk, RAZORPAY_API_BASE: plain + '/razorpay' }));
+    mocks.state.calls.length = 0;
+    const pay = 'pay_' + crypto.randomBytes(5).toString('hex');
+    mocks.state.razorpay.payments.set(pay, { order_id: o.rzp.order_id, amount: o.rzp.amount, status: 'captured' });
+    const sig = crypto.createHmac('sha256', 'rs_secret').update(`${o.rzp.order_id}|${pay}`).digest('hex');
+    const w = await call(r, 'POST', '/api/shop/confirm', { order: o.order, access: o.access, razorpay_order_id: o.rzp.order_id, razorpay_payment_id: pay, razorpay_signature: sig });
+    assert.equal(w.status, 202); assert.equal(w.j.status, 'pending');
+    assert.equal(mocks.state.calls.some(x => x.svc === 'razorpay'), false, 'the Razorpay keys were not sent');
+  } finally { await s?.stop(); await r?.stop(); await dropSchema(dbName(sk)); await dropSchema(dbName(rk)); }
+});
