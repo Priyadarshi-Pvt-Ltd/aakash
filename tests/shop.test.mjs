@@ -27,7 +27,8 @@ const nextIp = () => `198.51.100.${(ipn++ % 250) + 1}`;
 const shopCfg = () => {
   const c = JSON.parse(fs.readFileSync(path.join(ROOT, 'content/shop.json'), 'utf8'));
   c.enabled = true; c.partners.applicationsOpen = true; c.partners.open = false; c.shipDays = 3; c.returnDays = 7;
-  const hc = c.products.find(p => p.id === 'hardcover'); hc.price = 699; hc.shipping = 60;
+  // Keep the older multi-copy edition as a fixture for unnumbered orders and existing Razorpay behaviour.
+  Object.assign(c.products.find(p => p.id === 'hardcover'), { kind: 'direct', price: 699, shipping: 60, maxPerOrder: 3 });
   const cb = c.products.find(p => p.id === 'collector'); cb.price = 2499; cb.shipping = 0; cb.limit = 3; cb.contentsConfirmed = true;
   return c;
 };
@@ -607,24 +608,25 @@ test('admin settings: switches, prices and terms apply at once, survive a restar
     assert.equal((await call('GET', '/admin/settings', undefined, { cookie: ADMIN_COOKIE() })).status, 200);
     let v = (await set({ checkout: true })).j;
     assert.equal(v.checkout, true); assert.equal(v.selling, false, 'on, but waiting');
-    assert.ok(v.blockers.some(b => /Hardcover has no price/.test(b)) && v.blockers.some(b => /days to dispatch/.test(b)) && v.blockers.some(b => /contents are not confirmed/.test(b)));
+    assert.ok(v.blockers.some(b => /Collector's Box has no price/.test(b)) && v.blockers.some(b => /days to dispatch/.test(b)) && v.blockers.some(b => /contents are not confirmed/.test(b)));
     assert.equal((await call('GET', '/api/shop/config')).j.on, false);
     assert.equal((await fetch(s2.url + '/shop/terms')).status, 404, 'terms stay private until their numbers are set');
-    assert.equal((await set({ products: { hardcover: { price: 0 } } })).status, 400); assert.equal((await set({ shipDays: 0 })).status, 400);
+    assert.equal((await set({ products: { collector: { price: 0 } } })).status, 400); assert.equal((await set({ shipDays: 0 })).status, 400);
     // a rejected request changes nothing, now or after a restart
     assert.equal((await set({ visible: false, join: false, shipDays: 0 })).status, 400);
     v = (await call('GET', '/api/admin/settings', undefined, { cookie: ADMIN_COOKIE() })).j; assert.equal(v.visible, true); assert.equal(v.join, true);
     await s2.stop(); s2 = await startServer(env({ SHOP_CONFIG: f, DATA_DIR: dir })); srv = s2;
     v = (await call('GET', '/api/admin/settings', undefined, { cookie: ADMIN_COOKIE() })).j; assert.equal(v.visible, true); assert.equal(v.join, true);
-    v = (await set({ products: { hardcover: { price: 799, shipping: 0 }, collector: { price: 2999, shipping: 100, contentsConfirmed: true } }, shipDays: 4, returnDays: 7 })).j;
+    v = (await set({ products: { collector: { price: 2999, shipping: 100, contentsConfirmed: true } }, shipDays: 4, returnDays: 7 })).j;
     assert.deepEqual(v.blockers, []); assert.equal(v.selling, true);
+    assert.deepEqual(v.products.map(p => p.id), ['collector']);
     const cfg = (await call('GET', '/api/shop/config')).j;
-    assert.equal(cfg.on, true); assert.equal(cfg.products.find(p => p.id === 'hardcover').price, 79900);
+    assert.equal(cfg.on, true); assert.deepEqual(cfg.products.filter(p => p.buyable).map(p => p.id), ['collector']);
     assert.equal((await call('POST', '/api/shop/quote', { product: 'collector', qty: 1 })).j.total, 309900);
     const terms = await (await fetch(s2.url + '/shop/terms')).text();
     assert.match(terms, /within 4 working days/); assert.match(terms, /within 7 days of delivery/); assert.doesNotMatch(terms, /__|CONFIRM/);
     await s2.stop(); s2 = await startServer(env({ SHOP_CONFIG: f, DATA_DIR: dir })); srv = s2;
-    assert.equal((await call('GET', '/api/shop/config')).j.products.find(p => p.id === 'hardcover').price, 79900, 'kept across restarts');
+    assert.equal((await call('GET', '/api/shop/config')).j.products.find(p => p.id === 'collector').price, 299900, 'kept across restarts');
     // each switch on its own
     await set({ checkout: false });
     assert.equal((await call('GET', '/api/shop/config')).j.on, false); assert.equal((await fetch(s2.url + '/book/buy')).status, 200, 'still a showcase');

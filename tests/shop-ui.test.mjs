@@ -16,7 +16,7 @@ before(async () => {
   build();
   tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'ap-shopui-'));
   const c = JSON.parse(fs.readFileSync(path.join(ROOT, 'content/shop.json'), 'utf8'));
-  c.enabled = true; c.shipDays = 3; c.returnDays = 7; const hc = c.products.find(p => p.id === 'hardcover'); hc.price = 699; hc.shipping = 60;
+  c.enabled = true; c.shipDays = 3; c.returnDays = 7;
   const cb = c.products.find(p => p.id === 'collector'); cb.price = 2499; cb.shipping = 0; cb.contentsConfirmed = true;
   fs.writeFileSync(path.join(tmp, 'shop.json'), JSON.stringify(c));
   mocks = await startMocks();
@@ -72,18 +72,19 @@ async function pay(page) {
 test('buy page: four editions, retail ones link out, choosing one opens checkout with a live total', async () => {
   for (const width of [1280, 375]) {
     const { ctx, page, errors } = await open('/book/buy', { width, height: 860 });
-    await page.locator('.shop-card[data-format=hardcover] .btn-primary').waitFor();
+    await page.locator('.shop-card[data-format=collector] .btn-primary').waitFor();
     assert.deepEqual(await page.$$eval('.shop-card', c => c.map(x => x.dataset.format)), ['paperback', 'kindle', 'hardcover', 'collector']);
     assert.match(await page.locator('.shop-card[data-format=kindle] [data-price]').textContent(), /Coming soon/, 'no retailer link yet');
+    assert.match(await page.locator('.shop-card[data-format=hardcover] [data-price]').textContent(), /Coming soon/, 'the publisher listing is pending');
+    assert.equal(await page.locator('.shop-card button.btn-primary').count(), 1, 'only the Collector’s Box can be bought here');
     assert.match(await page.locator('.shop-card[data-format=collector]').innerText(), /100 of 100 left[\s\S]*|Candle/);
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true, 'no sideways scroll');
     await shot(page, 'buy-' + width);
-    await page.click('.shop-card[data-format=hardcover] .btn-primary');
+    await page.click('.shop-card[data-format=collector] .btn-primary');
     await page.locator('[data-checkout]').waitFor({ state: 'visible' });
-    await page.waitForFunction(() => /₹699/.test(document.querySelector('[data-lines]').textContent));
-    await page.selectOption('[name=qty]', '2');
-    await page.waitForFunction(() => /₹1,458/.test(document.querySelector('.shop-total').textContent));
-    assert.match(await page.locator('[data-pay]').innerText(), /Pay ₹1,458 securely/);
+    await page.waitForFunction(() => /₹2,499/.test(document.querySelector('[data-lines]').textContent));
+    assert.equal(await page.locator('[data-qty-row]').isVisible(), false, 'the box is limited to one per order');
+    assert.match(await page.locator('[data-pay]').innerText(), /Pay ₹2,499 securely/);
     await page.fill('#co-code', 'NOPE'); await page.click('[data-coupon] button');
     await page.waitForFunction(() => /isn’t valid/.test(document.querySelector('[data-coupon-msg]').textContent));
     if (width === 1280) await shot(page, 'checkout');
@@ -395,13 +396,14 @@ test('stripe: pay goes to Stripe’s hosted page; the way back confirms the orde
   const s2 = await startServer({ ADMIN_EMAILS: ADMIN, AUTH_SECRET: SECRET, SHOP_CONFIG: path.join(tmp, 'shop.json'), STRIPE_SECRET_KEY: 'sk_test_ui', STRIPE_WEBHOOK_SECRET: 'whsec_ui', STRIPE_API_BASE: mocks.base + '/stripe' });
   const ctx = await browser.newContext({ viewport: { width: 1280, height: 900 } });
   try {
+    await ctx.addCookies([{ name: 'ap_admin', value: session(ADMIN), url: s2.url }]);
     const page = await ctx.newPage(), errors = [];
     page.on('pageerror', e => { if (!/Transition was aborted because of invalid state/.test(String(e))) errors.push(String(e)); });
     await page.route(/challenges\.cloudflare\.com|cloudflareinsights\.com/, r => r.abort());
     let rzpScript = false; await page.route('https://checkout.razorpay.com/**', r => { rzpScript = true; r.abort(); });
     await page.route('https://checkout.stripe.com/**', r => r.fulfill({ contentType: 'text/html', body: '<!doctype html><title>Stripe Checkout (stand-in)</title><p>Pay here</p>' }));
     await page.goto(s2.url + '/book/buy');
-    await page.click('.shop-card[data-format=hardcover] .btn-primary');
+    await page.click('.shop-card[data-format=collector] .btn-primary');
     await fill(page); await page.check('[name=consent]'); await page.click('[data-pay]');
     await page.waitForURL(/^https:\/\/checkout\.stripe\.com\//);
     assert.equal(rzpScript, false, 'the Razorpay script is not loaded when Stripe takes the payment');

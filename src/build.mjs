@@ -1027,7 +1027,7 @@ const adminHome = adminPage('/admin', 'Admin', `<section class="container">
 <p class="muted">Signed in as <strong>__EMAIL__</strong>.</p>
 <div class="adm-tiles">
 <a class="adm-tile" href="/admin/signature"><h2 class="h3">Email signature</h2><p class="muted">Make an email signature with your photo or book, preview it, and copy it straight into Gmail.</p></a>
-<a class="adm-tile" href="/admin/orders"><h2 class="h3">Orders</h2><p class="muted">Hardcover and Collector's Box orders: addresses, letters, packing and tracking.</p></a>
+<a class="adm-tile" href="/admin/orders"><h2 class="h3">Orders</h2><p class="muted">Addresses, letters, packing and tracking for website orders.</p></a>
 <a class="adm-tile" href="/admin/partners"><h2 class="h3">Partners</h2><p class="muted">Influencers, their codes and links, sales, commission and payouts. Applications too.</p></a>
 <a class="adm-tile" href="/admin/settings"><h2 class="h3">Settings</h2><p class="muted">Switch the shop, checkout and the partner programme on or off. Set prices and the shop terms.</p></a>
 <a class="adm-tile" href="/admin/settings#setup"><h2 class="h3">Setup checklist</h2><p class="muted">Step-by-step: connect Stripe or Razorpay, set prices and terms, place a test order, go live.</p></a>
@@ -1083,13 +1083,13 @@ ${p.id === 'collector' ? '<ul class="shop-contents" data-contents hidden></ul><a
 <div class="shop-foot" data-foot><p class="shop-price" data-price>${p.kind === 'retail' ? '' : 'Price coming soon'}</p></div>
 </div>
 </article></div>`;
-const buyPage = shopPage('/book/buy', `Buy ${B.title}`, `Choose your edition of ${B.title}: paperback, Kindle, a signed hardcover, or the limited Collector's Box.`, `<section class="section shop">
+const buyPage = shopPage('/book/buy', `Buy ${B.title}`, `Order the limited Collector's Box from Aakash or find the paperback, Kindle and hardcover editions through the publisher.`, `<section class="section shop">
 <div class="container">
 <div class="shop-preview" data-preview hidden><strong>Preview.</strong> Only you can see this page; it goes live when the shop is switched on.</div>
 <div class="shop-hero">
 <header class="shop-head"><p class="eyebrow in">Own the book</p><h1 class="h1">${words('Choose your', { load: true })} <em class="accent">${words('edition.', { load: true, base: 0.24 })}</em></h1>
 <p class="lead muted in d3">${esc(B.title)}. ${esc(B.subtitleLine)}</p>
-<ul class="shop-chips in d4"><li>Signed by Aakash</li><li>${esc(String((SHOP.products.find(x => x.id === 'collector') || {}).limit || 100))} numbered boxes</li><li>Ships across ${esc(SHOP.shipsTo.join(', '))}</li></ul>
+<ul class="shop-chips in d4" aria-label="Collector’s Box details"><li>Signed by Aakash</li><li>${esc(String((SHOP.products.find(x => x.id === 'collector') || {}).limit || 100))} numbered boxes</li><li>Ships across ${esc(SHOP.shipsTo.join(', '))}</li></ul>
 <a class="shop-cue in d5" href="#editions"><span>See the editions</span><i aria-hidden="true"></i></a></header>
 <div class="shop-hero-book in d2">${book3d(`Cover of ${B.title}`)}</div>
 </div>
@@ -1160,11 +1160,11 @@ const orderPage = shopPage('/book/order', 'Your order', 'Your order.', `<section
 <p class="shop-help muted" data-help></p>
 </section>
 </div></section>`);
-const applyPage = shopPage('/partners', 'Partner with Aakash', `Creators and book lovers: share ${B.title} with your audience and earn on every copy.`, `<section class="section"><div class="container">
+const applyPage = shopPage('/partners', 'Partner with Aakash', `Share the Collector’s Box of ${B.title} with your audience and earn commission.`, `<section class="section"><div class="container">
 <div class="shop-preview" data-preview hidden><strong>Preview.</strong> Only you can see this page; it goes live when applications open.</div>
 <div class="pa-hero">
 <div><p class="eyebrow in">Partners</p><h1 class="h1">${words('Share the book.', { load: true })} <em class="accent">${words('Earn with it.', { load: true, base: 0.32 })}</em></h1>
-<p class="lead muted in d4">If your audience would love ${esc(B.title)}, ${SHOP.partners.open ? 'join as a partner' : 'apply to be a partner'}. You'll get your own link and discount code for your followers, a commission on every signed hardcover and Collector's Box sold through them, and a simple page to see how it's going.</p></div>
+<p class="lead muted in d4">If your audience would love ${esc(B.title)}, ${SHOP.partners.open ? 'join as a partner' : 'apply to be a partner'}. You’ll get a referral link, a discount code for your followers and commission on each Collector’s Box sold through them.</p></div>
 <div class="pa-cards" aria-hidden="true" data-pa-cards>
 <div class="pa-card pa-c1 in d2"><p class="eyebrow">Your code</p><p class="pa-code">YOURNAME10</p><p class="muted">Your followers save ${SHOP.partners.defaultDiscountPct}%</p></div>
 <div class="pa-card pa-c2 in d3"><p class="eyebrow">Your link</p><p class="pa-link">aakashpriyadarshi.com/r/<b>YOURNAME10</b></p></div>
@@ -1181,7 +1181,7 @@ const applyPage = shopPage('/partners', 'Partner with Aakash', `Creators and boo
 <label class="shop-f shop-f-wide">Where you post <span class="muted">(optional)</span><input name="handle" maxlength="100" placeholder="@yourname on Instagram, a YouTube channel, a blog…"></label>
 </div>
 <details class="pa-terms"><summary>Programme terms, in short</summary><ul>
-<li>Your followers get ${SHOP.partners.defaultDiscountPct}% off signed hardcovers and Collector's Boxes with your code or link.</li>
+<li>Your followers get ${SHOP.partners.defaultDiscountPct}% off Collector’s Boxes with your code or link.</li>
 <li>You earn ${SHOP.partners.defaultCommissionPct}% of each sale made through them, once the order is delivered. Cancelled or refunded orders earn nothing.</li>
 <li>Your own orders get the discount but no commission.</li>
 <li>Aakash pays commission out himself and will contact you for payout details. He may pause any account that misuses the programme.</li>
@@ -1242,7 +1242,7 @@ const collectorsPage = shopPage('/book/collectors-edition', `The Collector’s E
 /* Shop terms. The two numbers (__SHIP_DAYS__, __RETURN_DAYS__) are set in /admin/settings and filled in by the server. */
 const termsPage = shopPage('/shop/terms', 'Shop terms', 'Shipping, returns, cancellations and privacy for orders from aakashpriyadarshi.com.', `<section class="section"><div class="container shop-narrow prose">
 <p class="eyebrow">Shop</p><h1 class="h2">Shop terms</h1>
-<p>These terms cover signed hardcovers and Collector's Boxes bought on this website from ${esc(P.name)}. Paperback and Kindle editions are sold by the retailers linked on the buy page, under their own terms.</p>
+<p>These terms cover Collector’s Boxes bought on this website from ${esc(P.name)}. The publisher fulfils the other editions through its own sales channels.</p>
 <h2 class="h3">Prices and payment</h2><p>Prices are in Indian rupees and include taxes where applicable. Payment is processed by our payment provider (Stripe or Razorpay); this website never sees or stores your card or bank details.</p>
 <h2 class="h3">Shipping</h2><p>We ship within India only. Orders are packed and handed to a courier within __SHIP_DAYS__ working days of payment (or of the release date, for orders placed before release), and you'll get a tracking number by email.</p>
 <h2 class="h3">Cancellations and refunds</h2><p>You can cancel for a full refund until your order is packed by writing to <a href="mailto:${esc(P.email)}">${esc(P.email)}</a> with your order number. If your book arrives damaged, email a photo within __RETURN_DAYS__ days of delivery and we'll replace it or refund you. Refunds go back to the original payment method within 5–7 working days.</p>
@@ -1275,7 +1275,7 @@ const adminSettings = adminPage('/admin/settings', 'Settings', `<section class="
 <div class="adm-switches">
 ${sw('visible', 'Shop pages', 'Show the editions page and the Collector’s Edition page to everyone. No buying on its own.')}
 ${sw('join', 'Partner programme', 'Let anyone join, make discount codes and get a referral link.')}
-${sw('checkout', 'Checkout', 'Take real orders and payments for the Hardcover and the Collector’s Box.')}
+${sw('checkout', 'Checkout', 'Take real orders and payments for the Collector’s Box.')}
 </div>
 <div class="adm-row"><button class="btn btn-primary" type="button" data-set-all="on">Turn everything on</button><button class="btn btn-ghost" type="button" data-set-all="off">Turn everything off</button></div>
 <div class="adm-blockers" data-blockers hidden><p><b>Checkout can't take orders yet.</b> Still needed:</p><ul></ul></div>
@@ -1296,7 +1296,7 @@ const adminOrders = adminPage('/admin/orders', 'Orders', `<section class="contai
 <p class="shop-preview" data-shop-state hidden></p>
 <div class="adm-stats" data-summary></div>
 <div class="adm-filters"><label>Status <select data-filter="status"><option value="">All</option>${['pending', 'paid', 'packed', 'shipped', 'delivered', 'cancelled'].map(x => `<option>${x}</option>`).join('')}</select></label>
-<label>Edition <select data-filter="product"><option value="">All</option>${SHOP.products.filter(x => x.kind === 'direct').map(x => `<option value="${esc(x.id)}">${esc(x.name)}</option>`).join('')}</select></label>
+<label>Edition <select data-filter="product"><option value="">All</option>${SHOP.products.filter(x => x.kind === 'direct' || x.id === 'hardcover').map(x => `<option value="${esc(x.id)}">${esc(x.name)}</option>`).join('')}</select></label>
 <a class="btn btn-ghost" href="/api/admin/orders.csv" download>Download CSV</a></div>
 <div class="adm-table-wrap"><table class="adm-table adm-click" data-orders><thead><tr><th>Date</th><th>Order</th><th>Edition</th><th>Qty</th><th>Customer</th><th>City</th><th>Total</th><th>Status</th></tr></thead><tbody></tbody></table></div>
 <dialog class="adm-dialog" data-order-dialog><div class="adm-dialog-in" data-order-detail></div></dialog>

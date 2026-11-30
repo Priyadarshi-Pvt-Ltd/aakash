@@ -143,7 +143,7 @@
     api('/api/shop/config').then(function (r) {
       if (!r.ok) return;
       cfg = r.j;
-      if (cfg.preview) { var pv = $('[data-preview]'); pv.hidden = false; if (!cfg.payReady) pv.insertAdjacentHTML('beforeend', ' Test checkout needs test payment keys (Stripe sk_test_… or Razorpay rzp_test_…) in Railway; with live keys the preview is read-only. The setup checklist is in Admin → Settings.'); }
+      if (cfg.preview) { var pv = $('[data-preview]'); pv.hidden = false; if (!cfg.payReady) pv.insertAdjacentHTML('beforeend', ' Set up test payment credentials in Admin → Settings to place a preview order.'); }
       cfg.products.forEach(function (p) {
         var card = $('.shop-card[data-format="' + p.id + '"]'); if (!card) return;
         var foot = card.querySelector('[data-foot]'), price = card.querySelector('[data-price]');
