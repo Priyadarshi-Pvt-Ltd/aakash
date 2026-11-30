@@ -312,7 +312,7 @@
     // Where each piece comes to rest: x, y (% of the stage), width (in units, see below), tilt. Wide and tall screens differ.
     var WIDE = {
       book: [21, 36, 17.8, 0], diary: [42, 29, 13, 3], pen: [54, 29, 8, -36], tea: [67, 29, 13, 1], candle: [83, 29, 9.5, 0],
-      handkerchief: [21, 79, 12, 0], bookmark: [43, 71, 6, 0], letter: [73, 56, 19, 0], certificate: [73, 79, 20.5, 0]
+      handkerchief: [21, 79, 12, 0], bookmark: [43, 71, 6, 0], letter: [73, 56, 19, 0], certificate: [73, 82, 20.5, 0]
     };
     var TALL = {
       book: [24, 30, 29, 0], diary: [58, 24, 20, 0], pen: [83, 24, 12, -36], tea: [59, 44, 22, 0], candle: [83, 43, 15, 0],

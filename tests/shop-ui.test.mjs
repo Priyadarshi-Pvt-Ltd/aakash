@@ -291,7 +291,7 @@ test('Collector’s Edition page: the packed tray and final flat lay follow the 
         return { n: i.dataset.ceItem, o: Number(i.style.opacity), x: (r.left + r.right) / 2, y: (r.top + r.bottom) / 2,
           in: r.left >= -2 && r.right <= innerWidth + 2 && r.top >= 0 && r.bottom <= innerHeight + 2,
           capIn: c.left >= -2 && c.right <= innerWidth + 2 && c.top >= 0 && c.bottom <= innerHeight + 2,
-          capLevel: Math.abs(c.height - cap.offsetHeight) < 2, caption: c.toJSON() };
+          capLevel: Math.abs(c.height - cap.offsetHeight) < 2, caption: c.toJSON(), picture: r.toJSON() };
       }) }));
     assert.equal(end.lid, '0'); assert.equal(end.done, true); assert.equal(end.items.length, 9);
     for (const [i, it] of end.items.entries()) {
@@ -306,6 +306,7 @@ test('Collector’s Edition page: the packed tray and final flat lay follow the 
     const spread = Object.fromEntries(end.items.map(i => [i.n, i]));
     assert.ok(spread.book.x < spread.diary.x && spread.handkerchief.y > spread.book.y);
     assert.ok(spread.letter.x > spread.bookmark.x && Math.abs(spread.letter.x - spread.certificate.x) < 6 && spread.letter.y < spread.certificate.y);
+    assert.ok(spread.letter.caption.bottom <= spread.certificate.picture.top + 2, 'the certificate leaves the letter description readable');
     await shot(page, 'collectors-spread-' + viewport.width, false);
     if (viewport.width < 700) {
       const details = page.locator('.ce-keepsake-details');
