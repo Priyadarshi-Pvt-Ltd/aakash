@@ -364,8 +364,14 @@ test('shop: emails that fail are retried from the outbox, once each, with the sa
   for (let i = 0; i < 40 && !mocks.state.resend.sent.some(m => m.body.subject === `[TEST] Order ${o.order} confirmed`); i++) await new Promise(r => setTimeout(r, 100));
   const conf = mocks.state.resend.sent.filter(m => m.body.subject === `[TEST] Order ${o.order} confirmed`);
   assert.equal(conf.length, 1, 'delivered after the outage, once'); assert.ok(conf[0].idem);
-  const d = await call('GET', '/api/admin/order?id=' + o.order, undefined, { cookie: ADMIN_COOKIE() });
-  assert.ok(d.j.outbox.find(x => x.kind === 'paid_buyer').sent_at);
+  // Resend has the email; the server records sent_at once Resend's answer is back, a moment later: wait for that (bounded).
+  let sentAt = null;
+  for (let i = 0; i < 50 && !sentAt; i++) {
+    const d = await call('GET', '/api/admin/order?id=' + o.order, undefined, { cookie: ADMIN_COOKIE() });
+    sentAt = (d.j.outbox.find(x => x.kind === 'paid_buyer') || {}).sent_at;
+    if (!sentAt) await new Promise(r => setTimeout(r, 100));
+  }
+  assert.ok(sentAt, 'the outbox records the delivery');
 });
 
 test('shop: one-use codes are held during checkout; codes that would make an order free are refused', async () => {
