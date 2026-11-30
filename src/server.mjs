@@ -415,7 +415,7 @@ async function authJoin(req, res) {
   if (!AUTH_ON || !shop || !shop.joinOpen()) return json(res, 503, { error: 'Joining isn\'t open just yet. Please check back soon.' });
   if (!RESEND_KEY || !resendReady) return json(res, 503, { error: 'Emails can\'t be sent right now. Please try again later.' });
   // Sign-up mail has its own hourly budget, so a burst of sign-ups cannot crowd out sign-in mail.
-  if (!canSignIn(email) && limited('authjoin:all', JOIN_MAIL_PER_HOUR, 3600e3)) { log('join_blocked', { reason: 'budget' }); return json(res, 429, { error: 'A lot of people are joining right now. Please try again in a little while.' }); }
+  if (!canSignIn(email) && limited('authjoin:all', JOIN_MAIL_PER_HOUR, 3600e3)) { log('join_blocked', { reason: 'budget' }); await sleep(150 + Math.random() * 250); return json(res, 200, { ok: true, message: LINK_MSG }); } // the same answer as any address, so the budget reveals nothing about who has an account
   return sendLink(res, email, canSignIn(email) ? null : { n: name, h: handle }); // existing accounts just get a sign-in link
 }
 async function authVerify(req, res) {
@@ -837,7 +837,9 @@ if (process.getuid && process.getuid() === 0 && env('RAILWAY_RUN_UID') === '0') 
   const uid = Number(env('RUN_AS_UID', '1000')), gid = Number(env('RUN_AS_GID', '1000')), dir = env('DATA_DIR');
   try {
     if (!(Number.isInteger(uid) && uid > 0 && Number.isInteger(gid) && gid > 0)) throw new Error('RUN_AS_UID and RUN_AS_GID must be non-root ids');
-    if (dir) { fs.mkdirSync(dir, { recursive: true }); for (const f of [dir, ...fs.readdirSync(dir).map(n => path.join(dir, n))]) fs.chownSync(f, uid, gid); }
+    if (dir) { fs.mkdirSync(dir, { recursive: true }); fs.chownSync(dir, uid, gid);
+      // Only the store's own regular files, and never through a link.
+      for (const n of fs.readdirSync(dir)) { const f = path.join(dir, n), st = fs.lstatSync(f); if (st.isFile() && /^shop\.sqlite(-wal|-shm|-journal)?$/.test(n)) fs.lchownSync(f, uid, gid); } }
     process.setgroups([gid]); process.setgid(gid); process.setuid(uid);
     if (process.getuid() === 0 || process.geteuid() === 0 || process.getgid() === 0 || process.getegid() === 0) throw new Error('still root after the handover');
     log('privileges', { dropped: true, uid: process.getuid() });

@@ -393,7 +393,7 @@
       jts.get().then(function (tok) { return api('/api/auth/join', { name: joinForm.name.value.trim(), email: joinForm.email.value.trim(), handle: joinForm.handle.value.trim(), agree: joinForm.agree.checked, turnstile: tok }); })
         .then(function (r) {
           jts.reset(); jbtn.disabled = false;
-          if (r.ok) { say(jst, 'success', 'Check your inbox: we’ve sent a link to confirm your email. It works for 15 minutes. (Look in Updates and Spam too.)'); joinForm.reset(); confetti(jbtn, 40); }
+          if (r.ok) { say(jst, 'success', 'Check your inbox: we’ve sent a link to confirm your email. It works for 15 minutes. (Look in Updates and Spam too; if nothing arrives in a few minutes, please try again.)'); joinForm.reset(); confetti(jbtn, 40); }
           else say(jst, 'error', r.j.error || 'Something went wrong. Please try again.');
         }, function () { jbtn.disabled = false; say(jst, 'error', 'Could not reach the server. Please try again.'); });
     });

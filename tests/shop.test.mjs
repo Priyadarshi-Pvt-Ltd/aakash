@@ -576,11 +576,13 @@ test('admin settings: switches, prices and terms apply at once, survive a restar
 test('server: started as root for a Railway volume, it hands the data folder to the app user and gives up root', { skip: !(process.getuid && process.getuid() === 0) }, async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ap-shop-root-'));
   fs.chmodSync(dir, 0o700);
+  const outside = path.join(os.tmpdir(), 'ap-outside-' + process.pid); fs.writeFileSync(outside, 'x'); fs.symlinkSync(outside, path.join(dir, 'link'));
   const s2 = await startServer(env({ DATA_DIR: dir, RAILWAY_RUN_UID: '0', SHOP_CONFIG: '' })); // the repo's own config: readable by any user
   try {
     const drop = s2.logs.find(l => l.type === 'privileges');
     assert.ok(drop && drop.dropped === true); assert.equal(drop.uid, 1000);
     assert.equal(fs.statSync(dir).uid, 1000);
+    assert.equal(fs.lstatSync(path.join(dir, 'link')).uid, 0, 'links and other files in the folder are left alone'); assert.equal(fs.statSync(outside).uid, 0);
     assert.ok(s2.logs.some(l => l.type === 'store' && l.state === 'ready'), 'the database opens as the app user');
     assert.equal((await fetch(s2.url + '/')).status, 200);
   } finally { await s2.stop(); }
