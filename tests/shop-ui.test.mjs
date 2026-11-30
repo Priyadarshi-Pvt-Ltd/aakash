@@ -109,6 +109,7 @@ test('checkout → payment → order page → letter: personal letter saved, gen
   assert.equal(await page.locator('[data-letter-jump] a').getAttribute('href'), '#collector-letter');
   assert.match(await page.locator('[data-letter]').innerText(), /personal reply to seal in your box/);
   assert.equal(await page.locator('[data-letter-body]').isVisible(), false, 'the letter starts unticked');
+  assert.equal(await page.locator('[data-legacy-generic]').isVisible(), false);
   await page.click('[data-letter-form] button[type=submit]');
   await page.waitForFunction(() => /letter from Aakash/.test(document.querySelector('[data-letter-form] .form-status').textContent));
   await page.check('[name=personal]');
@@ -123,6 +124,29 @@ test('checkout → payment → order page → letter: personal letter saved, gen
   assert.equal(await page.isChecked('[name=personal]'), true);
   assert.match(await page.locator('[data-help]').innerText(), /Tele-MANAS 14416/);
   assert.deepEqual(errors, []); await ctx.close();
+});
+
+test('letter page keeps a legacy letter until the buyer explicitly replaces it', async () => {
+  const order = await seedOrder();
+  const text = 'My original letter for the box.';
+  const saved = await api('POST', '/api/shop/letter', { order: order.id, access: order.access, mode: 'personal', body: text });
+  assert.equal(saved.status, 200);
+
+  const { ctx, page } = await open(order.url);
+  await page.locator('[data-legacy-letter]').waitFor({ state: 'visible' });
+  await page.getByRole('button', { name: 'Save my choice' }).click();
+  await page.getByRole('status').filter({ hasText: 'Your original letter is still saved' }).waitFor();
+  const readLetter = async () => (await api('GET', '/api/shop/order?' + order.url.split('?')[1])).j.letter;
+  const original = await readLetter();
+  assert.equal(original.mode, 'personal');
+  assert.equal(original.body, text);
+
+  await page.getByRole('button', { name: 'Replace with Aakash’s letter to readers' }).click();
+  await page.getByRole('status').filter({ hasText: 'your box will carry a letter from Aakash' }).waitFor();
+  const generic = await readLetter();
+  assert.equal(generic.mode, 'generic');
+  assert.equal(generic.body, '');
+  await ctx.close();
 });
 
 test('admin: orders list, order detail with address and letter, printing the personal reply, marking packed; partners screen adds a partner', async () => {

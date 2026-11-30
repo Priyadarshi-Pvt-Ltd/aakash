@@ -1142,7 +1142,7 @@ const orderPage = shopPage('/book/order', 'Your order', 'Your order.', `<section
 <div class="lt-stamp" data-letter-stamp aria-hidden="true"><span>A</span></div>
 <h2 class="h3" id="letter-h">A letter from Aakash</h2>
 <p class="muted">If you’d like, write to Aakash about what’s on your heart. He’ll read your letter and write a personal reply to seal in your box. If you skip this, you’ll receive his letter to readers.</p>
-<p class="muted" data-legacy-letter hidden>Your earlier choice was to include your own words in the box. If you’d like a personal reply instead, choose to write to Aakash and review your letter before saving.</p>
+<p class="muted" data-legacy-letter hidden>Your original letter will go in the box. To change that, send your words to Aakash for a personal reply or choose his letter to readers.</p>
 <form data-letter-form novalidate>
 <label class="check"><input type="checkbox" name="personal"> <span>I’d like to write to Aakash</span></label>
 <div class="shop-letter-body lt-paper" data-letter-body hidden>
@@ -1153,6 +1153,7 @@ const orderPage = shopPage('/book/order', 'Your order', 'Your order.', `<section
 </div>
 <p class="shop-privacy muted" id="letter-privacy" data-privacy></p>
 <button class="btn btn-primary" type="submit">Save my choice</button>
+<button class="btn btn-ghost" type="submit" data-legacy-generic hidden>Replace with Aakash’s letter to readers</button>
 <p class="form-status" role="status" aria-live="polite"></p>
 </form>
 <p class="shop-help muted" data-help></p>

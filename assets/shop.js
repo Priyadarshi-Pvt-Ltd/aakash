@@ -235,37 +235,44 @@
       renderLetter(o);
     };
     var letterSec = $('[data-letter]'), lf = $('[data-letter-form]'), lbody = $('[data-letter-body]'), lstatus = lf && lf.querySelector('.form-status'), touched = false, rev = 0; // rev: bumped on every edit, so a slow save never overwrites newer typing
+    var legacyGeneric = $('[data-legacy-generic]'), legacyLetter = false;
     var count = function () { var n = Array.from(lf.body.value).length, max = Number($('[data-max]').textContent); $('[data-count]').textContent = n; $('[data-count]').parentNode.classList.toggle('over', n > max); };
     var renderLetter = function (o) {
       var L = o.letter;
       if (!L || o.status === 'pending' || o.status === 'cancelled') { letterSec.hidden = true; $('[data-letter-jump]').hidden = true; return; }
       letterSec.hidden = false;
       $('[data-max]').textContent = L.maxChars; lf.body.maxLength = L.maxChars + 200;
-      var legacy = L.mode === 'personal';
+      legacyLetter = L.mode === 'personal';
       $('[data-letter-jump]').hidden = !L.open;
-      $('[data-legacy-letter]').hidden = !legacy || !L.open;
+      $('[data-legacy-letter]').hidden = legacyGeneric.hidden = !legacyLetter || !L.open;
       $('[data-privacy]').textContent = 'Aakash uses your letter to write back to you. Its text is deleted from the shop records ' + L.keepDays + ' days after shipping or cancellation.';
       $('[data-help]').textContent = L.helpline ? 'If writing this brings up something heavy, you don’t have to carry it alone. ' + L.helpline + '.' : '';
       if (!touched) {
-        lf.personal.checked = L.mode === 'reply'; lf.body.value = L.body || ''; lf.sendCopy.checked = !legacy && L.sendCopy;
+        lf.personal.checked = L.mode === 'reply'; lf.body.value = L.body || ''; lf.sendCopy.checked = !legacyLetter && L.sendCopy;
         letterSec.classList.toggle('stamped', L.mode === 'generic');
         lbody.hidden = !lf.personal.checked; count();
       }
       var open = L.open;
       $$('input, textarea, button', lf).forEach(function (el) { el.disabled = !open; });
-      if (!open) say(lstatus, '', L.mode === 'reply' ? 'Aakash’s personal reply is sealed in your box.' : legacy ? 'Your original letter is sealed in your box.' : 'Your box carries Aakash’s letter to readers.');
-      else if (L.saved && !touched && !legacy) say(lstatus, 'success', L.mode === 'reply' ? 'Your letter is saved for Aakash. You can change it until your box is packed.' : 'Saved: your box will carry a letter from Aakash. You can still write to him until it is packed.');
+      if (!open) say(lstatus, '', L.mode === 'reply' ? 'Aakash’s personal reply is sealed in your box.' : legacyLetter ? 'Your original letter is sealed in your box.' : 'Your box carries Aakash’s letter to readers.');
+      else if (L.saved && !touched && !legacyLetter) say(lstatus, 'success', L.mode === 'reply' ? 'Your letter is saved for Aakash. You can change it until your box is packed.' : 'Saved: your box will carry a letter from Aakash. You can still write to him until it is packed.');
     };
     if (lf) {
       lf.personal.addEventListener('change', function () { touched = true; rev++; say(lstatus, '', ''); letterSec.classList.remove('stamped'); lbody.hidden = !lf.personal.checked; if (lf.personal.checked) lf.body.focus(); });
       lf.body.addEventListener('input', function () { if (!touched) say(lstatus, '', ''); touched = true; rev++; count(); });
       lf.addEventListener('submit', function (e) {
         e.preventDefault();
-        var btn = lf.querySelector('button'), personal = lf.personal.checked && lf.body.value.trim(), sentRev = rev;
+        var btn = lf.querySelector('button'), useGeneric = e.submitter === legacyGeneric;
+        var personal = !useGeneric && lf.personal.checked && lf.body.value.trim(), sentRev = rev;
+        if (legacyLetter && !useGeneric && !personal) {
+          if (lf.personal.checked) say(lstatus, 'error', 'Write a letter to Aakash before saving this choice.');
+          else say(lstatus, 'success', 'Your original letter is still saved for your box.');
+          return;
+        }
         if (personal && Array.from(lf.body.value.trim()).length > Number($('[data-max]').textContent)) { say(lstatus, 'error', 'Please shorten the letter a little.'); return; } // a discarded draft doesn't count
-        btn.disabled = true; say(lstatus, '', 'Saving…');
+        btn.disabled = legacyGeneric.disabled = true; say(lstatus, '', 'Saving…');
         api('/api/shop/letter', { order: oid, access: key, mode: personal ? 'reply' : 'generic', body: personal ? lf.body.value : '', sendCopy: !!(personal && lf.sendCopy.checked) }).then(function (r) {
-          btn.disabled = false;
+          btn.disabled = legacyGeneric.disabled = false;
           if (!r.ok) { say(lstatus, 'error', r.j.error || 'Could not save. Please try again.'); return; }
           if (rev === sentRev) touched = false; // otherwise keep what was typed while saving
           var msg = r.j.mode === 'reply' ? 'Your letter is saved for Aakash. You can change it until your box is packed.' : 'Saved: your box will carry a letter from Aakash.';
@@ -275,7 +282,7 @@
           letterSec.classList.remove('sealing', 'stamped'); void letterSec.offsetWidth;
           if (r.j.mode === 'reply' && !reduce) { letterSec.classList.add('sealing'); setTimeout(function () { letterSec.classList.remove('sealing'); }, 2900); }
           if (r.j.mode === 'generic') letterSec.classList.add('stamped');
-        }, function () { btn.disabled = false; say(lstatus, 'error', 'Could not reach the server. Please try again.'); });
+        }, function () { btn.disabled = legacyGeneric.disabled = false; say(lstatus, 'error', 'Could not reach the server. Please try again.'); });
       });
     }
     var fails = 0;

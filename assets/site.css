@@ -824,6 +824,7 @@ a.adm-tile:hover{border-color:var(--accent)}.adm-soon{opacity:.55}
 .shop-letter{margin-top:56px;scroll-margin-top:160px;padding:32px;border:1px solid color-mix(in srgb,var(--accent) 30%,var(--line));border-radius:var(--card-radius);background:radial-gradient(90% 70% at 0% 0%,color-mix(in srgb,var(--accent) 9%,transparent),transparent 65%),var(--surface)}
 .shop-letter .h3{font-family:var(--font-display);font-weight:400;font-size:30px;margin:8px 0 12px}
 .shop-letter form{display:grid;gap:14px;margin-top:20px}
+.shop-letter [data-legacy-generic][hidden]{display:none}
 .shop-letter-body{display:grid;gap:10px}
 .shop-letter textarea{min-height:240px;font-family:var(--font-display);font-size:18px;line-height:1.65}
 .shop-count{margin:-4px 0 0;text-align:right;font-size:13px}.shop-count.over{color:#FF9D9D}
