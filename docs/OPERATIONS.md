@@ -115,6 +115,7 @@ Values live in Railway → service `website` → Variables. Never commit them or
 | `STRIPE_TEST_SECRET_KEY` | for sandbox testing | Sandbox key (`sk_test_…` / `rk_test_…`). A live key here is refused. While it is set (and `STRIPE_MODE` is not `live`) the shop takes sandbox payments: only the signed-in preview can buy |
 | `STRIPE_TEST_WEBHOOK_SECRET` | for sandbox testing | Signing secret of the **sandbox** webhook endpoint at the same address and events. The endpoint accepts events signed with either secret; each order is looked up with the key of its own environment |
 | `STRIPE_MODE` | optional | `test` or `live`: which set of Stripe credentials takes new payments. Unset: the sandbox when `STRIPE_TEST_SECRET_KEY` is set, otherwise live. Launch = set `STRIPE_MODE=live`; the sandbox keys can stay |
+| `SMOKE_WEBHOOK_WAIT_MS` | optional | How long the admin payment smoke test waits for Stripe's webhook (default 20000) |
 | `PAYMENT_PROVIDER` | optional | `stripe` or `razorpay`: which provider takes new payments when both have keys. Unset: Stripe if `STRIPE_SECRET_KEY` is set, otherwise Razorpay. Existing orders always settle with the provider they were made with |
 | `RAZORPAY_KEY_ID` | for the shop (Razorpay) | Razorpay key id (`rzp_test_…` for test mode, `rzp_live_…` for live). The only Razorpay value the browser sees |
 | `RAZORPAY_KEY_SECRET` | for the shop (Razorpay) | Razorpay key secret. Server-side only: creates orders and verifies payment signatures |
@@ -235,7 +236,7 @@ place preview orders with test keys (`rk_test_…` / `sk_test_…` / `rzp_test_�
    confirmed contents. Update the privacy notice at the same time.
 3. Railway: add the Postgres database service to the project, give the website service `DATABASE_URL` (a variable
    reference to the database's private URL), turn on database backups, and check the deploy log for `store ready`.
-4. Payments: Stripe (keys and the webhook `/api/shop/stripe-webhook`), or Razorpay once it approves the account (it
+4. Payments: run the **payment smoke test** in `/admin/settings` for each connected provider (Stripe sandbox, Stripe live, Razorpay). It needs no order and charges nothing: it checks the key, creates a ₹1 payment page with the catalog product, reads it back and closes it, and for Stripe waits for the signed `checkout.session.expired` webhook, so a wrong or swapped webhook secret shows up here. Then Stripe (keys and the webhook `/api/shop/stripe-webhook`), or Razorpay once it approves the account (it
    reviews the public terms, privacy, contact and refund pages; keys and the webhook `/api/shop/webhook`, events
    `payment.captured`, `order.paid`). Follow the checklist in `/admin/settings`. Rehearse the whole flow with test keys
    from the admin preview (Stripe test card 4242 4242 4242 4242). Test orders are kept apart from live ones automatically, but they stay in the database

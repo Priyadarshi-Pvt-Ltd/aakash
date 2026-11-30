@@ -1156,6 +1156,10 @@ a.adm-tile:hover{border-color:var(--accent)}.adm-soon{opacity:.55}
 .adm-switch input:disabled+.adm-sw-ui{opacity:.4}
 .adm-sw-t{display:grid;gap:2px}.adm-sw-t b{color:var(--fg)}.adm-sw-t small{color:var(--muted);font-size:14px}.adm-sw-t em{font-style:normal;font-size:13px;color:var(--faint)}.adm-sw-t em[data-on="1"]{color:var(--accent)}
 .adm-blockers{margin-top:18px;padding:14px 18px;border:1px dashed color-mix(in srgb,var(--accent) 60%,transparent);border-radius:12px;font-size:14px;color:var(--muted)}.adm-blockers p{margin:0 0 6px;color:var(--fg)}.adm-blockers ul{margin:0;padding-left:18px}
+.adm-smoke{margin-top:12px;display:grid;gap:12px}.adm-smoke-btns{display:flex;flex-wrap:wrap;gap:10px}
+.adm-smoke-result{border:1px solid var(--line);border-radius:14px;background:var(--surface);padding:14px 18px}
+.adm-smoke-result ul{margin:8px 0 0;padding:0;list-style:none;display:grid;gap:6px;font-size:14px}.adm-smoke-result li{overflow-wrap:anywhere}
+.adm-smoke-result li[data-ok="1"] span{color:var(--accent)}.adm-smoke-result li[data-ok="0"] span{color:#e07a6b}
 .adm-setup{display:grid;gap:10px;margin-top:12px}
 .adm-setup-step{border:1px solid var(--line);border-radius:14px;background:var(--surface);padding:0 18px}
 .adm-setup-step summary{display:flex;align-items:center;gap:12px;padding:14px 0;cursor:pointer;list-style:none}.adm-setup-step summary::-webkit-details-marker{display:none}

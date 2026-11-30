@@ -302,6 +302,26 @@
           '<ol>' + x.steps.map(function (s) { return '<li>' + esc(s) + '</li>'; }).join('') + '</ol></details>';
       }).join('');
     };
+    // Payment smoke test: one button per connected provider; each result lists its steps with a tick or a cross.
+    var smokeBusy = false; // a run is in progress: buttons stay disabled even if the settings re-render them
+    var renderSmoke = function (d) {
+      var box = $('[data-smoke-btns]'); if (!box || !d.smokeTargets) return;
+      $('[data-smoke-none]').hidden = d.smokeTargets.length > 0;
+      box.innerHTML = d.smokeTargets.map(function (t) { return '<button type="button" class="btn btn-ghost" data-smoke-run="' + esc(t.id) + '"' + (smokeBusy ? ' disabled' : '') + '>Test ' + esc(t.label) + '</button>'; }).join(' ');
+    };
+    document.addEventListener('click', function (e) {
+      var b = e.target.closest && e.target.closest('[data-smoke-run]'); if (!b || smokeBusy) return;
+      smokeBusy = true;
+      var out = $('[data-smoke-out]'), all = document.querySelectorAll('[data-smoke-run]');
+      Array.prototype.forEach.call(all, function (x) { x.disabled = true; });
+      out.innerHTML = '<p class="muted" role="status">Testing ' + esc(b.textContent.replace(/^Test /, '')) + '… this can take up to half a minute.</p>';
+      api('/api/admin/payments/smoke', { target: b.getAttribute('data-smoke-run') }).then(function (r) {
+        if (!r.ok) { out.innerHTML = '<p class="form-status" data-state="error" role="alert">' + esc(r.j && r.j.error || 'The test could not run.') + '</p>'; return; }
+        out.innerHTML = '<div class="adm-smoke-result" data-smoke-ok="' + (r.j.ok ? '1' : '0') + '"><p><b>' + (r.j.ok ? '✓ Everything works.' : '✗ Something needs fixing.') + '</b></p><ul>' +
+          r.j.steps.map(function (s) { return '<li data-ok="' + (s.ok ? '1' : '0') + '"><span aria-hidden="true">' + (s.ok ? '✓' : '✗') + '</span> <b>' + esc(s.name) + '</b>: ' + esc(s.detail) + '</li>'; }).join('') + '</ul></div>';
+      }).catch(function () { out.innerHTML = '<p class="form-status err" role="alert">The test could not run. Please try again.</p>'; })
+        .then(function () { smokeBusy = false; Array.prototype.forEach.call(document.querySelectorAll('[data-smoke-run]'), function (x) { x.disabled = false; }); });
+    });
     var renderS = function (d) {
       $('[data-set-storage]').hidden = d.storage;
       ['visible', 'join', 'checkout'].forEach(function (k) {
@@ -312,7 +332,7 @@
         if (k === 'checkout' && live && d.mode === 'test') st.textContent = 'Live in TEST mode: ' + (d.providerName || 'payment') + ' test keys, no real money moves.';
         st.dataset.on = live ? '1' : '0';
       });
-      renderSetup(d);
+      renderSetup(d); renderSmoke(d);
       var bl = $('[data-blockers]'); bl.hidden = !d.blockers.length;
       bl.querySelector('ul').innerHTML = d.blockers.map(function (b) { return '<li>' + esc(b) + '</li>'; }).join('');
       if (!built) {

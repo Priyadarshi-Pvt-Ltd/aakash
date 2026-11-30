@@ -25,7 +25,7 @@ const env = extra => ({
   TURNSTILE_SECRET: 'test-secret', TURNSTILE_VERIFY_URL: mocks.base + '/turnstile', TURNSTILE_HOSTNAMES: '127.0.0.1',
   ADMIN_EMAILS: ADMIN, AUTH_SECRET, DATA_DIR: tmp, SHOP_CONFIG: cfgFile,
   STRIPE_SECRET_KEY: STRIPE_KEY, STRIPE_WEBHOOK_SECRET: HOOK, STRIPE_API_BASE: mocks.base + '/stripe',
-  OUTBOX_RETRY_MS: 100, OUTBOX_INTERVAL_MS: 250, ...extra
+  OUTBOX_RETRY_MS: 100, OUTBOX_INTERVAL_MS: 250, SMOKE_WEBHOOK_WAIT_MS: 2500, ...extra
 });
 before(async () => {
   build();
@@ -307,5 +307,87 @@ test('stripe: a live key put in the sandbox slot is refused, so a “test” can
     assert.ok(a.blockers.some(b => /STRIPE_TEST_SECRET_KEY holds a live key/.test(b)), JSON.stringify(a.blockers));
     assert.equal((await checkout({}, s)).status !== 200, true);
     assert.equal(mocks.state.calls.some(x => x.svc === 'stripe'), false, 'the live key was never used');
+  } finally { await s?.stop(); await dropSchema(dbName(key)); }
+});
+
+// The admin smoke test: makes a ₹1 payment page, reads it back, closes it, and waits for Stripe's signed "expired" webhook.
+const sendHook = (server, secret) => sess => { const x = signed(event('checkout.session.expired', sess), { secret }); call(server, 'POST', '/api/shop/stripe-webhook', undefined, { raw: x.raw, headers: x.headers, origin: null }).catch(() => {}); };
+const runSmoke = (server, target, cookie = ADMIN_COOKIE()) => call(server, 'POST', '/api/admin/payments/smoke', { target }, { cookie });
+
+test('smoke test: Stripe sandbox end to end, without an order, a charge or a secret in the answer', async () => {
+  const targets = (await api('GET', '/api/admin/settings', undefined, { cookie: ADMIN_COOKIE() })).j.smokeTargets;
+  assert.deepEqual(targets.map(x => x.id), ['stripe-test'], 'only what has keys can be tested');
+  const before = (await api('GET', '/api/admin/orders', undefined, { cookie: ADMIN_COOKIE() })).j.orders.length;
+  mocks.state.stripe.onExpire = sendHook(srv, HOOK);
+  const r = await runSmoke(srv, 'stripe-test');
+  assert.equal(r.status, 200, r.text); assert.equal(r.j.ok, true, JSON.stringify(r.j.steps));
+  assert.deepEqual(r.j.steps.map(x => x.name), ['Sandbox key', 'Product in this Stripe account', 'Create a payment page', 'Read it back', 'Close it again', 'Webhook secret', 'Webhook comes back signed']);
+  const made = mocks.state.calls.find(x => x.svc === 'stripe' && x.method === 'POST' && x.path.endsWith('/sessions'));
+  assert.equal(made.body['line_items[0][price_data][unit_amount]'], '100', 'a ₹1 page');
+  assert.equal(made.body['metadata[smoke]'], '1');
+  const sess = [...mocks.state.stripe.sessions.values()][0];
+  assert.equal(sess.status, 'expired', 'the page is closed again: nobody can pay on it');
+  assert.equal(r.text.includes(STRIPE_KEY) || r.text.includes(HOOK), false, 'no key or secret in the result');
+  assert.equal((await api('GET', '/api/admin/orders', undefined, { cookie: ADMIN_COOKIE() })).j.orders.length, before, 'no order is created');
+  assert.equal((await runSmoke(srv, 'stripe-test', '')).status, 401, 'admins only');
+  assert.equal((await runSmoke(srv, 'razorpay')).status, 400, 'a provider without keys can’t be tested');
+});
+
+test('smoke test: says what is wrong when the webhook never arrives, is signed with another secret, or Stripe refuses', async () => {
+  let r = await runSmoke(srv, 'stripe-test'); // no webhook sent
+  assert.equal(r.j.ok, false);
+  const last = r.j.steps.at(-1);
+  assert.equal(last.name, 'Webhook comes back signed'); assert.equal(last.ok, false);
+  assert.match(last.detail, /No event arrived/); assert.match(last.detail, /checkout\.session\.expired/); assert.match(last.detail, /\/api\/shop\/stripe-webhook/);
+  mocks.reset(); mocks.state.stripe.onExpire = sendHook(srv, 'whsec_some_other_endpoint');
+  r = await runSmoke(srv, 'stripe-test');
+  assert.equal(r.j.ok, false); assert.match(r.j.steps.at(-1).detail, /signature didn’t match.*STRIPE_WEBHOOK_SECRET/);
+  mocks.reset(); mocks.state.stripe.fail = 2;
+  r = await runSmoke(srv, 'stripe-test');
+  assert.equal(r.j.ok, false);
+  const made = r.j.steps.find(x => x.name === 'Create a payment page');
+  assert.equal(made.ok, false); assert.match(made.detail, /Stripe refused \(500\)/); assert.match(made.detail, /Checkout Sessions: Write/);
+  assert.equal(r.j.steps.some(x => x.name === 'Webhook comes back signed'), false, 'stops at the first failure');
+  // Stripe answers 200 but with something unreadable: that is a failed read-back, and the whole test fails.
+  mocks.reset(); mocks.state.stripe.garbleGet = true; mocks.state.stripe.onExpire = sendHook(srv, HOOK);
+  r = await runSmoke(srv, 'stripe-test');
+  const back = r.j.steps.find(x => x.name === 'Read it back');
+  assert.equal(back.ok, false); assert.match(back.detail, /unreadable/);
+  assert.equal(r.j.ok, false, 'an unreadable answer is never a pass');
+  assert.ok(r.j.steps.every(x => typeof x.ok === 'boolean'));
+});
+
+test('smoke test: with sandbox and live keys, each test uses its own key and expects its own webhook secret', async () => {
+  const both = { STRIPE_SECRET_KEY: 'rk_live_smoke_live', STRIPE_WEBHOOK_SECRET: 'whsec_smoke_live', STRIPE_TEST_SECRET_KEY: 'rk_test_smoke_test', STRIPE_TEST_WEBHOOK_SECRET: 'whsec_smoke_test' };
+  const key = tmp + '-smoke2'; let s = null;
+  try {
+    s = await startServer(env({ ...both, DATA_DIR: key }));
+    const t = (await call(s, 'GET', '/api/admin/settings', undefined, { cookie: ADMIN_COOKIE() })).j.smokeTargets.map(x => x.id);
+    assert.deepEqual(t, ['stripe-test', 'stripe-live']);
+    mocks.state.stripe.onExpire = sendHook(s, 'whsec_smoke_live');
+    let r = await runSmoke(s, 'stripe-live');
+    assert.equal(r.j.ok, true, JSON.stringify(r.j.steps));
+    assert.ok(mocks.state.calls.filter(x => x.svc === 'stripe').every(x => x.headers.authorization === 'Bearer rk_live_smoke_live'), 'the live test uses only the live key');
+    mocks.reset(); mocks.state.stripe.onExpire = sendHook(s, 'whsec_smoke_live');
+    r = await runSmoke(s, 'stripe-test');
+    assert.equal(r.j.ok, false, 'the sandbox test must come back with the sandbox secret');
+    assert.match(r.j.steps.at(-1).detail, /signed with STRIPE_WEBHOOK_SECRET instead/);
+    assert.ok(mocks.state.calls.filter(x => x.svc === 'stripe').every(x => x.headers.authorization === 'Bearer rk_test_smoke_test'));
+  } finally { await s?.stop(); await dropSchema(dbName(key)); }
+});
+
+test('smoke test: Razorpay keys, a ₹1 order read back, and the webhook secret', async () => {
+  const key = tmp + '-smoke-r'; let s = null;
+  try {
+    s = await startServer(env({ STRIPE_SECRET_KEY: '', STRIPE_WEBHOOK_SECRET: '', RAZORPAY_KEY_ID: 'rzp_test_smoke', RAZORPAY_KEY_SECRET: 'smoke_secret', RAZORPAY_WEBHOOK_SECRET: 'smoke_hook', RAZORPAY_API_BASE: mocks.base + '/razorpay', DATA_DIR: key }));
+    const t = (await call(s, 'GET', '/api/admin/settings', undefined, { cookie: ADMIN_COOKIE() })).j.smokeTargets.map(x => x.id);
+    assert.deepEqual(t, ['razorpay']);
+    let r = await runSmoke(s, 'razorpay');
+    assert.equal(r.j.ok, true, JSON.stringify(r.j.steps));
+    assert.equal(mocks.state.razorpay.orders.length, 1); assert.equal(mocks.state.razorpay.orders[0].amount, 100);
+    assert.equal(r.text.includes('smoke_secret') || r.text.includes('rzp_test_smoke'), false);
+    mocks.reset(); mocks.state.razorpay.fail = 1;
+    r = await runSmoke(s, 'razorpay');
+    assert.equal(r.j.ok, false); assert.match(r.j.steps.find(x => x.name === 'Create a payment order').detail, /Razorpay refused \(500\)/);
   } finally { await s?.stop(); await dropSchema(dbName(key)); }
 });
