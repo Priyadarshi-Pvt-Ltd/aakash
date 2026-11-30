@@ -43,14 +43,28 @@ export async function createShop(ctx) {
   if (store) { try { boot = await store.settings(); } catch (e) { log('store_unavailable', { reason: 'settings_read_failed', code: e.code || null }); await store.close().catch(() => {}); store = null; } }
   const RZP_ID = ctx.env('RAZORPAY_KEY_ID'), RZP_SECRET = ctx.env('RAZORPAY_KEY_SECRET'), RZP_HOOK = ctx.env('RAZORPAY_WEBHOOK_SECRET');
   const RZP_API = ctx.env('RAZORPAY_API_BASE', 'https://api.razorpay.com');
-  const STRIPE_KEY = ctx.env('STRIPE_SECRET_KEY'), STRIPE_HOOK = ctx.env('STRIPE_WEBHOOK_SECRET');
+  // Stripe keeps two sets of credentials side by side: live (STRIPE_SECRET_KEY, STRIPE_WEBHOOK_SECRET) and sandbox
+  // (STRIPE_TEST_SECRET_KEY, STRIPE_TEST_WEBHOOK_SECRET). STRIPE_MODE (test or live) picks the set that takes new payments; unset,
+  // the sandbox is used whenever its key is present, so going live is always an explicit STRIPE_MODE = live.
+  // The sandbox slot never takes a live key. Each order keeps working with the set it was made with (by its session id).
+  const isLiveKey = k => /^(sk|rk)_live_/.test(k || '');
+  const STRIPE_LIVE_KEY = ctx.env('STRIPE_SECRET_KEY'), STRIPE_LIVE_HOOK = ctx.env('STRIPE_WEBHOOK_SECRET');
+  const STRIPE_TEST_RAW = ctx.env('STRIPE_TEST_SECRET_KEY'), STRIPE_TEST_HOOK = ctx.env('STRIPE_TEST_WEBHOOK_SECRET');
+  const testSlotLive = isLiveKey(STRIPE_TEST_RAW), STRIPE_TEST_KEY = testSlotLive ? '' : STRIPE_TEST_RAW;
+  if (testSlotLive) log('payments_refused', { provider: 'stripe', reason: 'live_key_in_test_slot' });
+  const STRIPE_MODE_SET = String(ctx.env('STRIPE_MODE', '') || '').trim().toLowerCase();
+  const STRIPE_USE = STRIPE_MODE_SET === 'live' || STRIPE_MODE_SET === 'test' ? STRIPE_MODE_SET : STRIPE_TEST_RAW ? 'test' : 'live';
+  const STRIPE_KEY = STRIPE_USE === 'test' ? STRIPE_TEST_KEY : STRIPE_LIVE_KEY, STRIPE_HOOK = STRIPE_USE === 'test' ? STRIPE_TEST_HOOK : STRIPE_LIVE_HOOK;
+  const STRIPE_KEY_VAR = STRIPE_USE === 'test' ? 'STRIPE_TEST_SECRET_KEY' : 'STRIPE_SECRET_KEY', STRIPE_HOOK_VAR = STRIPE_USE === 'test' ? 'STRIPE_TEST_WEBHOOK_SECRET' : 'STRIPE_WEBHOOK_SECRET';
+  // The key that can look up a given Checkout Session: a cs_live_ session needs a live key, a cs_test_ session a test key.
+  const stripeKeyFor = sid => [STRIPE_TEST_KEY, STRIPE_LIVE_KEY].find(k => k && isLiveKey(k) === /^cs_live_/.test(sid)) || '';
   const STRIPE_API = ctx.env('STRIPE_API_BASE', 'https://api.stripe.com');
   // A secret key is only ever sent over HTTPS. Plain HTTP is accepted for a local test endpoint (loopback) and nothing else;
   // any other address switches that provider off and says so.
   const safeBase = u => /^https:\/\/[^/]/i.test(u) || /^http:\/\/(127\.0\.0\.1|localhost|\[::1\])(:\d+)?(\/|$)/i.test(u);
   const rzpBaseOk = safeBase(RZP_API), stripeBaseOk = safeBase(STRIPE_API);
   if (RZP_ID && !rzpBaseOk) log('payments_refused', { provider: 'razorpay', reason: 'api_base_not_https' });
-  if (STRIPE_KEY && !stripeBaseOk) log('payments_refused', { provider: 'stripe', reason: 'api_base_not_https' });
+  if ((STRIPE_LIVE_KEY || STRIPE_TEST_KEY) && !stripeBaseOk) log('payments_refused', { provider: 'stripe', reason: 'api_base_not_https' });
   const rzpKeys = !!(RZP_ID && RZP_SECRET && rzpBaseOk), stripeKeys = !!(STRIPE_KEY && stripeBaseOk);
   // Which provider takes new payments: PAYMENT_PROVIDER when set (stripe or razorpay), otherwise Stripe if its key is set, then Razorpay.
   // Nothing is taken until the chosen provider's keys are in Railway. Orders keep the provider they were made with.
@@ -91,13 +105,14 @@ export async function createShop(ctx) {
     ...(cfg.visible ? [] : ['Shop pages are switched off, so nobody can reach the checkout.']),
     ...(store ? [] : ['Storage for orders is not connected (DATABASE_URL, the Railway Postgres database).']),
     // A refused address matters only for the provider that would take payments; the other one is not used.
-    ...(STRIPE_KEY && !stripeBaseOk && (PROVIDER === 'stripe' || !PROVIDER) ? ['STRIPE_API_BASE is not an https:// address, so the Stripe key is not used. Remove it from Railway.'] : []),
+    ...(testSlotLive ? ['STRIPE_TEST_SECRET_KEY holds a live key (sk_live_/rk_live_). It is not used: put a sandbox key (sk_test_/rk_test_) there, and live keys only in STRIPE_SECRET_KEY.'] : []),
+    ...((STRIPE_LIVE_KEY || STRIPE_TEST_KEY) && !stripeBaseOk && (PROVIDER === 'stripe' || !PROVIDER) ? ['STRIPE_API_BASE is not an https:// address, so the Stripe key is not used. Remove it from Railway.'] : []),
     ...(RZP_ID && !rzpBaseOk && (PROVIDER === 'razorpay' || !PROVIDER) ? ['RAZORPAY_API_BASE is not an https:// address, so the Razorpay keys are not used. Remove it from Railway.'] : []),
     ...(PROVIDER ? [] : ['No payment provider is connected: add the Stripe keys (or, once approved, the Razorpay keys) in Railway. See the setup checklist.']),
-    ...(PROVIDER === 'stripe' && !stripeKeys ? ['PAYMENT_PROVIDER is stripe, but the Stripe secret key is not set in Railway (STRIPE_SECRET_KEY).'] : []),
+    ...(PROVIDER === 'stripe' && !stripeKeys ? [`Stripe is in ${STRIPE_USE} mode, but its secret key is not set in Railway (${STRIPE_KEY_VAR}).`] : []),
     ...(PROVIDER === 'stripe' && stripeKeys && MODE === 'test' ? ['Stripe sandbox checkout is available only in the signed-in shop preview. Live Stripe credentials are required for public checkout.'] : []),
     ...(PROVIDER === 'razorpay' && !rzpKeys ? ['PAYMENT_PROVIDER is razorpay, but the Razorpay keys are not set in Railway (RAZORPAY_KEY_ID, RAZORPAY_KEY_SECRET).'] : []),
-    ...(PROVIDER && !HOOK ? [`The ${PROVIDER_NAME} webhook secret is not set in Railway (${PROVIDER === 'stripe' ? 'STRIPE_WEBHOOK_SECRET' : 'RAZORPAY_WEBHOOK_SECRET'}).`] : []),
+    ...(PROVIDER && !HOOK ? [`The ${PROVIDER_NAME} webhook secret is not set in Railway (${PROVIDER === 'stripe' ? STRIPE_HOOK_VAR : 'RAZORPAY_WEBHOOK_SECRET'}).`] : []),
     ...DIRECT.flatMap(p => [
       ...(PROVIDER === 'stripe' && !p.stripeProduct ? [`${p.name} has no Stripe catalog product.`] : []),
       ...(typeof p.price === 'number' && p.price >= 1 ? [] : [`${p.name} has no price.`]),
@@ -344,14 +359,14 @@ export async function createShop(ctx) {
   // Stripe: the return from the hosted page carries the Checkout Session id; Stripe itself is asked whether it is paid, and for how much.
   async function confirmStripe(o, b, res) {
     const sid = typeof b.stripe_session === 'string' ? b.stripe_session : '';
-    if (!STRIPE_KEY || !stripeBaseOk || !sid || sid !== o.rzp_order) { log('confirm_rejected', { order: o.id }); await store.logOrder(o.id, 'bad_session');
+    if (!stripeKeyFor(sid) || !stripeBaseOk || !sid || sid !== o.rzp_order) { log('confirm_rejected', { order: o.id }); await store.logOrder(o.id, 'bad_session');
       return json(res, 400, { error: 'We couldn’t confirm this payment. If you were charged, it will be confirmed automatically within a few minutes, or refunded.' }); }
     const s = await stripeSession(sid);
     const v = stripePaid(s, o);
     if (!v.ok) { log('confirm_pending', { order: o.id, reason: v.reason }); await store.logOrder(o.id, 'awaiting_payment', v.reason); return json(res, 202, await view(await store.order(o.id))); }
     return json(res, 200, await view(await settle(o, v.payment, 'checkout')));
   }
-  const stripeSession = async sid => /^cs_(test|live)_[A-Za-z0-9]{1,200}$/.test(sid) ? stripe('GET', '/v1/checkout/sessions/' + sid) : { ok: false, status: 0, data: null };
+  const stripeSession = async sid => /^cs_(test|live)_[A-Za-z0-9]{1,200}$/.test(sid) ? stripe('GET', '/v1/checkout/sessions/' + sid, null, null, stripeKeyFor(sid)) : { ok: false, status: 0, data: null };
   // A session pays this order only if it is this order's session, for exactly its amount and currency, and Stripe says it is paid.
   function stripePaid(r, o) {
     const s = r && r.ok && r.data;
@@ -367,12 +382,12 @@ export async function createShop(ctx) {
     if (typeof v === 'object') { for (const [k, x] of Object.entries(v)) formOf(x, key ? `${key}[${k}]` : k, out); return out; }
     out.append(key, String(v)); return out;
   };
-  async function stripe(method, p, params, idem) {
-    if (!STRIPE_KEY || !stripeBaseOk) return { ok: false, status: 0, data: null }; // the key is never sent to a refused address
+  async function stripe(method, p, params, idem, key = STRIPE_KEY) {
+    if (!key || !stripeBaseOk) return { ok: false, status: 0, data: null }; // the key is never sent to a refused address
     for (let attempt = 0; ; attempt++) {
       let r = null, data = null;
       try {
-        r = await fetch(STRIPE_API + p, { method, headers: { Authorization: 'Bearer ' + STRIPE_KEY, Accept: 'application/json', ...(params ? { 'Content-Type': 'application/x-www-form-urlencoded' } : {}), ...(idem ? { 'Idempotency-Key': idem } : {}) },
+        r = await fetch(STRIPE_API + p, { method, headers: { Authorization: 'Bearer ' + key, Accept: 'application/json', ...(params ? { 'Content-Type': 'application/x-www-form-urlencoded' } : {}), ...(idem ? { 'Idempotency-Key': idem } : {}) },
           body: params ? formOf(params).toString() : undefined, signal: AbortSignal.timeout(10000) });
         try { data = await r.json(); } catch {}
       } catch {}
@@ -382,12 +397,14 @@ export async function createShop(ctx) {
   }
   // Stripe webhook: the Stripe-Signature header is t=<seconds>,v1=<hex HMAC of "t.body">; events older than five minutes are refused.
   async function stripeWebhook(req, res) {
-    if (!store || !STRIPE_HOOK) { res.writeHead(404, SECURITY); return res.end(); }
+    // The sandbox and the live account each have their own endpoint at this address, signed with their own secret.
+    const hooks = [STRIPE_LIVE_HOOK, STRIPE_TEST_HOOK].filter(Boolean);
+    if (!store || !hooks.length) { res.writeHead(404, SECURITY); return res.end(); }
     let raw; try { raw = await readRaw(req); } catch { res.writeHead(413, SECURITY); return res.end(); }
     const parts = String(req.headers['stripe-signature'] || '').split(',').map(x => x.trim().split('='));
     const ts = String((parts.find(x => x[0] === 't') || [])[1] || ''), t = /^\d{1,12}$/.test(ts) ? Number(ts) : 0, sigs = parts.filter(x => x[0] === 'v1').map(x => x[1] || '');
-    const want = crypto.createHmac('sha256', STRIPE_HOOK).update(`${ts}.`).update(raw).digest('hex');
-    if (!(t > 0) || Math.abs(Date.now() / 1000 - t) > 300 || !sigs.some(x => safeEq(want, x))) { log('webhook_rejected', { provider: 'stripe' }); res.writeHead(400, SECURITY); return res.end(); }
+    const wants = hooks.map(h => crypto.createHmac('sha256', h).update(`${ts}.`).update(raw).digest('hex'));
+    if (!(t > 0) || Math.abs(Date.now() / 1000 - t) > 300 || !sigs.some(x => wants.some(w => safeEq(w, x)))) { log('webhook_rejected', { provider: 'stripe' }); res.writeHead(400, SECURITY); return res.end(); }
     let evt; try { evt = JSON.parse(raw.toString('utf8')); } catch { res.writeHead(400, SECURITY); return res.end(); }
     const s = evt.data && evt.data.object;
     if (s && s.object === 'checkout.session' && typeof s.id === 'string') {
@@ -566,12 +583,14 @@ export async function createShop(ctx) {
   const SITE = CANONICAL.origin;
   const setup = () => [
     { id: 'storage', title: 'Order storage (Railway Postgres)', done: !!store, steps: ['Connected through DATABASE_URL on the website service. Backups: Railway → Postgres → Backups.'] },
-    { id: 'stripe', title: 'Stripe payments' + (PROVIDER === 'stripe' ? ` (in use, ${MODE} mode)` : ''), done: stripeKeys && !!STRIPE_HOOK, optional: PROVIDER === 'razorpay', vars: ['STRIPE_SECRET_KEY', 'STRIPE_WEBHOOK_SECRET'],
-      have: { STRIPE_SECRET_KEY: stripeKeys, STRIPE_WEBHOOK_SECRET: !!STRIPE_HOOK },
-      steps: ['In a Stripe sandbox, create a restricted key with Checkout Sessions write access. The Collector’s Box product must exist in the same sandbox.',
-        'Railway → website service → Variables → New variable: STRIPE_SECRET_KEY = that key. Never paste keys into chats or emails.',
-        `Stripe → Developers → Webhooks → Add endpoint: ${SITE}/api/shop/stripe-webhook, with the events checkout.session.completed, checkout.session.async_payment_succeeded and checkout.session.expired.`,
-        'Copy that endpoint’s Signing secret (whsec_…) into Railway as STRIPE_WEBHOOK_SECRET. Railway redeploys by itself.',
+    { id: 'stripe', title: 'Stripe payments' + (PROVIDER === 'stripe' ? ` (in use, ${MODE === 'live' ? 'live' : 'sandbox'} keys)` : ''), done: stripeKeys && !!STRIPE_HOOK, optional: PROVIDER === 'razorpay',
+      vars: ['STRIPE_TEST_SECRET_KEY', 'STRIPE_TEST_WEBHOOK_SECRET', 'STRIPE_SECRET_KEY', 'STRIPE_WEBHOOK_SECRET', 'STRIPE_MODE'],
+      have: { STRIPE_TEST_SECRET_KEY: !!STRIPE_TEST_KEY, STRIPE_TEST_WEBHOOK_SECRET: !!STRIPE_TEST_HOOK, STRIPE_SECRET_KEY: !!STRIPE_LIVE_KEY, STRIPE_WEBHOOK_SECRET: !!STRIPE_LIVE_HOOK, STRIPE_MODE: !!STRIPE_MODE_SET },
+      steps: [`Two sets of keys live side by side. Sandbox: STRIPE_TEST_SECRET_KEY and STRIPE_TEST_WEBHOOK_SECRET. Live: STRIPE_SECRET_KEY and STRIPE_WEBHOOK_SECRET. In use now: ${STRIPE_USE === 'test' ? 'sandbox' : 'live'}.`,
+        'Sandbox: in the Stripe sandbox, create a restricted key with Checkout Sessions write access (rk_test_…) and save it in Railway (website service → Variables) as STRIPE_TEST_SECRET_KEY. Never paste keys into chats or emails.',
+        `In the same sandbox: Developers → Webhooks → Add endpoint ${SITE}/api/shop/stripe-webhook with the events checkout.session.completed, checkout.session.async_payment_succeeded and checkout.session.expired. Save its signing secret (whsec_…) as STRIPE_TEST_WEBHOOK_SECRET.`,
+        'Live: the same two steps in the live account, saved as STRIPE_SECRET_KEY and STRIPE_WEBHOOK_SECRET. Both webhooks use the same address; each is checked with its own secret.',
+        'While a sandbox key is set, the sandbox is used. To take real payments, add STRIPE_MODE = live (STRIPE_MODE = test switches back). Railway redeploys by itself.',
         'Check that your Stripe account can take payments in INR from Indian buyers (Settings → Payment methods).'] },
     { id: 'razorpay', title: 'Razorpay payments' + (PROVIDER === 'razorpay' ? ` (in use, ${MODE} mode)` : ' (optional, after Razorpay approves the account)'), done: rzpKeys && !!RZP_HOOK, optional: PROVIDER !== 'razorpay', vars: ['RAZORPAY_KEY_ID', 'RAZORPAY_KEY_SECRET', 'RAZORPAY_WEBHOOK_SECRET'],
       have: { RAZORPAY_KEY_ID: !!RZP_ID, RAZORPAY_KEY_SECRET: !!RZP_SECRET, RAZORPAY_WEBHOOK_SECRET: !!RZP_HOOK },
@@ -585,7 +604,7 @@ export async function createShop(ctx) {
     { id: 'terms', title: 'Shop terms numbers', done: termsReady(), steps: ['Set the days to dispatch and the days to report damage below. The terms page goes public once both are set.'] },
     { id: 'test', title: 'A test order', done: null, steps: ['With test keys, open the shop preview (/book/buy) while signed in and buy the Collector’s Box.',
       'Stripe test card: 4242 4242 4242 4242, any future date, any CVC. Razorpay shows its own test options.', 'Check the order in Orders, the two emails, and the letter page for a Collector’s Box.'] },
-    { id: 'live', title: 'Going live', done: payReady && MODE === 'live' && shopOn(), steps: ['For Stripe, create the Collector’s Box catalog product with the same ID in the live account. Replace the test credentials with live payment keys and a live webhook signing secret.',
+    { id: 'live', title: 'Going live', done: payReady && MODE === 'live' && shopOn(), steps: ['For Stripe, create the Collector’s Box catalog product with the same ID in the live account, check the live key and live webhook secret are set, then add STRIPE_MODE = live in Railway (the sandbox keys can stay).',
       'Then turn on Checkout above. Real orders start straight away.'] }
   ];
   const settingsView = () => ({ provider: PROVIDER, providerName: PROVIDER_NAME, setup: setup(), visible: !!cfg.visible, checkout: !!cfg.enabled, join: !!P.open, shipDays: cfg.shipDays ?? null, returnDays: cfg.returnDays ?? null,
