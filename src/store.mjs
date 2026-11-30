@@ -47,6 +47,8 @@ CREATE TABLE IF NOT EXISTS outbox (
   id INTEGER PRIMARY KEY, order_id TEXT NOT NULL, kind TEXT NOT NULL, created_at INTEGER NOT NULL, next_at INTEGER NOT NULL,
   attempts INTEGER NOT NULL DEFAULT 0, sent_at INTEGER, last_status INTEGER, UNIQUE (order_id, kind)
 );
+-- Switches and prices the author sets from the admin; they override content/shop.json.
+CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT NOT NULL, updated_at INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS order_log (
   id INTEGER PRIMARY KEY, order_id TEXT NOT NULL, at INTEGER NOT NULL, kind TEXT NOT NULL, detail TEXT
 );
@@ -112,6 +114,9 @@ export async function openStore({ dataDir, prod, log = () => {} }) {
     logOrder: (orderId, kind, detail = '') => q('INSERT INTO order_log (order_id, at, kind, detail) VALUES (?, ?, ?, ?)').run(orderId, Date.now(), kind, String(detail).slice(0, 500)),
     orderLog: orderId => q('SELECT at, kind, detail FROM order_log WHERE order_id = ? ORDER BY id').all(orderId),
     couponUses: (code, holdSince) => q(`SELECT COUNT(*) AS n FROM orders WHERE mode = ? AND coupon = ? AND (status IN ('paid','packed','shipped','delivered') OR (status = 'pending' AND created_at >= ?))`).get(mode, code, holdSince).n,
+    // ---- settings ----
+    settings: () => Object.fromEntries(q('SELECT key, value FROM settings').all().map(r => { try { return [r.key, JSON.parse(r.value)]; } catch { return [r.key, null]; } })),
+    setSetting: (key, value) => q('INSERT INTO settings (key, value, updated_at) VALUES (?, ?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at').run(key, JSON.stringify(value), Date.now()),
     // ---- outbox ----
     queue: (orderId, kind) => q('INSERT OR IGNORE INTO outbox (order_id, kind, created_at, next_at) VALUES (?, ?, ?, ?)').run(orderId, kind, Date.now(), Date.now()),
     // Never given up on: after the backoff reaches its cap, an unsent email is retried every few hours, and the admin

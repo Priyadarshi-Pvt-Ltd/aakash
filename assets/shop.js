@@ -293,6 +293,112 @@
     load();
   }
 
+  /* ---------- the Collector's Edition: scrolling opens the box and lifts each keepsake out ---------- */
+  var ce = $('[data-ce]');
+  if (ce && !reduce && 'requestAnimationFrame' in window) {
+    ce.classList.add('ce-live');
+    var stage = $('.ce-stage', ce), box = $('[data-ce-box]', ce), lid = $('.ce-lid', ce), tray = $('.ce-tray', ce), intro = $('[data-ce-intro]', ce), bar = $('[data-ce-bar]', ce);
+    // Where each piece comes to rest: x, y (% of the stage), width (in units, see below), tilt. Wide and tall screens differ.
+    var WIDE = { book: [50, 41, 18, 0], diary: [18, 27, 14, -8], tea: [82, 26, 15, 6], letter: [17, 70, 14, -5], candle: [83, 70, 10, 3], bookmark: [33.5, 47, 5, 7], pen: [66.5, 47, 8, -6], handkerchief: [50, 84, 11.5, 4] };
+    var TALL = { book: [50, 31, 40, 0], diary: [19, 58, 25, -7], tea: [50, 59, 27, 4], candle: [81, 58, 18, 3], letter: [20, 77, 26, -5], handkerchief: [51, 78, 24, 4], pen: [80, 77, 15, -6], bookmark: [50, 92, 7, 86] };
+    var items = $$('[data-ce-item]', ce).map(function (el) { return { el: el, name: el.getAttribute('data-ce-item') }; });
+    var ORDER = ['book', 'diary', 'tea', 'letter', 'candle', 'bookmark', 'pen', 'handkerchief'];
+    items.sort(function (a, b) { return ORDER.indexOf(a.name) - ORDER.indexOf(b.name); });
+    var W = 0, H = 0, top0 = 0, boxW = 0, trayY = 0, cur = -1, target = 0, raf = 0;
+    var sm = function (a, b, x) { x = Math.max(0, Math.min(1, (x - a) / (b - a))); return x * x * (3 - 2 * x); };
+    var out = function (x) { return 1 - Math.pow(1 - x, 3); };
+    var measure = function () {
+      var hd = $('.site-header'); W = stage.clientWidth; H = stage.clientHeight; top0 = hd ? hd.offsetHeight : 76; ce.style.setProperty('--top', top0 + 'px');
+      var tall = W < H * 0.8, u = (tall ? W : Math.min(W, (H - top0) * 1.5)) / 100, L = tall ? TALL : WIDE;
+      boxW = (tall ? 84 : 44) * u; trayY = (tall ? 0.1 : 0.11) * H;
+      box.style.width = boxW + 'px'; box.style.height = boxW * 0.7 + 'px';
+      box.style.marginLeft = -boxW / 2 + 'px'; box.style.marginTop = (-boxW * 0.35 + trayY) + 'px';
+      items.forEach(function (it) {
+        var l = L[it.name], w = l[2] * u, img = it.el.querySelector('img'), h = w * img.height / img.width;
+        it.w = w; it.h = h; it.fx = (l[0] - 50) / 100 * W; it.fy = top0 / 2 + (l[1] - 50) / 100 * (H - top0); it.rot = l[3];
+        it.el.style.width = w + 'px'; it.el.style.marginLeft = -w / 2 + 'px'; it.el.style.marginTop = -h / 2 + 'px';
+      });
+    };
+    var paint = function (p) {
+      ce.style.setProperty('--p', p.toFixed(4));
+      // the title leaves, the closed box settles in
+      var i0 = sm(0.02, 0.1, p);
+      intro.style.opacity = (1 - i0).toFixed(3); intro.style.transform = 'translate3d(0,' + (-i0 * 40).toFixed(1) + 'px,0)'; intro.style.visibility = i0 >= 1 ? 'hidden' : '';
+      var settle = sm(0, 0.12, p), lift = sm(0.1, 0.3, p), gone = sm(0.2, 0.3, p), trayOut = sm(0.7, 0.86, p);
+      var base = 0.9 + settle * 0.1;
+      lid.style.transform = 'translate3d(' + (lift * boxW * 0.1).toFixed(1) + 'px,' + (-lift * H * 0.5).toFixed(1) + 'px,0) rotate(' + (-lift * 9).toFixed(2) + 'deg) scale(' + (base + lift * 0.08).toFixed(4) + ')';
+      lid.style.opacity = (1 - gone).toFixed(3);
+      tray.style.opacity = (sm(0.08, 0.14, p) * (1 - trayOut)).toFixed(3);
+      tray.style.transform = 'translate3d(0,' + (boxW * 0.06 + trayOut * H * 0.22).toFixed(1) + 'px,0) scale(' + (base * (1 - trayOut * 0.3)).toFixed(4) + ')';
+      ce.style.setProperty('--glow', (sm(0.12, 0.34, p) * (1 - sm(0.8, 1, p) * 0.45)).toFixed(3));
+      // each keepsake rises out of the tray in turn, arcs up, and lands in its place
+      items.forEach(function (it, i) {
+        var a = 0.27 + i * 0.05, t = sm(a, a + 0.24, p), e = out(t), arc = Math.sin(Math.PI * t) * H * 0.13;
+        var x = it.fx * e, y = trayY + (it.fy - trayY) * e - arc, s = 0.22 + 0.78 * e;
+        it.el.style.transform = 'translate3d(' + x.toFixed(1) + 'px,' + y.toFixed(1) + 'px,0) scale(' + s.toFixed(4) + ')';
+        it.el.style.setProperty('--r', (it.rot - (1 - e) * (i % 2 ? 38 : -38)).toFixed(2) + 'deg'); // the picture turns; its caption stays level
+        it.el.style.opacity = Math.min(1, t * 5).toFixed(3);
+        it.el.style.zIndex = t > 0 && t < 1 ? 5 : it.name === 'book' ? 3 : 4;
+      });
+      ce.style.setProperty('--cap', sm(0.84, 0.94, p).toFixed(3));
+      ce.classList.toggle('ce-done', p > 0.95);
+    };
+    var tick = function () {
+      raf = 0;
+      cur = cur < 0 ? target : cur + (target - cur) * 0.14; // a little inertia keeps it silky on wheel mice
+      if (Math.abs(target - cur) < 0.0004) cur = target;
+      paint(cur);
+      if (cur !== target) raf = requestAnimationFrame(tick);
+    };
+    var onScroll = function () {
+      var r = ce.getBoundingClientRect(), span = r.height - window.innerHeight;
+      target = Math.max(0, Math.min(1, -r.top / Math.max(1, span)));
+      if (!raf) raf = requestAnimationFrame(tick);
+    };
+    var relayout = function () { measure(); cur = -1; onScroll(); };
+    window.addEventListener('scroll', onScroll, { passive: true });
+    window.addEventListener('resize', relayout);
+    Promise.all($$('img', ce).map(function (im) { return im.decode ? im.decode().catch(function () {}) : null; })).then(relayout);
+    relayout();
+  }
+  // the page's buy button follows the shop's state
+  var ceCta = $('[data-ce-cta]');
+  if (ceCta) api('/api/shop/config').then(function (r) {
+    var cb = r.ok && (r.j.products || []).filter(function (x) { return x.id === 'collector'; })[0];
+    if (!cb || !cb.buyable || !cb.price) return;
+    ceCta.querySelector('.btn-primary').textContent = 'Get the Collector’s Box · ' + inr(cb.price);
+    var note = $('[data-ce-note]'); if (note) note.textContent = cb.left === null || cb.left === undefined ? '' : cb.left + ' of ' + cb.limit + ' left.';
+  });
+
+  /* ---------- /partners: join (open programme) ---------- */
+  var joinForm = $('[data-join]');
+  if (joinForm) {
+    var jst = joinForm.querySelector('.form-status'), jts = tsFor(joinForm), jbtn = joinForm.querySelector('button[type=submit]');
+    var jpc = $('[data-pa-cards]'), jhero = $('.pa-hero');
+    if (jpc && jhero && fine && !reduce) {
+      jhero.addEventListener('pointermove', function (e) { var r = jhero.getBoundingClientRect(); jpc.style.setProperty('--px', ((e.clientX - r.left) / r.width - 0.5).toFixed(3)); jpc.style.setProperty('--py', ((e.clientY - r.top) / r.height - 0.5).toFixed(3)); });
+      jhero.addEventListener('pointerleave', function () { jpc.style.setProperty('--px', 0); jpc.style.setProperty('--py', 0); });
+    }
+    // Which form is open is decided now, by the server: joining, applying, or neither yet.
+    api('/api/shop/config').then(function (r) {
+      if (!r.ok) return; var ap = $('[data-apply]');
+      if (r.j.join) { joinForm.hidden = false; if (ap) ap.hidden = true; }
+      else if (r.j.apply && ap) { joinForm.hidden = true; ap.hidden = false; }
+      else { joinForm.hidden = false; if (ap) ap.hidden = true; jbtn.disabled = true; say(jst, '', 'Joining opens very soon. Please check back shortly.'); }
+    });
+    joinForm.addEventListener('submit', function (e) {
+      e.preventDefault();
+      if (!joinForm.reportValidity()) return;
+      jbtn.disabled = true; say(jst, '', 'Sending…');
+      jts.get().then(function (tok) { return api('/api/auth/join', { name: joinForm.name.value.trim(), email: joinForm.email.value.trim(), handle: joinForm.handle.value.trim(), agree: joinForm.agree.checked, turnstile: tok }); })
+        .then(function (r) {
+          jts.reset(); jbtn.disabled = false;
+          if (r.ok) { say(jst, 'success', 'Check your inbox for a link to confirm your email. It works for 15 minutes. If nothing arrives in a few minutes, look in Updates and Spam, then try again.'); joinForm.reset(); confetti(jbtn, 40); }
+          else say(jst, 'error', r.j.error || 'Something went wrong. Please try again.');
+        }, function () { jbtn.disabled = false; say(jst, 'error', 'Could not reach the server. Please try again.'); });
+    });
+  }
+
   /* ---------- /partners application ---------- */
   var applyForm = $('[data-apply]');
   if (applyForm) {

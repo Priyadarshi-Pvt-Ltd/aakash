@@ -81,13 +81,15 @@ const NAV = {
   developer: [['/developer#about', './about'], ['/developer#projects', './projects'], ['/developer#experience', './experience'], ['/developer#articles', './articles']]
 };
 function header(mode, current) {
-  const links = NAV[mode].map(([href, label]) => `<a href="${href}"${href === current ? ' aria-current="page"' : ''}>${label}</a>`).join('');
+  const nav = mode === 'author' && SHOP.visible ? [...NAV.author.slice(0, 2), ['/book/buy', 'Shop'], ...NAV.author.slice(2)] : NAV[mode];
+  const links = nav.map(([href, label]) => `<a href="${href}"${href === current ? ' aria-current="page"' : ''}>${label}</a>`).join('');
+  const signIn = mode === 'author' ? `<a class="nav-signin" href="/login"${current === '/login' ? ' aria-current="page"' : ''}><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 21c0-4.4 3.6-7 8-7s8 2.6 8 7"/></svg><span>Sign in</span></a>` : '';
   const cta = mode === 'author' ? `<a class="cta" href="/#newsletter">Get updates</a>` : `<a class="cta" href="/developer/contact"${current === '/developer/contact' ? ' aria-current="page"' : ''}>./contact</a>`;
   return `<header class="site-header"><div class="container"><nav class="nav" aria-label="Main">
 <a class="brand" href="${mode === 'author' ? '/' : '/developer'}">Aakash Priyadarshi</a>
 <div class="mode-switch" role="group" aria-label="Choose a side of the site"><a href="/" data-mode-link="author" aria-current="${mode === 'author'}">Author</a><a href="/developer" data-mode-link="developer" aria-current="${mode === 'developer'}">Developer</a></div>
 <button class="menu-btn" type="button" aria-expanded="false" aria-controls="nav-links" aria-label="Open menu">${icon.menu}</button>
-<div class="nav-links" id="nav-links">${links}${cta}</div>
+<div class="nav-links" id="nav-links">${links}${cta}${signIn}</div>
 </nav></div><div class="progress" aria-hidden="true"></div></header>`;
 }
 const footArt = `<div class="foot-scene" aria-hidden="true"><div class="foot-fog"><i></i><i></i></div>
@@ -108,7 +110,7 @@ function footer(mode) {
     a(L.github, 'GitHub'), a(`mailto:${P.email}`, 'Email')];
   const cols = dev
     ? [col('Work', NAV.developer.map(([h, l]) => a(h, l.replace(/^\.\//, '').replace(/^./, c => c.toUpperCase())))), col('Get in touch', [a('/developer/contact', 'Contact'), a('/', 'Author side'), a('/privacy', 'Privacy')]), col('Connect', connect)]
-    : [col('Read', [a('/book', 'The book'), a('/journal', 'Journal'), a('/quotes', 'Thoughts')]), col('About me', [a('/about', 'About'), a('/journey', 'Journey'), a('/press', 'Press'), a('/events', 'Events'), a('/contact', 'Contact')]), col('Connect', connect)];
+    : [col('Read', [a('/book', 'The book'), ...(SHOP.visible ? [a('/book/buy', 'Shop'), a('/book/collectors-edition', 'Collector’s Edition')] : []), a('/journal', 'Journal'), a('/quotes', 'Thoughts'), ...(SHOP.visible && SHOP.partners.open ? [a('/partners', 'Partner programme')] : [])]), col('About me', [a('/about', 'About'), a('/journey', 'Journey'), a('/press', 'Press'), a('/events', 'Events'), a('/contact', 'Contact')]), col('Connect', connect)];
   const book = dev ? '' : `<a class="foot-book" href="/book">${pic('book-cover', `Cover of ${B.title}`, { w: 640, h: 906 })}<span class="foot-book-cap"><span>${esc(REL)}</span><span class="foot-more">Discover the book</span></span></a>`;
   return `<footer class="site-footer">${dev ? '' : footArt}<div class="container foot-top">
 <div class="foot-sign"><p class="foot-name">Aakash <em>Priyadarshi</em></p><p class="foot-line">${dev ? 'AI has to be correct, not just confident.' : 'Engineer by day, storyteller by night.'}</p></div>
@@ -984,7 +986,7 @@ const contactPage = mode => page({
    which the static file handler never serves) ---------------- */
 const adminPage = (route, title, body, { signedIn = true } = {}) => page({
   route, title: `${title} — Admin`, desc: 'Private admin area.', noindex: true, bare: true,
-  body: `<header class="adm-bar"><div class="container adm-bar-in"><a class="adm-brand" href="/admin">Aakash Priyadarshi <span>Admin</span></a>${signedIn ? `<nav class="adm-nav" aria-label="Admin"><a href="/admin">Home</a><a href="/admin/orders">Orders</a><a href="/admin/partners">Partners</a><a href="/admin/signature">Email signature</a><form method="post" action="/api/auth/logout"><button type="submit" class="btn btn-ghost adm-out">Sign out</button></form></nav>` : '<a class="adm-back" href="/">Back to the website</a>'}</div></header>
+  body: `<header class="adm-bar"><div class="container adm-bar-in"><a class="adm-brand" href="/admin">Aakash Priyadarshi <span>Admin</span></a>${signedIn ? `<nav class="adm-nav" aria-label="Admin"><a href="/admin">Home</a><a href="/admin/orders">Orders</a><a href="/admin/partners">Partners</a><a href="/admin/settings">Settings</a><a href="/admin/signature">Email signature</a><form method="post" action="/api/auth/logout"><button type="submit" class="btn btn-ghost adm-out">Sign out</button></form></nav>` : '<a class="adm-back" href="/">Back to the website</a>'}</div></header>
 <div class="adm-main">${body}</div>${script('admin.js')}`
 });
 /* Sign-in pages (/login): one quiet, lamp-lit card in the site's own type and colours, no admin chrome. */
@@ -1010,7 +1012,7 @@ const adminLogin = authPage('/login', 'Sign in', `<p class="eyebrow">Sign in</p>
 <button class="btn btn-primary auth-btn" type="submit">Email me a sign-in link</button>
 <p class="form-status" role="status" aria-live="polite"></p>
 </form>
-<p class="auth-hint">No password to remember. Can't find the email? Check the Updates, Promotions and Spam folders.</p>
+<p class="auth-hint">No password to remember. Can't find the email? Check the Updates, Promotions and Spam folders.</p>${SHOP.visible && SHOP.partners.open ? '\n<p class="auth-join">New here? <a href="/partners">Join the partner programme</a> to get your own code and link.</p>' : ''}
 <noscript><p class="auth-hint">JavaScript is needed to request a sign-in link.</p></noscript>`);
 const adminConfirm = authPage('/login/verify', 'Confirm sign-in', `<p class="eyebrow">One more step</p>
 <h1 class="auth-title">Sign in on <em>this device.</em></h1>
@@ -1027,6 +1029,7 @@ const adminHome = adminPage('/admin', 'Admin', `<section class="container">
 <a class="adm-tile" href="/admin/signature"><h2 class="h3">Email signature</h2><p class="muted">Make an email signature with your photo or book, preview it, and copy it straight into Gmail.</p></a>
 <a class="adm-tile" href="/admin/orders"><h2 class="h3">Orders</h2><p class="muted">Hardcover and Collector's Box orders: addresses, letters, packing and tracking.</p></a>
 <a class="adm-tile" href="/admin/partners"><h2 class="h3">Partners</h2><p class="muted">Influencers, their codes and links, sales, commission and payouts. Applications too.</p></a>
+<a class="adm-tile" href="/admin/settings"><h2 class="h3">Settings</h2><p class="muted">Switch the shop, checkout and the partner programme on or off. Set prices and the shop terms.</p></a>
 <a class="adm-tile" href="/book/buy"><h2 class="h3">Shop preview</h2><p class="muted">See the buy page as readers will. Only you can see it until the shop is switched on.</p></a>
 </div></section>`);
 /* ---------- shop, collector's letters and partners (served by the server only when switched on, or to a signed-in admin) ---------- */
@@ -1075,7 +1078,7 @@ ${stageOf(p)}
 <p class="eyebrow">${esc(p.kind === 'retail' ? 'From bookshops' : p.id === 'collector' ? `${p.edition ? p.edition + ' · ' : ''}Limited to ${p.limit} numbered boxes` : 'Signed, from the author')}</p>
 <h2 class="shop-name">${esc(p.name)}</h2>
 <p class="muted shop-blurb">${esc(p.blurb)}</p>
-${p.id === 'collector' ? '<ul class="shop-contents" data-contents hidden></ul>' : ''}
+${p.id === 'collector' ? '<ul class="shop-contents" data-contents hidden></ul><a class="link-arrow shop-more" href="/book/collectors-edition">Watch the box open</a>' : ''}
 <div class="shop-foot" data-foot><p class="shop-price" data-price>${p.kind === 'retail' ? '' : 'Price coming soon'}</p></div>
 </div>
 </article></div>`;
@@ -1157,14 +1160,35 @@ const applyPage = shopPage('/partners', 'Partner with Aakash', `Creators and boo
 <div class="shop-preview" data-preview hidden><strong>Preview.</strong> Only you can see this page; it goes live when applications open.</div>
 <div class="pa-hero">
 <div><p class="eyebrow in">Partners</p><h1 class="h1">${words('Share the book.', { load: true })} <em class="accent">${words('Earn with it.', { load: true, base: 0.32 })}</em></h1>
-<p class="lead muted in d4">If your audience would love ${esc(B.title)}, apply to be a partner. You'll get your own link and discount code for your followers, a commission on every signed hardcover and Collector's Box sold through them, and a simple page to see how it's going.</p></div>
+<p class="lead muted in d4">If your audience would love ${esc(B.title)}, ${SHOP.partners.open ? 'join as a partner' : 'apply to be a partner'}. You'll get your own link and discount code for your followers, a commission on every signed hardcover and Collector's Box sold through them, and a simple page to see how it's going.</p></div>
 <div class="pa-cards" aria-hidden="true" data-pa-cards>
 <div class="pa-card pa-c1 in d2"><p class="eyebrow">Your code</p><p class="pa-code">YOURNAME10</p><p class="muted">Your followers save ${SHOP.partners.defaultDiscountPct}%</p></div>
 <div class="pa-card pa-c2 in d3"><p class="eyebrow">Your link</p><p class="pa-link">aakashpriyadarshi.com/r/<b>YOURNAME10</b></p></div>
 <div class="pa-card pa-c3 in d4"><span class="pa-cover">${coverImg()}</span><div><p class="eyebrow">You earn</p><p class="pa-pct">${SHOP.partners.defaultCommissionPct}%</p><p class="muted">of every sale</p></div></div>
 </div></div>
-<ol class="pa-steps"><li class="rv"><b>1</b><span><strong>Apply</strong> Tell Aakash about your audience.</span></li><li class="rv"><b>2</b><span><strong>Get your code</strong> Sign in to see your link and codes.</span></li><li class="rv"><b>3</b><span><strong>Share</strong> Your followers save; you earn on each copy.</span></li></ol>
-<form class="shop-form shop-apply rv" data-apply novalidate>
+<ol class="pa-steps"><li class="rv"><b>1</b><span><strong>${SHOP.partners.open ? 'Join' : 'Apply'}</strong> ${SHOP.partners.open ? 'Confirm your email. That’s it.' : 'Tell Aakash about your audience.'}</span></li><li class="rv"><b>2</b><span><strong>Get your code</strong> Sign in to see your link and codes.</span></li><li class="rv"><b>3</b><span><strong>Share</strong> Your followers save; you earn on each copy.</span></li></ol>
+<!-- both forms are built; shop.js shows the one that is open right now (the switch is in /admin/settings) -->
+<form class="shop-form shop-apply rv" data-join novalidate${SHOP.partners.open ? '' : ' hidden'}>
+<h2 class="h3" id="join">Join now</h2>
+<p class="muted">It takes a minute. We'll email you a link to confirm your address, and your dashboard opens straight away.</p>
+<div class="shop-fields">
+<label class="shop-f">Name<input name="name" autocomplete="name" required minlength="2" maxlength="100"></label>
+<label class="shop-f">Email<input name="email" type="email" autocomplete="email" required maxlength="254"></label>
+<label class="shop-f shop-f-wide">Where you post <span class="muted">(optional)</span><input name="handle" maxlength="100" placeholder="@yourname on Instagram, a YouTube channel, a blog…"></label>
+</div>
+<details class="pa-terms"><summary>Programme terms, in short</summary><ul>
+<li>Your followers get ${SHOP.partners.defaultDiscountPct}% off signed hardcovers and Collector's Boxes with your code or link.</li>
+<li>You earn ${SHOP.partners.defaultCommissionPct}% of each sale made through them, once the order is delivered. Cancelled or refunded orders earn nothing.</li>
+<li>Your own orders get the discount but no commission.</li>
+<li>Aakash pays commission out himself and will contact you for payout details. He may pause any account that misuses the programme.</li>
+<li>Be honest with your audience: say that you earn from the link.</li></ul></details>
+<label class="check shop-consent"><input type="checkbox" name="agree" required> <span>I agree to the programme terms.</span></label>
+<div class="ts-slot" data-action="join"></div>
+<button class="btn btn-primary" type="submit">Join the programme</button>
+<p class="form-status" role="status" aria-live="polite"></p>
+<p class="muted pa-have">Already joined? <a href="/login">Sign in</a>.</p>
+</form>
+<form class="shop-form shop-apply rv" data-apply novalidate${SHOP.partners.open ? ' hidden' : ''}>
 <div class="shop-fields">
 <label class="shop-f">Name<input name="name" autocomplete="name" required maxlength="100"></label>
 <label class="shop-f">Email<input name="email" type="email" autocomplete="email" required maxlength="254"></label>
@@ -1175,26 +1199,53 @@ const applyPage = shopPage('/partners', 'Partner with Aakash', `Creators and boo
 <div class="ts-slot" data-action="partner"></div>
 <button class="btn btn-primary" type="submit">Apply</button>
 <p class="form-status" role="status" aria-live="polite"></p>
-</form></div></section>`, { index: !!SHOP.partners.applicationsOpen });
-/* Shop terms: a draft for the author to review. The build refuses to switch the shop on while any [CONFIRM] remains. */
+</form>
+</div></section>`, { index: !!(SHOP.visible && (SHOP.partners.open || SHOP.partners.applicationsOpen)) });
+/* The Collector's Edition: a pinned scene. Scrolling lifts the lid, and each keepsake rises out of the tray to its place.
+   Without JavaScript, or with reduced motion, the same markup is a plain grid of the items. */
+const CE = SHOP.products.find(x => x.id === 'collector') || {};
+const CE_ITEMS = [
+  ['book', 632, 1000, 'The signed hardcover', 'Gilt edges, a ribbon, and Aakash’s signature.'],
+  ['diary', 792, 900, 'Aayan’s Diary', 'For the things left unsaid.'],
+  ['tea', 900, 792, 'Aayan’s White Tea', 'Darjeeling, for a quiet evening.'],
+  ['letter', 848, 901, 'A sealed letter', 'Your own words, or a letter from Aakash.'],
+  ['candle', 581, 800, 'The candle', 'Atta Deepo Bhava: be your own light.'],
+  ['bookmark', 407, 900, 'The brass bookmark', 'It’s okay to feel.'],
+  ['pen', 612, 800, 'The pen', 'To write what you never said.'],
+  ['handkerchief', 800, 752, 'The handkerchief', 'Embroidered: it’s okay to feel.']
+];
+const boxImg = (n, w, h, alt = '', cls = '') => `<img src="/assets/img/box/${n}.webp?v=${iv('box/' + n + '.webp')}" alt="${esc(alt)}" width="${w}" height="${h}"${cls ? ` class="${cls}"` : ''} decoding="async" draggable="false">`;
+const collectorsPage = shopPage('/book/collectors-edition', `The Collector’s Edition of ${B.title}`, `Inside the limited Collector’s Edition of ${B.title}: the signed hardcover, a diary, a sealed letter, tea, a candle and more, in ${CE.limit} numbered boxes.`, `<section class="ce" data-ce aria-labelledby="ce-h">
+<div class="ce-pin"><div class="ce-stage">
+<span class="ce-glow" aria-hidden="true"></span>${motes(16)}
+<header class="ce-intro" data-ce-intro><p class="eyebrow in">Limited to ${esc(String(CE.limit))} numbered boxes</p>
+<h1 class="h1" id="ce-h">${words('The Collector’s', { load: true })} <em class="accent">${words('Edition.', { load: true, base: 0.24 })}</em></h1>
+<p class="ce-cue in d4" data-ce-cue><span>Scroll to open the box</span><i aria-hidden="true"></i></p></header>
+<div class="ce-box" data-ce-box aria-hidden="true">${boxImg('tray', 1300, 748, '', 'ce-tray')}${boxImg('lid', 1300, 883, '', 'ce-lid')}</div>
+<ul class="ce-items" aria-label="What’s inside the box">${CE_ITEMS.map(([n, w, h, name, line], i) => `<li class="ce-item ce-${n}" data-ce-item="${n}" style="--i:${i}"><span class="ce-fig">${boxImg(n, w, h, name)}</span><span class="ce-cap"><b>${esc(name)}</b><i>${esc(line)}</i></span></li>`).join('')}</ul>
+<div class="ce-outro" data-ce-outro><p class="ce-out-h">Eight keepsakes. <em class="accent">${esc(String(CE.limit))} boxes.</em></p></div>
+<span class="ce-bar" aria-hidden="true"><i data-ce-bar></i></span>
+</div></div></section>
+<section class="section ce-after"><div class="container shop-narrow">
+<p class="eyebrow rv">${esc(CE.edition || 'The Collector’s Edition')}</p>
+<h2 class="h2">${words('Made to be', {})} <em class="accent">${words('kept.', {})}</em></h2>
+<p class="lead muted rv">Every box is numbered and packed by hand by Aakash. If you’d like, the letter inside can be yours: words to someone you never said them to, printed and sealed. Otherwise you’ll find a letter from him.</p>
+<div class="row rv ce-cta" data-ce-cta><a class="btn btn-primary" href="/book/buy#editions">See all editions</a><a class="btn btn-ghost" href="/#newsletter">Tell me when it opens</a></div>
+<p class="muted rv ce-note" data-ce-note>Orders open at launch. ${esc(REL)}.</p>
+</div></section>`, { index: !!SHOP.visible });
+/* Shop terms. The two numbers (__SHIP_DAYS__, __RETURN_DAYS__) are set in /admin/settings and filled in by the server. */
 const termsPage = shopPage('/shop/terms', 'Shop terms', 'Shipping, returns, cancellations and privacy for orders from aakashpriyadarshi.com.', `<section class="section"><div class="container shop-narrow prose">
 <p class="eyebrow">Shop</p><h1 class="h2">Shop terms</h1>
 <p>These terms cover signed hardcovers and Collector's Boxes bought on this website from ${esc(P.name)}. Paperback and Kindle editions are sold by the retailers linked on the buy page, under their own terms.</p>
 <h2 class="h3">Prices and payment</h2><p>Prices are in Indian rupees and include taxes where applicable. Payment is processed by Razorpay; this website never sees or stores your card or bank details.</p>
-<h2 class="h3">Shipping</h2><p>We ship within India only. Orders are packed and handed to a courier within [CONFIRM: number] working days of payment (or of the release date, for orders placed before release), and you'll get a tracking number by email.</p>
-<h2 class="h3">Cancellations and refunds</h2><p>You can cancel for a full refund until your order is packed by writing to <a href="mailto:${esc(P.email)}">${esc(P.email)}</a> with your order number. If your book arrives damaged, email a photo within [CONFIRM: number] days of delivery and we'll replace it or refund you. Refunds go back to the original payment method within 5–7 working days.</p>
+<h2 class="h3">Shipping</h2><p>We ship within India only. Orders are packed and handed to a courier within __SHIP_DAYS__ working days of payment (or of the release date, for orders placed before release), and you'll get a tracking number by email.</p>
+<h2 class="h3">Cancellations and refunds</h2><p>You can cancel for a full refund until your order is packed by writing to <a href="mailto:${esc(P.email)}">${esc(P.email)}</a> with your order number. If your book arrives damaged, email a photo within __RETURN_DAYS__ days of delivery and we'll replace it or refund you. Refunds go back to the original payment method within 5–7 working days.</p>
 <h2 class="h3">Collector's Box and letters</h2><p>The Collector's Box is limited to ${SHOP.products.find(x => x.id === 'collector').limit} numbered boxes, numbered in the order payments are confirmed. The letter is optional. If you write one, only Aakash reads it: it is printed for your box, and the text is deleted from our records ${SHOP.letters.keepDaysAfterShipping} days after your box ships. If you ask, a copy is emailed to you.</p>
 <h2 class="h3">Your details</h2><p>We use your name, contact details and address only to fulfil and support your order. They are shared only with the services that do that work: Razorpay (payment), our email provider (order and shipping emails) and the courier (delivery). See the <a href="/privacy">privacy notice</a>.</p>
 <h2 class="h3">Contact</h2><p><a href="mailto:${esc(P.email)}">${esc(P.email)}</a></p>
 </div></section>`, { index: !!SHOP.enabled });
-if (SHOP.enabled && /\[CONFIRM/.test(termsPage)) throw new Error('content/shop.json: the shop cannot be enabled until every [CONFIRM] in the shop terms (src/build.mjs) is filled in');
-// Going live (or publishing the terms for Razorpay's review) needs every launch decision made explicitly.
-if (SHOP.termsPublic && /\[CONFIRM/.test(termsPage)) throw new Error('content/shop.json: termsPublic needs every [CONFIRM] in the shop terms filled in');
-if (SHOP.enabled) for (const x of SHOP.products.filter(x => x.kind === 'direct')) {
-  if (!(typeof x.price === 'number' && x.price >= 1)) throw new Error(`content/shop.json: ${x.id} needs a price before the shop is enabled`);
-  if (!(typeof x.shipping === 'number' && x.shipping >= 0)) throw new Error(`content/shop.json: ${x.id} needs shipping (0 for free) before the shop is enabled`);
-  if (x.contents && x.contentsConfirmed !== true) throw new Error(`content/shop.json: confirm the ${x.name} contents (contentsConfirmed) before enabling the shop`);
-}
+// Launch decisions (prices, shipping, confirmed contents, the two numbers in the terms, Razorpay) are checked by the
+// server every time: it refuses to take orders until all are made, whatever the switches say. See blockers() in shop.mjs.
 const partnerDash = page({ route: '/partner', title: 'Partner dashboard', desc: 'Your partner dashboard.', noindex: true, bare: true,
   body: `<header class="adm-bar"><div class="container adm-bar-in"><a class="adm-brand" href="/partner">Aakash Priyadarshi <span>Partner</span></a><nav class="adm-nav" aria-label="Partner"><a href="/book">The book</a><form method="post" action="/api/auth/logout"><button type="submit" class="btn btn-ghost adm-out">Sign out</button></form></nav></div></header>
 <div class="adm-main"><section class="container" data-partner>
@@ -1210,6 +1261,27 @@ const partnerDash = page({ route: '/partner', title: 'Partner dashboard', desc: 
 <p class="muted adm-note">Commission becomes payable once an order is delivered. Customer names and addresses are never shared.</p>
 <h2 class="h3 adm-h">Payouts</h2><div data-p-payouts class="muted">None yet.</div>
 </section></div>${script('admin.js')}` });
+const sw = (name, title, hint) => `<label class="adm-switch"><input type="checkbox" role="switch" name="${name}" data-set="${name}"><span class="adm-sw-ui" aria-hidden="true"></span><span class="adm-sw-t"><b>${title}</b><small>${hint}</small><em data-state="${name}"></em></span></label>`;
+const adminSettings = adminPage('/admin/settings', 'Settings', `<section class="container adm-narrow2" data-adm-settings>
+<p class="eyebrow">Admin</p><h1 class="h2">Settings</h1>
+<p class="muted">Changes apply straight away, with no deploy. Each switch works on its own.</p>
+<p class="shop-preview" data-set-storage hidden>Storage isn't connected yet, so switches can't be saved and partners can't join. It needs a Railway volume (DATA_DIR).</p>
+<div class="adm-switches">
+${sw('visible', 'Shop pages', 'Show the editions page and the Collector’s Edition page to everyone. No buying on its own.')}
+${sw('join', 'Partner programme', 'Let anyone join, make discount codes and get a referral link.')}
+${sw('checkout', 'Checkout', 'Take real orders and payments for the Hardcover and the Collector’s Box.')}
+</div>
+<div class="adm-row"><button class="btn btn-primary" type="button" data-set-all="on">Turn everything on</button><button class="btn btn-ghost" type="button" data-set-all="off">Turn everything off</button></div>
+<div class="adm-blockers" data-blockers hidden><p><b>Checkout can't take orders yet.</b> Still needed:</p><ul></ul></div>
+<p class="form-status" data-set-status role="status" aria-live="polite"></p>
+<h2 class="h3 adm-h">Prices</h2>
+<form class="adm-form" data-set-prices novalidate><div data-price-fields></div>
+<h2 class="h3 adm-h">Shop terms</h2>
+<label class="adm-label">Working days to dispatch an order<input class="adm-input" name="shipDays" type="number" min="1" max="60"></label>
+<label class="adm-label">Days after delivery to report damage<input class="adm-input" name="returnDays" type="number" min="1" max="60"></label>
+<p class="muted adm-note">These two numbers appear in the <a href="/shop/terms">shop terms</a> buyers agree to.</p>
+<button class="btn btn-primary" type="submit">Save prices and terms</button><p class="form-status" role="status" aria-live="polite"></p></form>
+</section>`);
 const adminOrders = adminPage('/admin/orders', 'Orders', `<section class="container" data-adm-orders>
 <p class="eyebrow">Shop</p><h1 class="h2">Orders</h1>
 <p class="shop-preview" data-shop-state hidden></p>
@@ -1315,7 +1387,7 @@ function writeAll() {
   fs.writeFileSync(path.join(OUT, '404.html'), notFound);
   fs.mkdirSync(path.join(OUT, '.admin'));
   for (const [f, html] of [['login', adminLogin], ['confirm', adminConfirm], ['link-error', adminLinkError], ['index', adminHome], ['signature', adminSignature],
-    ['buy', buyPage], ['order', orderPage], ['partners-apply', applyPage], ['terms', termsPage], ['partner', partnerDash], ['orders', adminOrders], ['partners', adminPartners]]) fs.writeFileSync(path.join(OUT, '.admin', f + '.html'), html);
+    ['buy', buyPage], ['collectors', collectorsPage], ['order', orderPage], ['partners-apply', applyPage], ['terms', termsPage], ['partner', partnerDash], ['orders', adminOrders], ['settings', adminSettings], ['partners', adminPartners]]) fs.writeFileSync(path.join(OUT, '.admin', f + '.html'), html);
   fs.cpSync(path.join(ROOT, 'assets'), path.join(OUT, 'assets'), { recursive: true });
   if (A.ga4Id) fs.writeFileSync(path.join(OUT, 'assets/ga.js'), `window.dataLayer=window.dataLayer||[];function gtag(){dataLayer.push(arguments)}gtag('js',new Date());gtag('config',${JSON.stringify(A.ga4Id)},{anonymize_ip:true});`);
   if (A.posthogKey) fs.writeFileSync(path.join(OUT, 'assets/ph.js'), `!function(t,e){var o,n,p,r;e.__SV||(window.posthog=e,e._i=[],e.init=function(i,s,a){function g(t,e){var o=e.split(".");2==o.length&&(t=t[o[0]],e=o[1]),t[e]=function(){t.push([e].concat(Array.prototype.slice.call(arguments,0)))}}(p=t.createElement("script")).type="text/javascript",p.async=!0,p.src=s.api_host+"/static/array.js",(r=t.getElementsByTagName("script")[0]).parentNode.insertBefore(p,r);var u=e;for(void 0!==a?u=e[a]=[]:a="posthog",u.people=u.people||[],n="capture identify reset register".split(" "),o=0;o<n.length;o++)g(u,n[o]);e._i.push([i,s,a])},e.__SV=1)}(document,window.posthog||[]);posthog.init(${JSON.stringify(A.posthogKey)},{api_host:${JSON.stringify(A.posthogHost)},persistence:'memory',autocapture:false});`);

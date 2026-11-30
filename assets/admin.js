@@ -248,6 +248,55 @@
     loadO();
   }
 
+  /* ---------- admin: settings (switches, prices, terms) ---------- */
+  var as = $('[data-adm-settings]');
+  if (as) {
+    var sst = $('[data-set-status]'), pf = $('[data-set-prices]'), built = false;
+    var LIVE = { visible: ['Live: everyone can see the shop pages.', 'Off: only you can see them.'], join: ['Live: anyone can join and make codes.', 'Off: nobody new can join.'], checkout: ['Live: taking orders.', 'Off: nobody can buy.'] };
+    var renderS = function (d) {
+      $('[data-set-storage]').hidden = d.storage;
+      ['visible', 'join', 'checkout'].forEach(function (k) {
+        var box = as.querySelector('[data-set="' + k + '"]'), st = as.querySelector('[data-state="' + k + '"]');
+        box.checked = !!d[k]; box.disabled = !d.storage;
+        var live = k === 'checkout' ? d.selling : k === 'join' ? d.joinWorking : d.visible;
+        st.textContent = d[k] && !live ? (k === 'checkout' ? 'On, but waiting: see the list below.' : 'On, but waiting for storage or the shop pages.') : LIVE[k][d[k] ? 0 : 1];
+        if (k === 'checkout' && live && d.mode === 'test') st.textContent = 'Live in TEST mode: Razorpay test keys, no real money moves.';
+        st.dataset.on = live ? '1' : '0';
+      });
+      var bl = $('[data-blockers]'); bl.hidden = !d.blockers.length;
+      bl.querySelector('ul').innerHTML = d.blockers.map(function (b) { return '<li>' + esc(b) + '</li>'; }).join('');
+      if (!built) {
+        built = true;
+        $('[data-price-fields]').innerHTML = d.products.map(function (p) {
+          return '<fieldset class="adm-fs"><legend>' + esc(p.name) + '</legend><label class="adm-label">Price (₹)<input class="adm-input" type="number" min="1" step="1" data-price="' + esc(p.id) + '.price"></label>' +
+            '<label class="adm-label">Shipping (₹, 0 for free)<input class="adm-input" type="number" min="0" step="1" data-price="' + esc(p.id) + '.shipping"></label>' +
+            (p.contents ? '<label class="adm-check"><input type="checkbox" data-price="' + esc(p.id) + '.contentsConfirmed"> I confirm what’s in the box: ' + esc(p.contents.join('; ')) + '</label>' : '') + '</fieldset>';
+        }).join('');
+        d.products.forEach(function (p) {
+          ['price', 'shipping'].forEach(function (f) { as.querySelector('[data-price="' + p.id + '.' + f + '"]').value = p[f] === null ? '' : p[f]; });
+          var c = as.querySelector('[data-price="' + p.id + '.contentsConfirmed"]'); if (c) c.checked = !!p.contentsConfirmed;
+        });
+        pf.shipDays.value = d.shipDays || ''; pf.returnDays.value = d.returnDays || '';
+      }
+    };
+    // Saves run one at a time, in the order they were made, so the last action is the one that sticks and is shown.
+    var saveQ = Promise.resolve();
+    var save = function (body, st) { saveQ = saveQ.then(function () { return saveNow(body, st); }, function () { return saveNow(body, st); }); return saveQ; };
+    var saveNow = function (body, st) {
+      say(st, '', 'Saving…');
+      return api('/api/admin/settings', body).then(function (r) { if (r.ok) { say(st, 'success', 'Saved.'); renderS(r.j); } else { say(st, 'error', r.j.error || 'Could not save.'); return api('/api/admin/settings').then(function (x) { if (x.ok) renderS(x.j); }); } });
+    };
+    as.addEventListener('change', function (e) { var k = e.target.getAttribute && e.target.getAttribute('data-set'); if (!k) return; var b = {}; b[k] = e.target.checked; save(b, sst); });
+    as.addEventListener('click', function (e) { var b = e.target.closest('[data-set-all]'); if (!b) return; var on = b.getAttribute('data-set-all') === 'on'; save({ visible: on, join: on, checkout: on }, sst); });
+    pf.addEventListener('submit', function (e) {
+      e.preventDefault();
+      var body = { products: {}, shipDays: pf.shipDays.value, returnDays: pf.returnDays.value };
+      Array.prototype.forEach.call(as.querySelectorAll('[data-price]'), function (el) { var k = el.getAttribute('data-price').split('.'); (body.products[k[0]] = body.products[k[0]] || {})[k[1]] = el.type === 'checkbox' ? el.checked : el.value; });
+      save(body, pf.querySelector('.form-status'));
+    });
+    api('/api/admin/settings').then(function (r) { if (r.ok) renderS(r.j); else { $('[data-set-storage]').hidden = false; ['visible', 'join', 'checkout'].forEach(function (k) { as.querySelector('[data-set="' + k + '"]').disabled = true; }); } });
+  }
+
   /* ---------- admin: partners ---------- */
   var ap = $('[data-adm-partners]');
   if (ap) {

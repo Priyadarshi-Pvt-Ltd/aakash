@@ -14,9 +14,9 @@ let mocks, srv, ipn = 0, tmp, cfgFile, heldBox;
 const nextIp = () => `198.51.100.${(ipn++ % 250) + 1}`;
 const shopCfg = () => {
   const c = JSON.parse(fs.readFileSync(path.join(ROOT, 'content/shop.json'), 'utf8'));
-  c.enabled = true; c.partners.applicationsOpen = true;
+  c.enabled = true; c.partners.applicationsOpen = true; c.partners.open = false; c.shipDays = 3; c.returnDays = 7;
   const hc = c.products.find(p => p.id === 'hardcover'); hc.price = 699; hc.shipping = 60;
-  const cb = c.products.find(p => p.id === 'collector'); cb.price = 2499; cb.limit = 3; cb.contentsConfirmed = true;
+  const cb = c.products.find(p => p.id === 'collector'); cb.price = 2499; cb.shipping = 0; cb.limit = 3; cb.contentsConfirmed = true;
   return c;
 };
 const env = extra => ({
@@ -275,10 +275,11 @@ test('shop: orders survive a restart (SQLite in DATA_DIR)', async () => {
 
 test('shop: switched off, the public sees nothing; a signed-in admin can preview', async () => {
   const offDir = fs.mkdtempSync(path.join(os.tmpdir(), 'ap-shop-off-')), offCfg = path.join(offDir, 'shop.json');
-  const oc = shopCfg(); oc.enabled = false; oc.partners.applicationsOpen = true; fs.writeFileSync(offCfg, JSON.stringify(oc)); // applications "open", shop off
+  const oc = shopCfg(); oc.enabled = false; oc.visible = false; oc.partners.applicationsOpen = true; fs.writeFileSync(offCfg, JSON.stringify(oc)); // applications "open", shop off
   const off = await startServer(env({ SHOP_CONFIG: offCfg, DATA_DIR: offDir }));
   try {
-    for (const p of ['/book/buy', '/shop/terms', '/partners']) assert.equal((await fetch(off.url + p)).status, 404, p);
+    for (const [p, to] of [['/book/buy', '/book'], ['/book/collectors-edition', '/book'], ['/partners', '/']]) { const r = await fetch(off.url + p, { redirect: 'manual' }); assert.equal(r.status, 302, p); assert.equal(r.headers.get('location'), to); }
+    assert.equal((await fetch(off.url + '/shop/terms')).status, 404);
     const c = await (await fetch(off.url + '/api/shop/config')).json();
     assert.equal(c.on, false); assert.deepEqual(c.products, [], 'no staged prices or links while off'); assert.equal(c.key, undefined);
     const pv = await fetch(off.url + '/book/buy', { headers: { Cookie: sessionFor(ADMIN) } });
@@ -291,8 +292,11 @@ test('shop: switched off, the public sees nothing; a signed-in admin can preview
   } finally { await off.stop(); }
   const noStore = await startServer(env({ DATA_DIR: '' }));
   try {
-    assert.equal((await fetch(noStore.url + '/book/buy', { headers: { Cookie: sessionFor(ADMIN) } })).status, 404, 'production without DATA_DIR keeps the shop off');
-    assert.equal((await fetch(noStore.url + '/api/shop/config')).status, 503);
+    // without storage the shop pages can still be shown (visible), but nothing can be bought and nobody can join
+    assert.equal((await fetch(noStore.url + '/book/buy')).status, 200);
+    const nc = await (await fetch(noStore.url + '/api/shop/config')).json();
+    assert.equal(nc.on, false); assert.equal(nc.join, false); assert.ok(nc.products.length === 4 && nc.products.every(p => !p.buyable));
+    assert.equal((await fetch(noStore.url + '/api/shop/checkout', { method: 'POST', headers: { 'Content-Type': 'application/json', Origin: ORIGIN }, body: '{}' })).status, 503);
     assert.ok(noStore.logs.some(l => l.type === 'store' && l.state === 'off'));
   } finally { await noStore.stop(); }
 });
@@ -360,8 +364,10 @@ test('shop: live keys make the admin preview read-only; no webhook secret keeps 
   } finally { await live.stop(); }
   const noHook = await startServer(env({ DATA_DIR: fs.mkdtempSync(path.join(os.tmpdir(), 'ap-shop-nohook-')), RAZORPAY_WEBHOOK_SECRET: '' }));
   try {
-    assert.equal((await fetch(noHook.url + '/book/buy')).status, 404);
-    assert.deepEqual((await (await fetch(noHook.url + '/api/shop/config')).json()).products, [], 'no public catalogue until the shop is fully ready');
+    const hc = await (await fetch(noHook.url + '/api/shop/config')).json();
+    assert.equal(hc.on, false); assert.ok(hc.products.every(p => !p.buyable), 'visible, but nothing can be bought without the webhook');
+    const r = await fetch(noHook.url + '/api/shop/checkout', { method: 'POST', headers: { 'Content-Type': 'application/json', Origin: ORIGIN, 'X-Real-IP': nextIp() }, body: JSON.stringify(buyer()) });
+    assert.equal(r.status, 404);
   } finally { await noHook.stop(); }
   // payouts recorded during a test-key rehearsal never reduce live balances
   const testPaid = (await call('GET', '/api/admin/partners', undefined, { cookie: ADMIN_COOKIE() })).j.partners.find(p => p.email === 'meera@example.com').stats.paid_out;
@@ -380,7 +386,7 @@ test('shop: a damaged database never takes the site down', async () => {
   const bad = await startServer(env({ DATA_DIR: dir }));
   try {
     assert.equal((await fetch(bad.url + '/')).status, 200);
-    assert.equal((await fetch(bad.url + '/api/shop/config')).status, 503);
+    assert.equal((await (await fetch(bad.url + '/api/shop/config')).json()).on, false);
     assert.ok(bad.logs.some(l => l.type === 'store_unavailable' && l.reason === 'open_failed'));
     assert.equal(fs.readFileSync(path.join(dir, 'shop.sqlite'), 'utf8').startsWith('this is not'), true, 'the file is left alone');
   } finally { await bad.stop(); }
@@ -451,4 +457,162 @@ test('store: a database from an earlier version is upgraded in place', async () 
     const r = await (await fetch(up.url + '/api/admin/partners', { headers: { Cookie: sessionFor(ADMIN) } })).json();
     assert.equal(r.partners.find(p => p.email === 'old@example.com').stats.paid_out, 500, 'old rows read as test mode');
   } finally { await up.stop(); }
+});
+
+test('showcase: the shop pages are public while checkout is off; the Collector’s Edition page lists every keepsake', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ap-shop-show-')), f = path.join(dir, 'shop.json');
+  fs.writeFileSync(f, fs.readFileSync(path.join(ROOT, 'content/shop.json'))); // the real defaults: visible, no prices
+  const s2 = await startServer(env({ SHOP_CONFIG: f, DATA_DIR: dir }));
+  try {
+    const buy = await fetch(s2.url + '/book/buy'); assert.equal(buy.status, 200); assert.equal(buy.headers.get('x-robots-tag'), null);
+    const bh = await buy.text(); assert.match(bh, /<meta name="robots" content="index, follow/); assert.doesNotMatch(bh, /content="noindex/);
+    assert.match(await (await fetch(s2.url + '/book/buy', { headers: { Cookie: ADMIN_COOKIE() } })).text(), /content="index, follow/);
+    const ce = await fetch(s2.url + '/book/collectors-edition'); assert.equal(ce.status, 200);
+    const h = await ce.text();
+    for (const n of ['book', 'diary', 'tea', 'letter', 'candle', 'bookmark', 'pen', 'handkerchief']) assert.match(h, new RegExp(`data-ce-item="${n}"[\\s\\S]*?/assets/img/box/${n}\\.webp`), n);
+    assert.match(h, /class="ce-lid"/); assert.equal((await fetch(s2.url + '/assets/img/box/lid.webp')).status, 200);
+    const c = await (await fetch(s2.url + '/api/shop/config')).json();
+    assert.equal(c.on, false); assert.equal(c.showcase, true); assert.equal(c.key, null); assert.ok(c.products.every(p => !p.buyable));
+    const home = await (await fetch(s2.url + '/')).text();
+    assert.match(home, /href="\/book\/buy">Shop<\/a>/); assert.match(home, /class="nav-signin" href="\/login"/);
+  } finally { await s2.stop(); }
+});
+
+test('partner programme: anyone can join, but only after confirming their email; own orders earn no commission', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ap-shop-join-')), f = path.join(dir, 'shop.json');
+  const c = shopCfg(); c.partners.open = true; fs.writeFileSync(f, JSON.stringify(c));
+  const s2 = await startServer(env({ SHOP_CONFIG: f, DATA_DIR: dir })), prev = srv; srv = s2;
+  try {
+    { const ph = (await call('GET', '/partners')).text; assert.match(ph, /data-join/); assert.match(ph, /data-apply/, 'both forms are built; the page shows the one that is open now'); }
+    assert.equal((await call('GET', '/api/shop/config')).j.join, true); assert.equal((await call('GET', '/api/shop/config')).j.apply, false);
+    // a long name in another script still gets a link that works
+    const longName = '愛'.repeat(80);
+    assert.equal((await call('POST', '/api/auth/join', { name: longName, email: 'cjk@example.com', handle: '読'.repeat(80), agree: true, turnstile: 'join:tok' })).status, 200);
+    const lm = mocks.state.resend.sent.find(m => m.body.to[0] === 'cjk@example.com');
+    const ltok = new URL(lm.body.text.match(/https:\/\/\S+\/login\/verify\?t=\S+/)[0]).searchParams.get('t');
+    assert.equal((await call('GET', '/login/verify?t=' + encodeURIComponent(ltok))).status, 200, 'the confirm page accepts the long token');
+    mocks.reset();
+    const j = b => call('POST', '/api/auth/join', { name: 'Tara Joshi', email: 'tara@example.com', handle: '@tarareads', agree: true, turnstile: 'join:tok', ...b });
+    assert.equal((await j({ turnstile: 'login:tok' })).status, 403); assert.equal((await j({ agree: false })).status, 400); assert.equal((await j({ name: '' })).status, 400);
+    assert.equal((await j()).status, 200);
+    // nothing exists until the emailed link is confirmed
+    assert.equal((await call('GET', '/api/admin/partners', undefined, { cookie: ADMIN_COOKIE() })).j.partners.length, 0);
+    const mail = mocks.state.resend.sent.find(m => m.body.subject === 'Confirm your email to join'); assert.deepEqual(mail.body.to, ['tara@example.com']);
+    const t = new URL(mail.body.text.match(/https:\/\/\S+\/login\/verify\?t=\S+/)[0]).searchParams.get('t');
+    assert.equal((await call('GET', '/login/verify?t=' + encodeURIComponent(t))).status, 200);
+    const v = await fetch(s2.url + '/api/auth/verify', { method: 'POST', redirect: 'manual', headers: { 'Content-Type': 'application/x-www-form-urlencoded', Origin: ORIGIN, 'X-Real-IP': nextIp() }, body: new URLSearchParams({ t }).toString() });
+    assert.equal(v.status, 303); assert.equal(v.headers.get('location'), '/partner');
+    const cookie = v.headers.get('set-cookie').split(';')[0];
+    const me = (await call('GET', '/api/partner/me', undefined, { cookie })).j;
+    assert.equal(me.name, 'Tara Joshi'); assert.equal(me.discountPct, 10); assert.equal(me.commissionPct, 10);
+    assert.equal((await call('POST', '/api/partner/code', { code: 'tara10' }, { cookie })).status, 200);
+    assert.equal((await call('GET', '/api/admin/orders', undefined, { cookie })).status, 401, 'a partner is never an admin');
+    // joining again with the same address just sends a sign-in link
+    mocks.reset(); await j();
+    assert.ok(mocks.state.resend.sent.find(m => m.body.subject === 'Your sign-in link'));
+    // her own order: discount yes, commission no; someone else's order: commission yes
+    const own = await buy({ email: 'tara@example.com', coupon: 'TARA10' }); assert.equal(own.view.price.discount, 6990);
+    assert.equal((await call('GET', '/api/partner/me', undefined, { cookie })).j.stats.commission, 0);
+    await buy({ email: 'Tara+shop@example.com', coupon: 'TARA10' }); // the same mailbox under a +tag
+    assert.equal((await call('GET', '/api/partner/me', undefined, { cookie })).j.stats.commission, 0);
+    await buy({ email: 'reader@example.com', coupon: 'TARA10' });
+    assert.equal((await call('GET', '/api/partner/me', undefined, { cookie })).j.stats.commission, Math.floor((69900 - 6990) * 0.10));
+    // switched off from the admin: nobody new can join, and an unconfirmed link no longer works
+    await j({ email: 'late@example.com' });
+    const lt = new URL(mocks.state.resend.sent.find(m => m.body.to[0] === 'late@example.com').body.text.match(/https:\/\/\S+\/login\/verify\?t=\S+/)[0]).searchParams.get('t');
+    assert.equal((await call('POST', '/api/admin/settings', { join: false }, { cookie: ADMIN_COOKIE() })).j.join, false);
+    assert.equal((await j({ email: 'new@example.com' })).status, 503);
+    const lv = await fetch(s2.url + '/api/auth/verify', { method: 'POST', redirect: 'manual', headers: { 'Content-Type': 'application/x-www-form-urlencoded', Origin: ORIGIN, 'X-Real-IP': nextIp() }, body: new URLSearchParams({ t: lt }).toString() });
+    assert.equal(lv.status, 400);
+    assert.equal((await call('GET', '/api/partner/me', undefined, { cookie })).status, 200, 'existing partners keep working');
+    // the refused link was not used up: once joining is open again it still works, once
+    assert.equal((await call('POST', '/api/admin/settings', { join: true }, { cookie: ADMIN_COOKIE() })).j.join, true);
+    const verify = () => fetch(s2.url + '/api/auth/verify', { method: 'POST', redirect: 'manual', headers: { 'Content-Type': 'application/x-www-form-urlencoded', Origin: ORIGIN, 'X-Real-IP': nextIp() }, body: new URLSearchParams({ t: lt }).toString() });
+    assert.equal((await verify()).status, 303); assert.equal((await verify()).status, 400);
+    // requests arriving together cannot get past the five-an-hour limit for one address
+    mocks.reset(); await Promise.all(Array.from({ length: 9 }, () => j({ email: 'burst@example.com' })));
+    assert.equal(mocks.state.resend.sent.filter(m => m.body.to[0] === 'burst@example.com').length, 5);
+  } finally { srv = prev; await s2.stop(); }
+});
+
+test('admin settings: switches, prices and terms apply at once, survive a restart, and checkout waits for every blocker', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ap-shop-set-')), f = path.join(dir, 'shop.json');
+  fs.writeFileSync(f, fs.readFileSync(path.join(ROOT, 'content/shop.json')));
+  let s2 = await startServer(env({ SHOP_CONFIG: f, DATA_DIR: dir })); const prev = srv; srv = s2;
+  try {
+    const set = b => call('POST', '/api/admin/settings', b, { cookie: ADMIN_COOKIE() });
+    assert.equal((await call('GET', '/api/admin/settings')).status, 401); assert.equal((await call('POST', '/api/admin/settings', { visible: false })).status, 401);
+    assert.equal((await call('GET', '/admin/settings', undefined, { cookie: ADMIN_COOKIE() })).status, 200);
+    let v = (await set({ checkout: true })).j;
+    assert.equal(v.checkout, true); assert.equal(v.selling, false, 'on, but waiting');
+    assert.ok(v.blockers.some(b => /Hardcover has no price/.test(b)) && v.blockers.some(b => /days to dispatch/.test(b)) && v.blockers.some(b => /contents are not confirmed/.test(b)));
+    assert.equal((await call('GET', '/api/shop/config')).j.on, false);
+    assert.equal((await fetch(s2.url + '/shop/terms')).status, 404, 'terms stay private until their numbers are set');
+    assert.equal((await set({ products: { hardcover: { price: 0 } } })).status, 400); assert.equal((await set({ shipDays: 0 })).status, 400);
+    // a rejected request changes nothing, now or after a restart
+    assert.equal((await set({ visible: false, join: false, shipDays: 0 })).status, 400);
+    v = (await call('GET', '/api/admin/settings', undefined, { cookie: ADMIN_COOKIE() })).j; assert.equal(v.visible, true); assert.equal(v.join, true);
+    await s2.stop(); s2 = await startServer(env({ SHOP_CONFIG: f, DATA_DIR: dir })); srv = s2;
+    v = (await call('GET', '/api/admin/settings', undefined, { cookie: ADMIN_COOKIE() })).j; assert.equal(v.visible, true); assert.equal(v.join, true);
+    v = (await set({ products: { hardcover: { price: 799, shipping: 0 }, collector: { price: 2999, shipping: 100, contentsConfirmed: true } }, shipDays: 4, returnDays: 7 })).j;
+    assert.deepEqual(v.blockers, []); assert.equal(v.selling, true);
+    const cfg = (await call('GET', '/api/shop/config')).j;
+    assert.equal(cfg.on, true); assert.equal(cfg.products.find(p => p.id === 'hardcover').price, 79900);
+    assert.equal((await call('POST', '/api/shop/quote', { product: 'collector', qty: 1 })).j.total, 309900);
+    const terms = await (await fetch(s2.url + '/shop/terms')).text();
+    assert.match(terms, /within 4 working days/); assert.match(terms, /within 7 days of delivery/); assert.doesNotMatch(terms, /__|CONFIRM/);
+    await s2.stop(); s2 = await startServer(env({ SHOP_CONFIG: f, DATA_DIR: dir })); srv = s2;
+    assert.equal((await call('GET', '/api/shop/config')).j.products.find(p => p.id === 'hardcover').price, 79900, 'kept across restarts');
+    // each switch on its own
+    await set({ checkout: false });
+    assert.equal((await call('GET', '/api/shop/config')).j.on, false); assert.equal((await fetch(s2.url + '/book/buy')).status, 200, 'still a showcase');
+    await set({ visible: false });
+    assert.equal((await fetch(s2.url + '/book/buy', { redirect: 'manual' })).status, 302);
+    assert.deepEqual((await call('GET', '/api/shop/config')).j.products, []);
+    assert.equal((await fetch(s2.url + '/book/buy', { headers: { Cookie: ADMIN_COOKIE() } })).status, 200, 'the author can still preview');
+    // Shop pages off hides the shop even when checkout is switched on and ready, and nothing can be bought
+    v = (await set({ checkout: true })).j; assert.equal(v.selling, false); assert.ok(v.blockers.some(b => /Shop pages are switched off/.test(b)));
+    for (const u of ['/book/buy', '/book/collectors-edition']) assert.equal((await fetch(s2.url + u, { redirect: 'manual' })).status, 302, u);
+    assert.deepEqual((await call('GET', '/api/shop/config')).j.products, []); assert.equal((await call('GET', '/api/shop/config')).j.on, false);
+    v = (await set({ visible: true })).j; assert.equal(v.selling, true);
+  } finally { srv = prev; await s2.stop(); }
+});
+
+test('server: started as root for a Railway volume, it hands the data folder to the app user and gives up root', { skip: !(process.getuid && process.getuid() === 0) }, async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ap-shop-root-'));
+  fs.chmodSync(dir, 0o700);
+  const outside = path.join(os.tmpdir(), 'ap-outside-' + process.pid); fs.writeFileSync(outside, 'x'); fs.symlinkSync(outside, path.join(dir, 'link'));
+  const s2 = await startServer(env({ DATA_DIR: dir, RAILWAY_RUN_UID: '0', SHOP_CONFIG: '' })); // the repo's own config: readable by any user
+  try {
+    const drop = s2.logs.find(l => l.type === 'privileges');
+    assert.ok(drop && drop.dropped === true); assert.equal(drop.uid, 1000);
+    assert.equal(fs.statSync(dir).uid, 1000);
+    assert.equal(fs.lstatSync(path.join(dir, 'link')).uid, 0, 'links and other files in the folder are left alone'); assert.equal(fs.statSync(outside).uid, 0);
+    assert.ok(s2.logs.some(l => l.type === 'store' && l.state === 'ready'), 'the database opens as the app user');
+    assert.equal((await fetch(s2.url + '/')).status, 200);
+  } finally { await s2.stop(); }
+});
+
+test('server: the root handover never follows a link, at the data folder or at a store file', { skip: !(process.getuid && process.getuid() === 0) }, async () => {
+  const { spawnSync } = await import('node:child_process');
+  const base = fs.mkdtempSync(path.join(os.tmpdir(), 'ap-shop-link-'));
+  const run = dir => spawnSync(process.execPath, [path.join(ROOT, 'src/server.mjs')], { cwd: ROOT, timeout: 6000, encoding: 'utf8', env: { ...process.env, ...env({ DATA_DIR: dir, RAILWAY_RUN_UID: '0', SHOP_CONFIG: '' }), PORT: String(20000 + Math.floor(Math.random() * 20000)), KIT_RECONCILE: 'off' } });
+  // DATA_DIR is a link to another folder: the server refuses to start and the target keeps its owner
+  const target = path.join(base, 'elsewhere'); fs.mkdirSync(target); fs.symlinkSync(target, path.join(base, 'data-link'));
+  for (const spelling of ['data-link', 'data-link/', 'data-link//']) {
+    const r = run(path.join(base, 'data-link') + spelling.slice('data-link'.length));
+    assert.equal(r.status, 1, spelling); assert.match(r.stdout, /privileges_error/); assert.doesNotMatch(r.stdout, /"dropped":true/);
+    assert.equal(fs.statSync(target).uid, 0, spelling);
+  }
+  // a link higher up the path is refused too
+  fs.mkdirSync(path.join(target, 'inner'));
+  const up = run(path.join(base, 'data-link', 'inner')); assert.equal(up.status, 1); assert.match(up.stdout, /privileges_error/);
+  assert.equal(fs.statSync(path.join(target, 'inner')).uid, 0);
+  // a store-file name that is a link to a file outside: neither the link nor its target changes owner
+  const dir = path.join(base, 'data'); fs.mkdirSync(dir); const outside = path.join(base, 'outside.txt'); fs.writeFileSync(outside, 'x');
+  for (const n of ['shop.sqlite', 'shop.sqlite-wal']) fs.symlinkSync(outside, path.join(dir, n));
+  run(dir);
+  for (const n of ['shop.sqlite', 'shop.sqlite-wal']) assert.equal(fs.lstatSync(path.join(dir, n)).uid, 0);
+  assert.equal(fs.statSync(outside).uid, 0);
+  fs.rmSync(base, { recursive: true, force: true });
 });

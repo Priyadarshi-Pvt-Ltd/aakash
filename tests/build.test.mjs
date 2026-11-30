@@ -26,10 +26,13 @@ test('every route is generated, plus 404, sitemap, robots, llms.txt and manifest
 test('all internal links and assets resolve', () => {
   const known = new Set(routes.map(r => r.route));
   const redirects = new Set(['/projects', '/newsletter', '/media', '/excerpt', '/thoughts', '/dev', '/home']);
+  // served by the server from dist/.admin (sign-in, shop, partner programme): each must have its built page
+  const served = { '/login': 'login', '/book/buy': 'buy', '/book/collectors-edition': 'collectors', '/partners': 'partners-apply' };
+  for (const f of Object.values(served)) assert.ok(fs.existsSync(path.join(DIST, '.admin', f + '.html')), f);
   const missing = [];
   for (const [r, h] of Object.entries(html)) for (const href of attr(h, /(?:href|src|srcset)="(\/[^"#?]*)/g)) {
     const p = href.replace(/\/$/, '') || '/';
-    if (known.has(p) || redirects.has(p) || p.startsWith('/api/')) continue;
+    if (known.has(p) || redirects.has(p) || served[p] || p.startsWith('/api/')) continue;
     if (!fs.existsSync(path.join(DIST, p))) missing.push(`${r} → ${href}`);
   }
   assert.deepEqual(missing, []);

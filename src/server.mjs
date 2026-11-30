@@ -323,14 +323,14 @@ const authKey = purpose => crypto.createHmac('sha256', AUTH_SECRET || crypto.ran
 const LINK_KEY = authKey('link'), SESSION_KEY = authKey('session');
 const LINK_TTL = 15 * 60e3, SESSION_TTL = 14 * 86400e3;
 const COOKIE = IS_PROD ? '__Host-ap_admin' : 'ap_admin'; // __Host- binds the cookie to this exact host, HTTPS only
-const TOKEN_SHAPE = /^[A-Za-z0-9_-]{10,600}\.[A-Za-z0-9_-]{43}$/;
+const TOKEN_SHAPE = /^[A-Za-z0-9_-]{10,1600}\.[A-Za-z0-9_-]{43}$/; // room for a sign-up link carrying a name and handle in any script
 function sealAuth(key, data) { const body = b64u(JSON.stringify(data)); return body + '.' + b64u(crypto.createHmac('sha256', key).update(body).digest()); }
 function openAuth(key, token) {
   if (!AUTH_ON || typeof token !== 'string' || !TOKEN_SHAPE.test(token)) return null;
   const [body, sig] = token.split('.');
   const want = crypto.createHmac('sha256', key).update(body).digest(), got = Buffer.from(sig, 'base64url');
   if (got.length !== want.length || !crypto.timingSafeEqual(got, want)) return null;
-  try { const d = JSON.parse(Buffer.from(body, 'base64url').toString()); return d && typeof d.e === 'string' && d.x > Date.now() && canSignIn(d.e) ? d : null; } catch { return null; }
+  try { const d = JSON.parse(Buffer.from(body, 'base64url').toString()); return d && typeof d.e === 'string' && d.x > Date.now() && (canSignIn(d.e) || (key === LINK_KEY && d.j && shop && shop.joinOpen())) ? d : null; } catch { return null; } // d.j: a sign-up link for the partner programme
 }
 const usedLinks = new Map(); // nonce → expiry: a link works once (per instance; links expire in 15 minutes anyway)
 setInterval(() => { const now = Date.now(); for (const [n, x] of usedLinks) if (x < now) usedLinks.delete(n); }, 300e3).unref();
@@ -345,7 +345,9 @@ const homeOf = e => ADMIN_EMAILS.has(e) ? '/admin' : '/partner';
 function sendAdmin(req, res, name, status = 200, swap = s => s, { index = false } = {}) {
   const entry = load(path.join(DIST, '.admin', name + '.html'));
   if (!entry) return json(res, 500, { error: 'Server error' });
-  const body = Buffer.from(swap(entry.body.toString('utf8')));
+  // The built pages say "noindex"; a page that is public right now says so in its HTML as well as in its headers.
+  const html = swap(entry.body.toString('utf8'));
+  const body = Buffer.from(index ? html.replace('<meta name="robots" content="noindex, follow">', '<meta name="robots" content="index, follow, max-image-preview:large, max-snippet:-1">') : html);
   res.writeHead(status, { ...SECURITY, 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store', ...(index ? {} : { 'X-Robots-Tag': 'noindex, nofollow' }), 'Referrer-Policy': 'same-origin', 'Content-Length': body.length });
   res.end(req.method === 'HEAD' ? undefined : body);
 }
@@ -372,24 +374,49 @@ async function authRequest(req, res) {
   if (!AUTH_ON) { log('auth_not_configured', {}); return json(res, 503, { error: 'Sign-in is not set up yet.' }); }
   // Checked before the address, so the answer is the same for everyone while email is unavailable.
   if (!RESEND_KEY || !resendReady) { log('auth_mail_unavailable', { key: !!RESEND_KEY, ready: resendReady }); return json(res, 503, { error: 'Sign-in emails can\'t be sent right now. Please try again later.' }); }
+  // Same answer whether or not the address may sign in, so the form cannot be used to discover who has an account.
+  if (!canSignIn(email)) { log('auth_request', { sent: false }); await sleep(150 + Math.random() * 250); return json(res, 200, { ok: true, message: LINK_MSG }); }
+  return sendLink(res, email, null);
+}
+// Emails a one-time link. join: { n: name, h: handle } makes it a sign-up link for the partner programme.
+async function sendLink(res, email, join) {
   const key = sha(email), now = Date.now(), recentSends = (linkSends.get(key) || []).filter(t => now - t < 3600e3);
-  // Same answer whether or not the address may sign in, so the form cannot be used to discover admin addresses.
-  if (!canSignIn(email) || recentSends.length >= 5) { log('auth_request', { sent: false }); await sleep(150 + Math.random() * 250); return json(res, 200, { ok: true, message: LINK_MSG }); }
+  if (recentSends.length >= 5) { log('auth_request', { sent: false, reason: 'limit' }); await sleep(150 + Math.random() * 250); return json(res, 200, { ok: true, message: LINK_MSG }); }
+  // Take the slot before sending, so requests arriving together cannot each see an empty history; give it back if the send fails.
+  recentSends.push(now); linkSends.set(key, recentSends);
+  const release = () => { const a = (linkSends.get(key) || []); const i = a.indexOf(now); if (i >= 0) a.splice(i, 1); };
   const n = crypto.randomBytes(16).toString('base64url');
-  const link = `${CANONICAL.origin}/login/verify?t=${sealAuth(LINK_KEY, { e: email, n, x: Date.now() + LINK_TTL, k: 'l' })}`;
-  const text = `Here is your link to sign in to ${CANONICAL.host}:\n\n${link}\n\nIt works once, for the next 15 minutes. If you didn't ask for it, you can ignore this email; nobody can sign in without it.`;
-  const html = `<div style="font-family:system-ui,sans-serif;font-size:15px;line-height:1.6;color:#1a1c24"><p>Here is your link to sign in to ${escHtml(CANONICAL.host)}.</p><p><a href="${escHtml(link)}" style="display:inline-block;padding:10px 18px;border-radius:999px;background:#12141C;color:#F2B35B;text-decoration:none;font-weight:600">Sign in</a></p><p style="color:#666;font-size:13px">It works once, for the next 15 minutes. If you didn't ask for it, you can ignore this email; nobody can sign in without it.</p></div>`;
-  const r = await sendMail({ to: [email], subject: 'Your sign-in link', text, html, idem: sha('auth|' + n) });
-  log('auth_request', { sent: r.ok, status: r.status || null });
-  // An honest error when delivery fails. It can only reveal that an address is an admin while Resend is failing, and
-  // the admin address is the public contact address anyway. Failed sends don't count towards the hourly limit.
-  // Only admins (whose address is public anyway) get the honest failure; for partners the answer stays the generic one.
+  const link = `${CANONICAL.origin}/login/verify?t=${sealAuth(LINK_KEY, { e: email, n, x: Date.now() + LINK_TTL, k: 'l', ...(join ? { j: join } : {}) })}`;
+  const lead = join ? `Confirm your email to join the partner programme on ${CANONICAL.host}` : `Here is your link to sign in to ${CANONICAL.host}`;
+  const text = `${lead}:\n\n${link}\n\nIt works once, for the next 15 minutes. If you didn't ask for it, you can ignore this email; nothing happens without it.`;
+  const html = `<div style="font-family:system-ui,sans-serif;font-size:15px;line-height:1.6;color:#1a1c24"><p>${escHtml(lead)}.</p><p><a href="${escHtml(link)}" style="display:inline-block;padding:10px 18px;border-radius:999px;background:#12141C;color:#F2B35B;text-decoration:none;font-weight:600">${join ? 'Confirm and join' : 'Sign in'}</a></p><p style="color:#666;font-size:13px">It works once, for the next 15 minutes. If you didn't ask for it, you can ignore this email; nothing happens without it.</p></div>`;
+  const r = await sendMail({ to: [email], subject: join ? 'Confirm your email to join' : 'Your sign-in link', text, html, idem: sha('auth|' + n) });
+  log('auth_request', { sent: r.ok, status: r.status || null, join: !!join });
   // Admins (whose address is public) get the honest failure. Everyone else gets the same conditional message as any
   // address, which stays true when a send fails ("if nothing arrives, try again"); operators see the failure in the log.
+  if (!r.ok) release();
   if (!r.ok && !ADMIN_EMAILS.has(email)) { log('auth_send_failed', { status: r.status || null }); return json(res, 200, { ok: true, message: LINK_MSG }); }
   if (!r.ok) return json(res, 502, { error: 'The sign-in email couldn\'t be sent just now. Please try again in a minute.' });
-  recentSends.push(now); linkSends.set(key, recentSends);
   return json(res, 200, { ok: true, message: LINK_MSG });
+}
+// Anyone may join the partner programme when it is open. The account is created only after the emailed link is
+// confirmed, so nobody can be signed up by someone else.
+// name and handle are capped at 80 characters each, so the link stays well inside TOKEN_SHAPE in any script
+const JOIN_MAIL_PER_HOUR = 60;
+async function authJoin(req, res) {
+  if (!originOk(req)) return json(res, 403, { error: 'Forbidden' });
+  if (limited('authjoin:' + clientIp(req), 5, 15 * 60e3)) return json(res, 429, { error: 'Too many requests. Please wait a few minutes and try again.' });
+  let b, email, name, handle;
+  try { b = await readJson(req, 6144); email = str(b, 'email', 254).trim().toLowerCase(); name = str(b, 'name', 80).trim(); handle = str(b, 'handle', 80).trim(); } catch (e) { return json(res, e.status || 400, { error: 'Please check the form and try again.' }); }
+  if (!EMAIL.test(email) || name.length < 2) return json(res, 400, { error: 'Please enter your name and a valid email address.' });
+  if (b.agree !== true) return json(res, 400, { error: 'Please agree to the programme terms to join.' });
+  const ts = await turnstileOk(str(b, 'turnstile', 4096), 'join', clientIp(req));
+  if (!ts.ok) { log('join_blocked', { reason: ts.reason }); return json(res, 403, { error: BOT_MSG, code: 'turnstile' }); }
+  if (!AUTH_ON || !shop || !shop.joinOpen()) return json(res, 503, { error: 'Joining isn\'t open just yet. Please check back soon.' });
+  if (!RESEND_KEY || !resendReady) return json(res, 503, { error: 'Emails can\'t be sent right now. Please try again later.' });
+  // Sign-up mail has its own hourly budget, so a burst of sign-ups cannot crowd out sign-in mail.
+  if (!canSignIn(email) && limited('authjoin:all', JOIN_MAIL_PER_HOUR, 3600e3)) { log('join_blocked', { reason: 'budget' }); await sleep(150 + Math.random() * 250); return json(res, 200, { ok: true, message: LINK_MSG }); } // the same answer as any address, so the budget reveals nothing about who has an account
+  return sendLink(res, email, canSignIn(email) ? null : { n: name, h: handle }); // existing accounts just get a sign-in link
 }
 async function authVerify(req, res) {
   if (!originOk(req)) { log('auth_verify', { ok: false, reason: 'origin' }); return sendAdmin(req, res, 'link-error', 403); }
@@ -397,8 +424,12 @@ async function authVerify(req, res) {
   let t; try { t = (await readForm(req)).get('t'); } catch (e) { return sendAdmin(req, res, 'link-error', e.status || 400); }
   const d = openAuth(LINK_KEY, t);
   if (!d || d.k !== 'l' || typeof d.n !== 'string' || usedLinks.has(d.n)) { log('auth_verify', { ok: false }); return sendAdmin(req, res, 'link-error', 400); }
+  // A link is used up only once it has worked: if joining is closed or the account can't be created, it stays valid until it expires.
+  let allowed = canSignIn(d.e);
+  if (!allowed) { try { allowed = !!(d.j && shop && shop.join(d.e, d.j.n, d.j.h)); } catch (e) { log('auth_verify', { ok: false, reason: 'join_error', msg: e.message }); return sendAdmin(req, res, 'link-error', 500); } }
+  if (!allowed) { log('auth_verify', { ok: false, reason: 'join_closed' }); return sendAdmin(req, res, 'link-error', 400); }
   usedLinks.set(d.n, d.x);
-  log('auth_verify', { ok: true });
+  log('auth_verify', { ok: true, joined: !!d.j });
   res.writeHead(303, { ...SECURITY, Location: homeOf(d.e), 'Cache-Control': 'no-store', 'Set-Cookie': sessionCookie(sealAuth(SESSION_KEY, { e: d.e, x: Date.now() + SESSION_TTL, k: 's' }), SESSION_TTL) });
   res.end();
 }
@@ -429,6 +460,7 @@ function adminRoute(req, res, url) {
   if (p === '/admin') return sendAdmin(req, res, 'index', 200, s => s.replace('__EMAIL__', escHtml(who)));
   if (p === '/admin/signature') return sendAdmin(req, res, 'signature');
   if (p === '/admin/orders') return sendAdmin(req, res, 'orders');
+  if (p === '/admin/settings') return sendAdmin(req, res, 'settings');
   if (p === '/admin/partners') return sendAdmin(req, res, 'partners');
   return sendFile(req, res, load(path.join(DIST, '404.html')), 404, { 'Cache-Control': 'no-store' });
 }
@@ -774,6 +806,7 @@ const server = http.createServer(async (req, res) => {
       if (p === '/api/event') return await event(req, res);
       if (p === '/api/contact') return await contact(req, res);
       if (p === '/api/auth/request') return await authRequest(req, res);
+      if (p === '/api/auth/join') return await authJoin(req, res);
       if (p === '/api/auth/verify') return await authVerify(req, res);
       if (p === '/api/auth/logout') return authLogout(req, res);
       return json(res, 404, { error: 'Not found' });
@@ -798,9 +831,29 @@ const server = http.createServer(async (req, res) => {
   }
 });
 /* ---------- shop, letters and partners (switched off until configured; see content/shop.json) ---------- */
+// Railway mounts volumes owned by root, while this server runs as the unprivileged "node" user. When started as root for
+// that reason (RAILWAY_RUN_UID=0), hand the data folder to "node" and give up root for good, before anything is served.
+if (process.getuid && process.getuid() === 0 && env('RAILWAY_RUN_UID') === '0') {
+  const uid = Number(env('RUN_AS_UID', '1000')), gid = Number(env('RUN_AS_GID', '1000')), dir = env('DATA_DIR') && path.resolve(env('DATA_DIR')); // resolve() drops trailing separators, which would make the open below follow a link
+  try {
+    if (!(Number.isInteger(uid) && uid > 0 && Number.isInteger(gid) && gid > 0)) throw new Error('RUN_AS_UID and RUN_AS_GID must be non-root ids');
+    if (dir) {
+      fs.mkdirSync(dir, { recursive: true });
+      // No part of the path may be a link: the real path must be the path as written.
+      if (fs.realpathSync(dir) !== dir) throw new Error('DATA_DIR must not contain links');
+      // The folder itself must be a real directory, not a link to somewhere else; the check and the change use one open handle.
+      const fd = fs.openSync(dir, fs.constants.O_RDONLY | fs.constants.O_DIRECTORY | fs.constants.O_NOFOLLOW);
+      try { if (!fs.fstatSync(fd).isDirectory()) throw new Error('DATA_DIR is not a directory'); fs.fchownSync(fd, uid, gid); } finally { fs.closeSync(fd); }
+      // Only the store's own regular files, and never through a link.
+      for (const n of fs.readdirSync(dir)) { const f = path.join(dir, n), st = fs.lstatSync(f); if (st.isFile() && /^shop\.sqlite(-wal|-shm|-journal)?$/.test(n)) fs.lchownSync(f, uid, gid); } }
+    process.setgroups([gid]); process.setgid(gid); process.setuid(uid);
+    if (process.getuid() === 0 || process.geteuid() === 0 || process.getgid() === 0 || process.getegid() === 0) throw new Error('still root after the handover');
+    log('privileges', { dropped: true, uid: process.getuid() });
+  } catch (e) { log('privileges_error', { msg: e.message }); process.exit(1); } // never keep serving as root
+}
 const store = await openStore({ dataDir: env('DATA_DIR'), prod: IS_PROD, log });
 shop = createShop({ cfg: loadShopConfig(ROOT), store, site, IS_PROD, CANONICAL, SECURITY, log, json, readJson, str, bool, num, fail, originOk, limited, clientIp, sendMail, turnstileOk, BOT_MSG, escHtml, sha, call, env, EMAIL, ADMIN_EMAILS, MAIL_TO, sessionEmail,
-  sendPrivate: (req, res, name, status = 200, o = {}) => sendAdmin(req, res, name, status, s => s, o),
+  sendPrivate: (req, res, name, status = 200, o = {}) => sendAdmin(req, res, name, status, o.swap || (s => s), o),
   sendNotFound: (req, res) => sendFile(req, res, load(path.join(DIST, '404.html')), 404, { 'Cache-Control': 'no-store' }) });
 
 server.requestTimeout = 20000; server.headersTimeout = 15000;
