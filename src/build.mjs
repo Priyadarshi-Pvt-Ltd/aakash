@@ -1208,7 +1208,7 @@ const CE_ITEMS = [
   ['book', 632, 1000, 'The signed hardcover', 'Gilt edges, a ribbon, and Aakash’s signature.'],
   ['diary', 792, 900, 'Aayan’s Diary', 'For the things left unsaid.'],
   ['tea', 900, 792, 'Aayan’s White Tea', 'Darjeeling, for a quiet evening.'],
-  ['letter', 848, 900, 'A sealed letter', 'Your own words, or a letter from Aakash.'],
+  ['letter', 848, 901, 'A sealed letter', 'Your own words, or a letter from Aakash.'],
   ['candle', 581, 800, 'The candle', 'Atta Deepo Bhava: be your own light.'],
   ['bookmark', 407, 900, 'The brass bookmark', 'It’s okay to feel.'],
   ['pen', 612, 800, 'The pen', 'To write what you never said.'],
@@ -1221,7 +1221,7 @@ const collectorsPage = shopPage('/book/collectors-edition', `The Collector’s E
 <header class="ce-intro" data-ce-intro><p class="eyebrow in">Limited to ${esc(String(CE.limit))} numbered boxes</p>
 <h1 class="h1" id="ce-h">${words('The Collector’s', { load: true })} <em class="accent">${words('Edition.', { load: true, base: 0.24 })}</em></h1>
 <p class="ce-cue in d4" data-ce-cue><span>Scroll to open the box</span><i aria-hidden="true"></i></p></header>
-<div class="ce-box" data-ce-box aria-hidden="true">${boxImg('tray', 1300, 748, '', 'ce-tray')}${boxImg('lid', 1300, 901, '', 'ce-lid')}</div>
+<div class="ce-box" data-ce-box aria-hidden="true">${boxImg('tray', 1300, 748, '', 'ce-tray')}${boxImg('lid', 1300, 883, '', 'ce-lid')}</div>
 <ul class="ce-items" aria-label="What’s inside the box">${CE_ITEMS.map(([n, w, h, name, line], i) => `<li class="ce-item ce-${n}" data-ce-item="${n}" style="--i:${i}"><span class="ce-fig">${boxImg(n, w, h, name)}</span><span class="ce-cap"><b>${esc(name)}</b><i>${esc(line)}</i></span></li>`).join('')}</ul>
 <div class="ce-outro" data-ce-outro><p class="ce-out-h">Eight keepsakes. <em class="accent">${esc(String(CE.limit))} boxes.</em></p></div>
 <span class="ce-bar" aria-hidden="true"><i data-ce-bar></i></span>
