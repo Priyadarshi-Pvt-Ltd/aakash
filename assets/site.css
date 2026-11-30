@@ -59,8 +59,9 @@ h1,h2,h3{font-family:var(--font-display);margin:0;text-wrap:balance}
 [data-mode="developer"] .chip{font-family:var(--font-mono);border-radius:6px;font-size:12px}
 /* header */
 .site-header{position:sticky;top:0;z-index:50;background:var(--nav-bg);backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);border-bottom:1px solid var(--line);transition:background .6s}
-.nav{display:flex;gap:14px 28px;align-items:center;justify-content:space-between;min-height:72px}
-.brand{font-family:var(--font-display);font-size:21px;font-weight:600;color:var(--fg);white-space:nowrap}.brand:hover{color:var(--fg)}
+.nav{display:flex;gap:14px 16px;align-items:center;justify-content:space-between;min-height:72px}
+.brand{display:inline-flex;align-items:center;gap:8px;font-family:var(--font-display);font-size:21px;font-weight:600;color:var(--fg);white-space:nowrap}.brand:hover{color:var(--fg)}
+.brand-mark{display:block;flex:none;width:38px;height:38px;color:var(--accent)}
 .mode-switch{display:flex;gap:4px;padding:4px;border-radius:999px;border:1px solid var(--line);background:var(--bg-2)}
 .mode-switch a{display:inline-flex;align-items:center;min-height:38px;padding:0 18px;border-radius:999px;font-size:14px;font-weight:600;color:var(--muted);transition:background .35s,color .35s}
 .mode-switch a[aria-current="true"]{background:var(--accent);color:var(--accent-ink)}
@@ -71,14 +72,16 @@ h1,h2,h3{font-family:var(--font-display);margin:0;text-wrap:balance}
 .nav-links .cta{color:var(--accent);font-weight:600}
 .menu-btn{display:none;width:44px;height:44px;border-radius:12px;border:1px solid var(--line-2);background:transparent;color:var(--fg);cursor:pointer;align-items:center;justify-content:center}
 .menu-btn svg{transition:transform .3s}
-@media (max-width:1040px){
+@media (max-width:1120px){
   .nav{flex-wrap:wrap}.menu-btn{display:inline-flex}.mode-switch{order:3;width:100%;justify-content:center}.mode-switch a{flex:1;justify-content:center}
   .nav-links{order:4;width:100%;flex-direction:column;align-items:stretch;gap:0;max-height:0;overflow:hidden;transition:max-height .45s cubic-bezier(.16,1,.3,1)}
   .nav-links a{padding:14px 4px;border-top:1px solid var(--line);font-size:17px}
   .site-header.open .nav-links{max-height:420px;padding-bottom:12px}
   .nav{padding:10px 0}
+  .brand{font-size:20px;gap:7px}.brand-mark{width:34px;height:34px}
 }
-@media (max-width:1040px){.site-header:not(.open) .mode-switch{display:flex}}
+@media (max-width:1120px){.site-header:not(.open) .mode-switch{display:flex}}
+@media (max-width:380px){.nav{column-gap:12px}.brand{font-size:18px;gap:6px}.brand-mark{width:32px;height:32px}}
 .progress{display:none;height:2px;background:var(--accent);transform-origin:left}
 /* footer */
 .site-footer{border-top:1px solid var(--line);padding:44px 0;color:var(--muted);font-size:14px}
@@ -403,7 +406,7 @@ details.faq p{margin:14px 0 0;color:var(--muted)}
 .nav-links a,.reader-bar a,.link-arrow,.head-row a,.cta-band a[data-mode-link]{display:inline-flex;align-items:center;min-height:32px}
 @media (prefers-reduced-motion:reduce){.marquee{flex-wrap:wrap;justify-content:center;width:auto!important;transform:none!important}.marquee p.dup{display:none}.marquee-wrap{-webkit-mask-image:none;mask-image:none}}
 .nav-links a{white-space:nowrap}
-@media (min-width:1041px) and (max-width:1240px){.nav{gap:14px 18px}.nav-links{gap:6px 14px;font-size:14px}.mode-switch a{padding:0 14px}}
+@media (min-width:1121px) and (max-width:1240px){.nav-links{gap:6px 14px;font-size:14px}.mode-switch a{padding:0 14px}}
 .sub-h{margin:36px 0 16px;font-size:14px;letter-spacing:.14em;text-transform:uppercase;color:var(--accent);font-family:var(--font-mono)}
 .cert-list{margin:0;padding-left:20px;display:grid;gap:8px;color:var(--muted)}
 .accent{color:var(--accent)}
@@ -1084,8 +1087,9 @@ a.adm-tile:hover{border-color:var(--accent)}.adm-soon{opacity:.55}
 /* nav: shop + sign in */
 .nav-signin{display:inline-flex;align-items:center;gap:8px;min-height:36px;padding:0 12px;border:1px solid var(--line-2);border-radius:999px;color:var(--fg)!important;font-size:14px;transition:border-color .25s,background .25s}
 .nav-signin:hover,.nav-signin[aria-current=page]{border-color:var(--accent);background:color-mix(in srgb,var(--accent) 10%,transparent)}
-@media (min-width:1041px){.nav-links{gap:6px 20px}}
-@media (min-width:1041px) and (max-width:1300px){.nav-signin span{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}.nav-signin{padding:0 9px}.nav-links{gap:6px 16px}}
+@media (min-width:1121px){.nav-links{gap:6px 12px}}
+@media (min-width:1121px) and (max-width:1300px){.nav-signin span{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}.nav-signin{padding:0 9px}}
+@media (min-width:1121px) and (max-width:1170px){.nav,.nav-links{column-gap:9px}.brand-mark{width:34px;height:34px}}
 .auth-join{margin:8px 0 0;font-size:13px;color:var(--muted)}.auth-join a{color:var(--accent)}
 .pa-terms{border:1px solid var(--line);border-radius:12px;padding:12px 16px;font-size:14px;color:var(--muted)}.pa-terms summary{cursor:pointer;color:var(--fg)}.pa-terms ul{margin:10px 0 0;padding-left:18px;display:grid;gap:6px}
 .pa-have{font-size:14px;margin:0}.pa-have a{color:var(--accent)}
@@ -1138,7 +1142,7 @@ a.adm-tile:hover{border-color:var(--accent)}.adm-soon{opacity:.55}
 .ce-compact .ce-cap i{display:none}.ce-compact .ce-cap{max-width:30vw}.ce-compact .ce-cap b{font-size:12px;line-height:1.2;display:block}.ce-compact .ce-bar{right:8px}
 .ce-compact .ce-handkerchief .ce-cap,.ce-compact .ce-bookmark .ce-cap,.ce-compact .ce-tea .ce-cap{max-width:min(23vw,92px)}
 .ce-compact + .ce-after .ce-keepsake-details{display:block}
-@media (max-width:1040px){.site-header.open .nav-links{max-height:600px}.nav-signin{border:0;border-top:1px solid var(--line);border-radius:0;padding:14px 4px;min-height:0;background:none!important}}
+@media (max-width:1120px){.site-header.open .nav-links{max-height:600px}.nav-signin{border:0;border-top:1px solid var(--line);border-radius:0;padding:14px 4px;min-height:0;background:none!important}}
 /* admin settings: switches */
 .adm-narrow2{max-width:760px}
 .adm-switches{display:grid;gap:12px;margin:24px 0 18px}

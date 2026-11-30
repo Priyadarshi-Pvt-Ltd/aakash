@@ -94,6 +94,36 @@ test('mode switch plays the wipe and lands on the developer side', async () => {
   await ctx.close();
 });
 
+test('each header shows its logo without overflowing at the mobile and desktop breakpoints', async () => {
+  const { page, ctx } = await open('/');
+  const brand = page.locator('.site-header').getByRole('link', { name: 'Aakash Priyadarshi', exact: true });
+  const fit = async () => {
+    await page.evaluate(() => document.fonts.ready);
+    for (const width of [320, 360, 1041, 1121, 1280, 1440]) {
+      await page.setViewportSize({ width, height: 860 });
+      const header = await brand.evaluate(link => {
+        const nav = link.closest('.nav'), btn = nav.querySelector('.menu-btn');
+        return { overflow: nav.scrollWidth - nav.clientWidth, menuBelow: btn.getClientRects().length > 0 && btn.offsetTop > link.offsetTop + link.offsetHeight };
+      });
+      assert.equal(header.overflow, 0, `${width}px header fits`);
+      assert.equal(header.menuBelow, false, `${width}px menu shares the logo row`);
+    }
+  };
+  try {
+    const portrait = brand.locator('img');
+    assert.equal(await brand.getAttribute('href'), '/');
+    assert.equal(await portrait.getAttribute('alt'), '');
+    await portrait.evaluate(image => image.decode());
+    await fit();
+
+    await page.goto(srv.url + '/developer');
+    assert.equal(await brand.getAttribute('href'), '/developer');
+    await page.waitForFunction(() => document.querySelector('.brand use')?.getBBox().width > 0);
+    assert.equal(await brand.locator('svg').evaluate(svg => getComputedStyle(svg).fill), 'rgb(0, 212, 170)');
+    await fit();
+  } finally { await ctx.close(); }
+});
+
 test('reduced motion: no wipe, no confetti, book still turns', async () => {
   const { page, ctx } = await open('/', { reducedMotion: 'reduce' });
   await page.locator('.b3').first().click({ force: true });

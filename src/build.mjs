@@ -33,6 +33,7 @@ const script = f => `<script src="/assets/${f}?v=${av(f)}" defer></script>`;
 const MOTION = `/assets/vendor/motion-14.14.0.min.js?v=${av('vendor/motion-14.14.0.min.js')}`; // self-hosted, pinned, MIT (assets/vendor/LICENSE-motion.md)
 const fmtDate = iso => { const d = new Date(iso + 'T00:00:00Z'); return isNaN(d) ? iso : d.toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' }); };
 const imgV = {}; const iv = f => imgV[f] || (imgV[f] = crypto.createHash('sha1').update(fs.readFileSync(path.join(ROOT, 'assets/img', f))).digest('hex').slice(0, 8));
+const brandAsset = f => `/assets/img/${f}?v=${iv(f)}`;
 const pic = (name, alt, { w, h, cls = '', eager = false, sizes = '' } = {}) =>
   `<picture><source srcset="/assets/img/${name}.webp?v=${iv(name + '.webp')}" type="image/webp"><img src="/assets/img/${name}.jpg?v=${iv(name + '.jpg')}" alt="${esc(alt)}"${w ? ` width="${w}" height="${h}"` : ''}${cls ? ` class="${cls}"` : ''} ${eager ? 'fetchpriority="high"' : 'loading="lazy"'} decoding="async"${sizes ? ` sizes="${sizes}"` : ''}></picture>`;
 const icon = {
@@ -85,8 +86,11 @@ function header(mode, current) {
   const links = nav.map(([href, label]) => `<a href="${href}"${href === current ? ' aria-current="page"' : ''}>${label}</a>`).join('');
   const signIn = mode === 'author' ? `<a class="nav-signin" href="/login"${current === '/login' ? ' aria-current="page"' : ''}><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 21c0-4.4 3.6-7 8-7s8 2.6 8 7"/></svg><span>Sign in</span></a>` : '';
   const cta = mode === 'author' ? `<a class="cta" href="/#newsletter">Get updates</a>` : `<a class="cta" href="/developer/contact"${current === '/developer/contact' ? ' aria-current="page"' : ''}>./contact</a>`;
+  const mark = mode === 'author'
+    ? `<img class="brand-mark" src="${brandAsset('author-portrait-seal.webp')}" alt="" width="38" height="38">`
+    : `<svg class="brand-mark" width="38" height="38" viewBox="0 0 64 64" fill="currentColor" aria-hidden="true"><use href="${brandAsset('favicon.svg')}#ap"/></svg>`;
   return `<header class="site-header"><div class="container"><nav class="nav" aria-label="Main">
-<a class="brand" href="${mode === 'author' ? '/' : '/developer'}">Aakash Priyadarshi</a>
+<a class="brand" href="${mode === 'author' ? '/' : '/developer'}">${mark}<span>Aakash Priyadarshi</span></a>
 <div class="mode-switch" role="group" aria-label="Choose a side of the site"><a href="/" data-mode-link="author" aria-current="${mode === 'author'}">Author</a><a href="/developer" data-mode-link="developer" aria-current="${mode === 'developer'}">Developer</a></div>
 <button class="menu-btn" type="button" aria-expanded="false" aria-controls="nav-links" aria-label="Open menu">${icon.menu}</button>
 <div class="nav-links" id="nav-links">${links}${cta}${signIn}</div>
@@ -155,7 +159,7 @@ ${noindex ? '<meta name="robots" content="noindex, follow">' : '<meta name="robo
 <meta name="twitter:title" content="${esc(title)}"><meta name="twitter:description" content="${esc(desc)}"><meta name="twitter:image" content="${ogUrl}">
 ${A.turnstileSiteKey ? `<meta name="turnstile-sitekey" content="${esc(A.turnstileSiteKey)}">` : ''}
 ${A.googleSiteVerification ? `<meta name="google-site-verification" content="${esc(A.googleSiteVerification)}">` : ''}
-<link rel="icon" href="/assets/img/favicon.svg" type="image/svg+xml"><link rel="icon" href="/assets/img/icon-32.png" sizes="32x32"><link rel="apple-touch-icon" href="/assets/img/icon-180.png"><link rel="manifest" href="/site.webmanifest">
+<link rel="icon" href="${brandAsset('favicon.svg')}" type="image/svg+xml"><link rel="icon" href="${brandAsset('icon-32.png')}" sizes="32x32" type="image/png"><link rel="apple-touch-icon" href="${brandAsset('icon-180.png')}" sizes="180x180"><link rel="manifest" href="/site.webmanifest">
 ${mode === 'author' ? '<link rel="preload" href="/assets/fonts/fraunces.woff2" as="font" type="font/woff2" crossorigin>' : '<link rel="preload" href="/assets/fonts/space-grotesk-700.woff2" as="font" type="font/woff2" crossorigin>'}<link rel="preload" href="/assets/fonts/inter-400.woff2" as="font" type="font/woff2" crossorigin>${mode === 'author' && /<h1[^>]*>(?:(?!<\/h1>)[\s\S])*(?:<em|<i[ >]|italic)/.test(body) ? '<link rel="preload" href="/assets/fonts/fraunces-italic.woff2" as="font" type="font/woff2" crossorigin>' : ''}
 <link rel="stylesheet" href="/assets/site.css?v=${ASSET_V}">
 ${head}
@@ -1494,7 +1498,7 @@ ${p.meta.category ? `<category>${x(p.meta.category)}</category>` : ''}
 `);
   // Next scheduled publication date: the server rebuilds the site on that day (dotfile: never served)
   fs.writeFileSync(path.join(OUT, '.schedule.json'), JSON.stringify({ builtFor: NOW_DAY, next: PREVIEW_DRAFTS ? null : scheduled[0] || null }));
-  fs.writeFileSync(path.join(OUT, 'site.webmanifest'), JSON.stringify({ name: 'Aakash Priyadarshi', short_name: 'Aakash P.', start_url: '/', display: 'browser', background_color: '#12141C', theme_color: '#12141C', icons: [{ src: '/assets/img/icon-180.png', sizes: '180x180', type: 'image/png' }, { src: '/assets/img/icon-512.png', sizes: '512x512', type: 'image/png' }] }));
+  fs.writeFileSync(path.join(OUT, 'site.webmanifest'), JSON.stringify({ name: 'Aakash Priyadarshi', short_name: 'Aakash P.', start_url: '/', display: 'browser', background_color: '#12141C', theme_color: '#12141C', icons: [180, 512].map(size => ({ src: brandAsset(`icon-${size}.png`), sizes: `${size}x${size}`, type: 'image/png' })) }));
   console.log(`built ${routes.length} pages + 404 → ${path.relative(process.cwd(), OUT) || OUT}`);
 }
 writeAll();

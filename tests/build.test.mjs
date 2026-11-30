@@ -38,6 +38,23 @@ test('all internal links and assets resolve', () => {
   assert.deepEqual(missing, []);
 });
 
+test('the author and developer use one favicon and the matching home-screen icons', () => {
+  const icon = html['/'].match(/<link rel="icon" href="([^" ]+favicon\.svg\?v=[0-9a-f]{8})"/)[1];
+  for (const route of ['/', '/developer']) {
+    assert.ok(html[route].includes(`rel="icon" href="${icon}"`), route);
+    assert.match(html[route], /href="\/assets\/img\/icon-32\.png\?v=[0-9a-f]{8}" sizes="32x32"/);
+    assert.match(html[route], /rel="apple-touch-icon" href="\/assets\/img\/icon-180\.png\?v=[0-9a-f]{8}" sizes="180x180"/);
+  }
+  assert.ok(html['/developer'].includes(`href="${icon}#ap"`), 'the developer mark uses the favicon geometry');
+  const manifest = JSON.parse(fs.readFileSync(path.join(DIST, 'site.webmanifest'), 'utf8'));
+  assert.deepEqual(manifest.icons.map(x => x.sizes), ['180x180', '512x512']);
+  for (const size of [32, 180, 512]) {
+    const png = fs.readFileSync(path.join(DIST, 'assets', 'img', `icon-${size}.png`));
+    assert.equal(png.readUInt32BE(16), size, 'PNG width');
+    assert.equal(png.readUInt32BE(20), size, 'PNG height');
+  }
+});
+
 test('each page has a title, description, canonical URL and page-specific Open Graph tags', () => {
   const titles = new Set();
   for (const [r, h] of Object.entries(html)) {
