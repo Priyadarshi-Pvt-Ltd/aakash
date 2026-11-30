@@ -1046,13 +1046,33 @@ const stages = {
 <span class="bx"><span class="bx-inner"></span><span class="bx-light"></span><span class="bx-well"><span class="bx-book">${coverImg()}</span></span><span class="bx-front"><span class="bx-label">No. <b data-boxno>—</b> / ${esc(String((SHOP.products.find(x => x.id === 'collector') || {}).limit || 100))}</span></span><span class="bx-side"></span><span class="bx-lid"><span class="bx-mono">AP</span></span></span>
 <span class="bx-candle"><i class="bx-flame"></i></span><span class="bx-tag"><i></i>it's okay to feel</span><span class="stg-shadow"></span></div>`
 };
-const stageOf = p => shopImg(p) ? `<div class="stg stg-photo msk">${pic(p.image, `${B.title}: ${p.name}`, { w: 1600, h: 1200, sizes: '(max-width:900px) 100vw, 50vw' })}</div>` : (stages[p.id] ? stages[p.id]() : '');
+const hasImg = name => !!name && ['jpg', 'webp'].every(x => fs.existsSync(path.join(ROOT, 'assets/img', `${name}.${x}`)));
+const LIMIT = String((SHOP.products.find(x => x.id === 'collector') || {}).limit || 100);
+// With a closed-box photo too, the box opens: the closed box lifts away and the open box is revealed from below.
+const unbox = p => `<div class="stg stg-box stg-unbox" data-box><span class="stg-glow" aria-hidden="true"></span>
+<span class="ub-frame"><span class="ub-open">${pic(p.image, `The ${p.edition || p.name}, open: ${(p.contents || []).slice(0, 4).join(', ')}`, { w: 1448, h: 1086, sizes: '(max-width:900px) 100vw, 55vw' })}</span><span class="ub-closed" aria-hidden="true">${pic(p.imageClosed, '', { w: 1254, h: 1254, sizes: '(max-width:900px) 100vw, 55vw' })}</span><span class="ub-light" aria-hidden="true"></span>${motes(12)}</span>
+<span class="ub-no" aria-hidden="true">No. <b data-boxno>—</b> / ${esc(LIMIT)}</span></div>`;
+const PHOTO_ALT = { paperback: 'The paperback edition', kindle: 'The book on a Kindle', hardcover: 'The hardcover edition' };
+const photoStage = p => `<div class="stg stg-photo stg-portrait msk"><span class="ph-in">${pic(p.image, `${PHOTO_ALT[p.id] || p.name} of ${B.title}`, { w: 1000, h: 1250, sizes: '(max-width:900px) 100vw, 33vw' })}</span><span class="ph-vig" aria-hidden="true"></span><span class="ph-sheen" aria-hidden="true"></span></div>`;
+const stageOf = p => shopImg(p) ? (hasImg(p.imageClosed) ? unbox(p) : photoStage(p)) : (stages[p.id] ? stages[p.id]() : '');
+// "Inside the box": the author's photos of the collector's edition, revealed as they scroll in.
+const insideBox = (() => {
+  const c = SHOP.products.find(x => x.id === 'collector'); const g = (c && c.gallery || []).filter(x => hasImg(x.image));
+  if (!g.length) return '';
+  const [first, ...rest] = g;
+  return `<section class="section unspoken" id="inside" aria-labelledby="inside-h"><div class="container">
+<div class="un-banner msk">${pic(first.image, first.alt, { w: first.w, h: first.h, sizes: '100vw' })}<span class="un-sheen" aria-hidden="true"></span></div>
+<header class="un-head"><p class="eyebrow rv">${esc(c.edition || c.name)}</p><h2 class="h2" id="inside-h">${words('What’s inside', {})} <em class="accent">${words('the box.', {})}</em></h2>
+<p class="lead muted rv">${esc(c.limit)} numbered boxes, each packed by hand by Aakash. ${esc(c.blurb)}</p></header>
+<div class="un-grid">${rest.map((x, i) => `<figure class="un-fig ${i % 2 ? 'un-b' : 'un-a'}"><div class="un-img msk">${pic(x.image, x.alt, { w: x.w, h: x.h, sizes: '(max-width:900px) 100vw, 50vw' })}</div>${x.caption ? `<figcaption class="rv">${esc(x.caption)}</figcaption>` : ''}</figure>`).join('')}</div>
+</div></section>`;
+})();
 // The wrapper carries the scroll-in (.fly); the card itself carries the pointer tilt, so the two transforms never fight.
 const fmtCard = (p, i) => `<div class="shop-cell fly${p.id === 'collector' ? ' shop-cell-hero' : ''}" style="--x:${p.id === 'collector' ? 0 : (i - 1) * 50}px;--y:${p.id === 'collector' ? 140 : 110}px"><article class="shop-card${p.id === 'collector' ? ' shop-card-hero' : ''}" data-format="${esc(p.id)}" data-tilt>
 <span class="shop-glare" aria-hidden="true"></span>
 ${stageOf(p)}
 <div class="shop-copy">
-<p class="eyebrow">${esc(p.kind === 'retail' ? 'From bookshops' : p.id === 'collector' ? `Limited to ${p.limit} numbered boxes` : 'Signed, from the author')}</p>
+<p class="eyebrow">${esc(p.kind === 'retail' ? 'From bookshops' : p.id === 'collector' ? `${p.edition ? p.edition + ' · ' : ''}Limited to ${p.limit} numbered boxes` : 'Signed, from the author')}</p>
 <h2 class="shop-name">${esc(p.name)}</h2>
 <p class="muted shop-blurb">${esc(p.blurb)}</p>
 ${p.id === 'collector' ? '<ul class="shop-contents" data-contents hidden></ul>' : ''}
@@ -1071,6 +1091,7 @@ const buyPage = shopPage('/book/buy', `Buy ${B.title}`, `Choose your edition of 
 </div>
 <div class="shop-grid" id="editions">${shopFormats.map(fmtCard).join('')}</div>
 </div></section>
+${insideBox}
 <section class="section shop-checkout" id="checkout" hidden data-checkout>
 <div class="container shop-co">
 <form class="shop-form" data-co-form novalidate>

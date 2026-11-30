@@ -49,14 +49,15 @@
         card.style.setProperty('--ry', ((nx - 0.5) * (card.classList.contains('shop-card-hero') ? 4 : 8)).toFixed(2) + 'deg');
         card.style.setProperty('--rx', ((0.5 - ny) * (card.classList.contains('shop-card-hero') ? 3 : 7)).toFixed(2) + 'deg');
         card.style.setProperty('--gx', (nx * 100).toFixed(1) + '%'); card.style.setProperty('--gy', (ny * 100).toFixed(1) + '%');
+        card.style.setProperty('--mx', (nx - 0.5).toFixed(3)); card.style.setProperty('--my', (ny - 0.5).toFixed(3)); // photo parallax
       });
     });
-    card.addEventListener('pointerleave', function () { card.classList.remove('tilting'); card.style.setProperty('--rx', '0deg'); card.style.setProperty('--ry', '0deg'); });
+    card.addEventListener('pointerleave', function () { card.classList.remove('tilting'); card.style.setProperty('--rx', '0deg'); card.style.setProperty('--ry', '0deg'); card.style.setProperty('--mx', 0); card.style.setProperty('--my', 0); });
   });
   // Looping scenes pause while off-screen, like the rest of the site.
   if ('IntersectionObserver' in window) {
     var idle = new IntersectionObserver(function (es) { es.forEach(function (e) { e.target.classList.toggle('idle', !e.isIntersecting); }); }, { rootMargin: '150px 0px' });
-    $$('.stg, .shop-cue, .pa-cards, .shop-left').forEach(function (n) { idle.observe(n); });
+    $$('.stg:not(.stg-photo), .shop-cue, .pa-cards, .shop-left, .un-sheen').forEach(function (n) { idle.observe(n); });
   }
   var COLORS = ['#f2b35b', '#f6d38f', '#fff4dc', '#ef8a6f', '#9cc5a1', '#e9a3c0'];
   var confetti = function (from, n) {

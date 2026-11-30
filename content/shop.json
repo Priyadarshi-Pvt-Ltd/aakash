@@ -1,5 +1,5 @@
 {
-  "_readme": "Shop and partner programme. Nothing here is public until enabled is true AND the server has DATA_DIR, RAZORPAY_KEY_ID, RAZORPAY_KEY_SECRET and RAZORPAY_WEBHOOK_SECRET. Signed-in admins can preview /book/buy at any time, and place orders only with Razorpay test keys. Prices are in rupees; image: a photo name in assets/img (both .jpg and .webp, 4:3, about 1600×1200) that replaces the drawn scene for that edition; null means 'price coming soon' and that format cannot be bought yet. Paperback and Kindle are sold by retailers: their links come from book.retailers in site.json. termsPublic publishes /shop/terms on its own (for Razorpay's review) once its [CONFIRM] markers are filled in.",
+  "_readme": "Shop and partner programme. Nothing here is public until enabled is true AND the server has DATA_DIR, RAZORPAY_KEY_ID, RAZORPAY_KEY_SECRET and RAZORPAY_WEBHOOK_SECRET. Signed-in admins can preview /book/buy at any time, and place orders only with Razorpay test keys. Prices are in rupees; image: a photo name in assets/img (both .jpg and .webp) that replaces the drawn scene for that edition (imageClosed: a closed-box photo that opens into image); gallery: photos for the 'inside the box' section; null means 'price coming soon' and that format cannot be bought yet. Paperback and Kindle are sold by retailers: their links come from book.retailers in site.json. termsPublic publishes /shop/terms on its own (for Razorpay's review) once its [CONFIRM] markers are filled in.",
   "enabled": false,
   "termsPublic": false,
   "currency": "INR",
@@ -8,7 +8,7 @@
   "products": [
     {
       "id": "paperback",
-      "image": null,
+      "image": "shop-paperback",
       "name": "Paperback",
       "kind": "retail",
       "blurb": "The everyday edition, from your favourite bookshop.",
@@ -16,7 +16,7 @@
     },
     {
       "id": "kindle",
-      "image": null,
+      "image": "shop-kindle",
       "name": "Kindle",
       "kind": "retail",
       "blurb": "Read it tonight, on any Kindle or the Kindle app.",
@@ -24,7 +24,7 @@
     },
     {
       "id": "hardcover",
-      "image": null,
+      "image": "shop-hardcover",
       "name": "Hardcover",
       "kind": "direct",
       "blurb": "A hardbound copy, signed by Aakash and shipped from him.",
@@ -35,7 +35,14 @@
     },
     {
       "id": "collector",
-      "image": null,
+      "image": "shop-unspoken-open",
+      "imageClosed": "shop-unspoken-closed",
+      "edition": "The Unspoken Edition",
+      "gallery": [
+        { "image": "shop-unspoken-banner", "alt": "The Unspoken Edition collector's box, open on a desk by candlelight", "w": 1672, "h": 941 },
+        { "image": "shop-unspoken-flatlay", "alt": "Everything in the box laid out: the signed hardcover, notebook and pen, tea, candle, handkerchief, bookmark, sealed letter and certificate", "w": 1254, "h": 1254, "caption": "Everything, laid out." },
+        { "image": "shop-unspoken-items", "alt": "Close-up of the handkerchief, candle, tea, sealed letter and bookmark", "w": 1448, "h": 1086, "caption": "The little things that say it for you." }
+      ],
       "name": "Collector's Box",
       "kind": "direct",
       "blurb": "The hardcover in a numbered keepsake box, with a letter.",
@@ -47,11 +54,13 @@
       "letter": true,
       "contentsConfirmed": false,
       "contents": [
-        "Signed and numbered hardcover",
-        "A letter: your own words, printed and sealed, or a letter from Aakash",
+        "Signed hardcover, in a numbered box",
+        "Notebook and pen: for the things left unsaid",
+        "A sealed letter: your own words, or a letter from Aakash",
         "Handkerchief, embroidered: it's okay to feel",
-        "Candle: Atta Deepo Bhava",
-        "Tea, the kind the story is steeped in"
+        "Candle: Atta Deepo Bhava, be your own light",
+        "Aayan's White Tea, from Darjeeling",
+        "Brass bookmark, and a certificate of authenticity"
       ]
     }
   ],

@@ -1031,3 +1031,52 @@ a.adm-tile:hover{border-color:var(--accent)}.adm-soon{opacity:.55}
 .shop-apply{max-width:720px;margin-left:auto;margin-right:auto}.pa-hero .h1{max-width:11ch}
 @media (max-width:900px){.shop-card-hero .shop-copy{grid-row:auto}.shop-card-hero .stg-box,.shop-card-hero .stg-photo{order:-1;margin:-28px -28px 12px}}
 .o-yay[hidden]{display:none}
+/* the author's photos: the closed box lifts away and the open box is revealed from below */
+.stg-unbox{display:block;padding:0;background:#0d0b09}
+.ub-frame{position:absolute;inset:0;overflow:hidden}
+.ub-frame picture,.ub-frame img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
+.ub-open{position:absolute;inset:0;clip-path:inset(100% 0 0 0);transform:scale(1.08);transition:clip-path 1.5s cubic-bezier(.7,0,.2,1) .35s,transform 2.4s cubic-bezier(.16,1,.3,1) .35s}
+.ub-open img{object-position:50% 60%}
+.ub-closed{position:absolute;inset:0;transform-origin:50% 0;transition:transform 1.5s cubic-bezier(.7,0,.2,1) .2s,opacity 1.2s ease .55s,filter 1.2s ease .2s}
+.ub-closed img{object-position:50% 45%}
+.ub-light{position:absolute;left:10%;right:10%;top:20%;height:70%;border-radius:50%;background:radial-gradient(closest-side,rgba(255,214,150,.55),transparent);opacity:0;mix-blend-mode:screen;pointer-events:none}
+.stg-unbox.open .ub-closed{transform:translateY(-30%) rotateX(28deg) scale(1.06);opacity:0;filter:brightness(1.3)}
+.stg-unbox.open .ub-open{clip-path:inset(0 0 0 0);transform:scale(1)}
+.stg-unbox.open .ub-light{animation:ubBloom 2.2s ease-out .7s both}
+@keyframes ubBloom{0%{opacity:0;transform:scale(.6)}35%{opacity:1}100%{opacity:0;transform:scale(1.25)}}
+.stg-unbox.open .ub-open img{animation:kenburns 16s ease-in-out 2.4s infinite alternate}
+@keyframes kenburns{from{transform:scale(1)}to{transform:scale(1.06) translate(-1%,-1%)}}
+.stg-unbox .stg-motes{z-index:3}
+.ub-no{position:absolute;left:18px;bottom:18px;z-index:4;padding:7px 14px;border-radius:999px;border:1px solid rgba(242,179,91,.45);background:rgba(13,11,9,.7);-webkit-backdrop-filter:blur(8px);backdrop-filter:blur(8px);font-family:var(--font-display);font-size:15px;letter-spacing:.06em;color:var(--accent);opacity:0;transform:translateY(10px);transition:opacity .8s ease 1.6s,transform .8s cubic-bezier(.16,1,.3,1) 1.6s}
+.ub-no b{font-weight:400}
+.stg-unbox.open .ub-no{opacity:1;transform:none}
+.shop-card-hero:hover .stg-unbox.open .ub-open img{animation-play-state:paused}
+/* inside the box */
+.unspoken{padding-top:24px}
+.un-banner{position:relative;overflow:hidden;border-radius:var(--card-radius);border:1px solid var(--line);aspect-ratio:1672/941;box-shadow:0 40px 80px rgba(0,0,0,.4)}
+.un-banner picture,.un-banner img{display:block;width:100%;height:100%;object-fit:cover}
+.un-sheen{position:absolute;inset:0;background:linear-gradient(110deg,transparent 35%,rgba(255,226,180,.14) 50%,transparent 65%);transform:translateX(-120%);animation:kdSheen 9s cubic-bezier(.65,0,.35,1) 2s infinite;pointer-events:none}
+.un-head{max-width:720px;margin:64px 0 40px}.un-head .h2{margin:10px 0 14px}
+.un-grid{display:grid;grid-template-columns:minmax(0,.9fr) minmax(0,1.1fr);gap:28px;align-items:start}
+.un-fig{margin:0}.un-b{margin-top:80px}
+.un-img{overflow:hidden;border-radius:var(--card-radius);border:1px solid var(--line)}
+.un-img picture,.un-img img{display:block;width:100%;height:auto}
+.un-img img{transition:transform 1.4s cubic-bezier(.16,1,.3,1)}.un-fig:hover .un-img img{transform:scale(1.04)}
+.un-fig figcaption{margin-top:14px;font-family:var(--font-display);font-style:italic;font-size:20px;color:var(--muted)}
+@supports (animation-timeline:view()){.un-img img{animation:unPar linear both;animation-timeline:view();animation-range:cover 0% cover 100%}.un-fig:hover .un-img img{transform:none}}
+@keyframes unPar{from{transform:scale(1.12) translateY(-4%)}to{transform:scale(1.12) translateY(4%)}}
+@media (max-width:900px){.un-grid{grid-template-columns:1fr}.un-b{margin-top:0}.un-head{margin:40px 0 28px}}
+@media (prefers-reduced-motion:reduce){.ub-closed{display:none}.ub-open{clip-path:none;transform:none}.ub-no{opacity:1;transform:none}.un-img img{animation:none;transform:none}}
+.shop-card-hero{grid-template-columns:minmax(0,.86fr) minmax(0,1.14fr)}.ub-open img{object-position:58% 55%}@media (max-width:900px){.shop-card-hero{grid-template-columns:1fr}.stg-unbox{aspect-ratio:4/3;min-height:0!important}}
+/* author's edition photos: portrait frames, edges melted into the card, gentle parallax and a light sweep */
+.stg-portrait{aspect-ratio:4/5;display:block;padding:0}
+.ph-in{position:absolute;inset:-4%;transform:translate(calc(var(--mx,0) * -14px),calc(var(--my,0) * -14px)) scale(1);transition:transform .9s cubic-bezier(.16,1,.3,1)}
+.ph-in picture,.ph-in img{display:block;width:100%;height:100%;object-fit:cover}
+.shop-card.tilting .ph-in{transition:transform .2s linear}
+.shop-card:hover .ph-in{transform:translate(calc(var(--mx,0) * -14px),calc(var(--my,0) * -14px)) scale(1.04)}
+.stg-photo .ph-in img{transition:none}.shop-card:hover .stg-photo .ph-in img{transform:none}
+.ph-vig{position:absolute;inset:0;pointer-events:none;background:radial-gradient(120% 95% at 50% 42%,transparent 55%,color-mix(in srgb,var(--surface) 70%,transparent) 82%,var(--surface) 100%),linear-gradient(180deg,transparent 70%,var(--surface))}
+.ph-sheen{position:absolute;inset:0;pointer-events:none;background:linear-gradient(115deg,transparent 35%,rgba(255,236,205,.16) 50%,transparent 65%);transform:translateX(-120%);transition:transform 1.2s cubic-bezier(.16,1,.3,1)}
+.shop-card:hover .ph-sheen{transform:translateX(120%)}
+.shop-card[data-format=kindle] .ph-in img,.shop-card[data-format=paperback] .ph-in img{filter:brightness(.92) contrast(1.04)}
+@media (prefers-reduced-motion:reduce){.ph-in{transform:none!important}}

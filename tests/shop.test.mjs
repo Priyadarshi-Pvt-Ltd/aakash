@@ -60,7 +60,7 @@ async function buy(o = {}, opts = {}) {
 
 test('shop: the buy page, terms and config are public when switched on; the price comes only from the server', async () => {
   const page = await call('GET', '/book/buy');
-  assert.equal(page.status, 200); assert.match(page.text, /<h1 class="h1">[\s\S]*Choose[\s\S]*edition\.[\s\S]*<\/h1>/); assert.match(page.text, /data-book3d/, "the 3D book leads the buy page"); assert.equal(page.headers.get('x-robots-tag'), null);
+  assert.equal(page.status, 200); assert.match(page.text, /<h1 class="h1">[\s\S]*Choose[\s\S]*edition\.[\s\S]*<\/h1>/); assert.match(page.text, /data-book3d/, "the 3D book leads the buy page"); assert.match(page.text, /shop-unspoken-closed[\s\S]*id="inside"[\s\S]*shop-unspoken-flatlay/, 'the collector photos are used'); assert.equal(page.headers.get('x-robots-tag'), null);
   assert.equal((await call('GET', '/shop/terms')).status, 200);
   const c = (await call('GET', '/api/shop/config')).j;
   assert.equal(c.on, true); assert.deepEqual(c.products.map(p => p.id), ['paperback', 'kindle', 'hardcover', 'collector']);

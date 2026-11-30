@@ -212,13 +212,16 @@ test('motion: the box opens when it comes into view, counts land on the true num
   const { ctx, page, errors } = await open('/book/buy');
   await page.locator('.shop-cell-hero').scrollIntoViewIfNeeded();
   await page.waitForFunction(() => document.querySelector('[data-box]').classList.contains('open'));
-  await page.waitForFunction(() => document.querySelector('.shop-card[data-format=hardcover]') && true);
+  assert.ok(await page.locator('.stg-unbox .ub-closed img').count(), 'the author’s closed-box photo opens into the open-box photo');
+  // the inside-the-box photos reveal as they scroll in
+  await page.locator('.un-banner').scrollIntoViewIfNeeded();
+  await page.waitForFunction(() => getComputedStyle(document.querySelector('.un-banner')).clipPath !== 'inset(100% 0px 0px round 16px)');
   await page.locator('[data-format=hardcover]').scrollIntoViewIfNeeded();
   await page.waitForFunction(() => document.querySelector('.shop-card[data-format=hardcover]').classList.contains('seen'));
-  const left = await page.evaluate(async () => { await new Promise(r => setTimeout(r, 1400)); return document.querySelector('.shop-left').textContent; });
   const cfg = await (await page.request.get(srv.url + '/api/shop/config')).json();
   const cb = cfg.products.find(p => p.id === 'collector');
-  assert.equal(left.trim(), `${cb.left} of ${cb.limit} left`, 'the count-up ends on the real number');
+  // wait for the exact final text: the count-up must end on the real number
+  await page.waitForFunction(want => (document.querySelector('.shop-left') || {}).textContent.trim() === want, `${cb.left} of ${cb.limit} left`);
   assert.equal(await page.locator('[data-boxno]').textContent(), String(cb.limit - cb.left + 1));
   assert.deepEqual(errors, []); await ctx.close();
   const o = await seedOrder();
@@ -235,8 +238,8 @@ test('motion: with reduced motion the box is shown open and numbers appear at on
   await page.goto(srv.url + '/book/buy');
   await page.locator('.shop-cell-hero').scrollIntoViewIfNeeded();
   await page.waitForFunction(() => document.querySelector('[data-box]').classList.contains('open'));
-  const lid = await page.evaluate(() => getComputedStyle(document.querySelector('.bx-lid')).transform);
-  assert.notEqual(lid, 'none', 'the lid is already lifted');
+  const state = await page.evaluate(() => ({ closed: getComputedStyle(document.querySelector('.ub-closed')).display, open: getComputedStyle(document.querySelector('.ub-open')).clipPath }));
+  assert.equal(state.closed, 'none'); assert.doesNotMatch(state.open, /inset\(100%/, 'the open box is shown straight away');
   await page.waitForFunction(() => /\d+ of \d+ left/.test((document.querySelector('.shop-left') || {}).textContent || ''));
   await ctx.close();
 });
