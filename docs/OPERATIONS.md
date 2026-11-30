@@ -160,8 +160,8 @@ Public identifiers in the repository (Turnstile site key, Kit form and tag ids) 
 > - **Storage on Railway:** a Postgres database service in the same Railway project; the website service gets its
 >   `DATABASE_URL` as a variable reference. The tables are created on first start (and are left alone afterwards); the
 >   server tries a few times to reach the database at start-up and, if it cannot, logs `store_unavailable
->   connect_failed` and keeps serving the site with the shop off. Nothing about a rollback needs special care now: an
->   older version simply does not look at the database, and the data stays where it is.
+>   connect_failed` and keeps serving the site with the shop off. **Rollbacks need care:** only a build that reads
+>   PostgreSQL can settle and email the orders stored there (see "Bad deploy" in section 6).
 > - **Partner commission:** no commission is recorded on a partner's own order (same mailbox, or signed in as that
 >   partner). That cannot catch a second address, so look at the buyer before paying: commission is only owed after
 >   delivery, and every payout is made by hand.
@@ -224,7 +224,7 @@ them, and place orders only with `rzp_test_` keys (with live keys the preview is
 
 ## 6. Recovery procedures
 
-**Bad deploy.** Railway → Deployments → previous `SUCCESS` deployment → *Redeploy* (or *Rollback*). Roll back only to a build that reads PostgreSQL: an older build from before the PostgreSQL change reads `DATA_DIR/shop.sqlite`, so it cannot settle or email orders that exist only in PostgreSQL (a customer could pay and never be confirmed). Before any such rollback, turn Checkout off in `/admin/settings` and reconcile Razorpay payments against `/admin/orders`, or fix forward instead. Orders are in the database, so a rollback does not touch them. Then open a PR
+**Bad deploy.** Railway → Deployments → previous `SUCCESS` deployment → *Redeploy* (or *Rollback*). Roll back only to a build that reads PostgreSQL: an older build from before the PostgreSQL change reads `DATA_DIR/shop.sqlite`, so it cannot settle or email orders that exist only in PostgreSQL (a customer could pay and never be confirmed). Before any such rollback, turn Checkout off in `/admin/settings` and reconcile Razorpay payments against `/admin/orders`, or fix forward instead. A rollback to a build that reads PostgreSQL leaves the stored orders as they are. Then open a PR
 that reverts the faulty commit, so `main` matches what is running.
 
 **Site down / health check failing.** Check Railway deploy logs for `server_error`, then Cloudflare (DNS records

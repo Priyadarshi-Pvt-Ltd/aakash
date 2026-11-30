@@ -61,7 +61,7 @@ CREATE UNIQUE INDEX IF NOT EXISTS orders_edition ON orders(mode, product, editio
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 const COUNTED = `('paid','packed','shipped','delivered')`;
 
-export async function openStore({ url, schema, log = () => {}, retryDelays = [0, 2000, 5000, 10000], prepareMs = 15000 }) {
+export async function openStore({ url, schema, log = () => {}, retryDelays = [0, 2000, 5000, 10000], prepareMs = 15000, queryMs = 20000 }) {
   if (!url) { log('store', { state: 'off', reason: 'DATABASE_URL not set' }); return null; }
   // Loaded only when there is a database to talk to, so a missing driver can never stop the site itself from starting.
   let pg; try { pg = (await import('pg')).default; } catch { log('store_unavailable', { reason: 'driver_missing' }); return null; }
@@ -90,14 +90,14 @@ export async function openStore({ url, schema, log = () => {}, retryDelays = [0,
     if (wait) await sleep(wait);
     try {
       await prepare();
-      pool = new pg.Pool({ connectionString: url, max: 10, idleTimeoutMillis: 30000, connectionTimeoutMillis: 5000, statement_timeout: 15000, idle_in_transaction_session_timeout: 30000, types,
+      pool = new pg.Pool({ connectionString: url, max: 10, idleTimeoutMillis: 30000, connectionTimeoutMillis: 5000, statement_timeout: 15000, query_timeout: queryMs, idle_in_transaction_session_timeout: 30000, types, // query_timeout: the client gives up on a connection that stops answering
         ...(schema ? { options: `-c search_path=${schema}` } : {}) });
       pool.on('error', e => log('store_error', { code: e.code || null })); // an idle connection dropped by the server: the pool replaces it
       await pool.query('SELECT 1 FROM orders LIMIT 1'); await pool.query('SELECT key FROM settings LIMIT 1'); // the first reads the shop makes, inside the bounded retry
       break;
     } catch (e) {
       last = e;
-      if (pool) { await pool.end().catch(() => {}); pool = null; }
+      if (pool) { await Promise.race([pool.end().catch(() => {}), sleep(1500)]); pool = null; }
       log('store_connect_retry', { attempt: i + 1, of: retryDelays.length, code: e.code || null });
     }
   }

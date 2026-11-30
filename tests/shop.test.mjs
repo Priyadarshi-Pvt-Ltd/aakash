@@ -6,12 +6,19 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import net from 'node:net';
 import pg from 'pg';
 import { startMocks, startServer, build, ROOT, TEST_DB, dbName, dropSchema } from './helpers.mjs';
 import { openStore } from '../src/store.mjs';
 import { createShop, loadShopConfig } from '../src/shop.mjs';
 
 const sleep = ms => new Promise(r => setTimeout(r, ms));
+// State-based waiting for the race tests: how many database sessions are waiting on the session `pid`, and a bounded poll for a condition.
+const blockedBy = async (mon, pid) => { await mon.query('SELECT pg_stat_clear_snapshot()'); // a connection inside a transaction would otherwise keep reading its first snapshot
+  // waiting on `pid` directly, or queued behind something that is (a second waiter for the same row waits for the first)
+  return Number((await mon.query(`WITH RECURSIVE w(pid) AS (SELECT pid FROM pg_stat_activity WHERE $1 = ANY(pg_blocking_pids(pid))
+    UNION SELECT a.pid FROM pg_stat_activity a JOIN w ON w.pid = ANY(pg_blocking_pids(a.pid))) SELECT count(*) AS n FROM w`, [pid])).rows[0].n); };
+async function until(fn, what, ms = 8000) { const t0 = Date.now(); while (!(await fn())) { if (Date.now() - t0 > ms) assert.fail('timed out waiting for ' + what); await sleep(25); } }
 
 const AUTH_SECRET = 'test-auth-secret-0123456789abcdefghijklmnop', KEY_SECRET = 'rzp_test_secret', HOOK_SECRET = 'rzp_hook_secret';
 const ORIGIN = 'https://aakashpriyadarshi.com', ADMIN = 'author@aakashpriyadarshi.com';
@@ -633,49 +640,82 @@ test('sign-in: one link confirmed several times at the same moment starts one se
   const verify = () => fetch(srv.url + '/api/auth/verify', { method: 'POST', redirect: 'manual', headers: { 'Content-Type': 'application/x-www-form-urlencoded', Origin: ORIGIN, 'X-Real-IP': nextIp() }, body: new URLSearchParams({ t }).toString() });
   // Hold the partners table so every request is parked at the "may this address sign in?" lookup, all having already seen the link unused.
   const db = new pg.Client({ connectionString: TEST_DB, options: `-c search_path=${dbName(tmp)}` }); await db.connect();
-  let rs;
+  let rs, all;
   try {
+    const pid = (await db.query('SELECT pg_backend_pid() AS pid')).rows[0].pid;
     await db.query('BEGIN'); await db.query('LOCK TABLE partners IN ACCESS EXCLUSIVE MODE');
-    const all = Promise.all([verify(), verify(), verify()]);
-    await sleep(400); await db.query('COMMIT');
+    all = Promise.all([verify(), verify(), verify()]);
+    await until(async () => await blockedBy(db, pid) >= 3, 'all three confirmations to reach the sign-in lookup'); // none is released before all are parked
+    await db.query('COMMIT');
     rs = await all;
-  } finally { await db.query('ROLLBACK').catch(() => {}); await db.end(); }
+  } finally { await db.query('ROLLBACK').catch(() => {}); await all?.catch(() => {}); await db.end(); }
   assert.deepEqual(rs.map(r => r.status).sort(), [303, 400, 400], 'exactly one of them gets a session');
 });
 
 test('admin: two status changes sent at the same moment cannot both apply', async () => {
-  const run = async i => {
-    const o = await buy({ email: `flip${i}@example.com` });
-    const as = b => call('POST', '/api/admin/order', { id: o.order, ...b }, { cookie: ADMIN_COOKIE() });
-    assert.equal((await as({ status: 'packed' })).status, 200);
-    const rs = await Promise.all([as({ status: 'shipped', tracking: 'TRK' + i }), as({ status: 'paid' })]); // both read "packed" first
-    assert.equal(rs.filter(r => r.status === 200).length, 1, JSON.stringify(rs.map(r => r.status)));
-    assert.ok(rs.filter(r => r.status !== 200).every(r => r.status === 409 || r.status === 400));
-    const d = (await call('GET', '/api/admin/order?id=' + o.order, undefined, { cookie: ADMIN_COOKIE() })).j;
-    const shipped = d.order.status === 'shipped';
-    assert.equal(!!d.outbox.find(x => x.kind === 'shipped'), shipped, 'a shipping email is queued only for an order that did ship');
-  };
-  await Promise.all([0, 1, 2, 3].map(run));
+  const o = await buy({ email: 'flip@example.com' });
+  const as = b => call('POST', '/api/admin/order', { id: o.order, ...b }, { cookie: ADMIN_COOKIE() });
+  assert.equal((await as({ status: 'packed' })).status, 200);
+  // Hold the order row: both requests read the order as "packed" (a plain read is not blocked), then both wait at their write.
+  const db = new pg.Client({ connectionString: TEST_DB, options: `-c search_path=${dbName(tmp)}` }); await db.connect();
+  let rs, both;
+  try {
+    const pid = (await db.query('SELECT pg_backend_pid() AS pid')).rows[0].pid;
+    await db.query('BEGIN'); await db.query('SELECT 1 FROM orders WHERE id = $1 FOR UPDATE', [o.order]);
+    both = Promise.all([as({ status: 'shipped', tracking: 'TRK1' }), as({ status: 'paid' })]);
+    await until(async () => await blockedBy(db, pid) >= 2, 'both requests to reach their write');
+    await db.query('COMMIT');
+    rs = await both;
+  } finally { await db.query('ROLLBACK').catch(() => {}); await both?.catch(() => {}); await db.end(); }
+  assert.equal(rs.filter(r => r.status === 200).length, 1, JSON.stringify(rs.map(r => r.status)));
+  assert.ok(rs.filter(r => r.status !== 200).every(r => r.status === 409), 'the other is told the order changed');
+  const d = (await call('GET', '/api/admin/order?id=' + o.order, undefined, { cookie: ADMIN_COOKIE() })).j;
+  assert.equal(!!d.outbox.find(x => x.kind === 'shipped'), d.order.status === 'shipped', 'a shipping email is queued only for an order that did ship');
 });
 
 test('store: a letter is saved only while the order is paid, even while the order is being packed at that moment', async () => {
   const schema = dbName('letter-lock-' + Date.now() + Math.random());
   const store = await openStore({ url: TEST_DB, schema, retryDelays: [0] });
+  const mon = new pg.Client({ connectionString: TEST_DB }); await mon.connect();
+  let release, packing, saving;
+  const go = new Promise(r => release = r);
   try {
     const mk = async id => { await store.insertOrder({ id, access: 'a', now: Date.now(), product: 'collector', qty: 1, unit: 1, subtotal: 1, discount: 0, shipping: 0, total: 1, commission: 0, name: 'N', email: 'n@example.com', phone: '1', addr1: 'a', city: 'c', state: 's', pincode: '1', country: 'India' });
       await store.q("UPDATE orders SET status = 'paid' WHERE id = $1", [id]); };
     await mk('AP-LOCKAA'); await mk('AP-LOCKBB');
     assert.equal(await store.saveLetter('AP-LOCKBB', 'personal', 'Dear reader', false), true, 'saved while paid');
     // the author's change to "packed" is under way: it holds the order until it commits
-    let locked, release; const held = new Promise(r => locked = r), go = new Promise(r => release = r);
-    const packing = store.tx(async t => { await t.q('SELECT 1 FROM orders WHERE id = $1 FOR UPDATE', ['AP-LOCKAA']); locked(); await go; await t.q("UPDATE orders SET status = 'packed' WHERE id = $1", ['AP-LOCKAA']); });
+    let pid; const held = new Promise(r => { packing = store.tx(async t => { pid = (await t.q('SELECT pg_backend_pid() AS pid')).rows[0].pid; await t.q('SELECT 1 FROM orders WHERE id = $1 FOR UPDATE', ['AP-LOCKAA']); r(); await go; await t.q("UPDATE orders SET status = 'packed' WHERE id = $1", ['AP-LOCKAA']); }); });
     await held;
-    let done = false; const saving = store.saveLetter('AP-LOCKAA', 'personal', 'Too late', false).then(r => { done = true; return r; });
-    await sleep(300); assert.equal(done, false, 'the save waits for the status change instead of slipping past it');
+    let done = false; saving = store.saveLetter('AP-LOCKAA', 'personal', 'Too late', false).then(r => { done = true; return r; });
+    await until(async () => await blockedBy(mon, pid) >= 1, 'the save to be waiting on the packing change');
+    assert.equal(done, false, 'the save waits for the status change instead of slipping past it');
     release(); await packing;
     assert.equal(await saving, false, 'the order is packed by the time the save looks, so nothing is written');
     assert.equal(await store.letter('AP-LOCKAA'), undefined);
-  } finally { await store.close(); await dropSchema(schema); }
+  } finally { release(); await Promise.allSettled([packing, saving]); await mon.end(); await store.close(); await dropSchema(schema); }
+});
+
+test('store: a connection that stops answering after it is established cannot hold up start-up either', { timeout: 40000 }, async () => {
+  // A stand-in for the database that behaves normally for the first connection (schema preparation) and then, on every later
+  // connection, forwards the login and goes silent as soon as the first query arrives.
+  const real = new URL(TEST_DB); let conns = 0; const socks = new Set();
+  const proxy = net.createServer(client => {
+    const n = ++conns, up = net.connect(Number(real.port || 5432), real.hostname); let dead = false;
+    socks.add(client); socks.add(up);
+    client.on('data', d => { if (n > 1 && !dead && (d[0] === 0x51 || d[0] === 0x50)) dead = true; if (!dead) up.write(d); }); // 'Q' simple query, 'P' parse
+    up.on('data', d => { if (!dead) client.write(d); });
+    for (const x of [client, up]) x.on('error', () => {});
+    client.on('close', () => up.destroy()); up.on('close', () => client.destroy());
+  });
+  await new Promise(r => proxy.listen(0, '127.0.0.1', r));
+  const viaProxy = new URL(TEST_DB); viaProxy.hostname = '127.0.0.1'; viaProxy.port = String(proxy.address().port);
+  const schema = dbName('silent-' + Date.now() + Math.random()), logs = [], t0 = Date.now();
+  try {
+    const store = await openStore({ url: viaProxy.toString(), schema, retryDelays: [0], queryMs: 600, log: (type, o) => logs.push({ type, ...o }) });
+    assert.equal(store, null, 'gives up (the shop stays off)'); assert.ok(Date.now() - t0 < 15000, 'in seconds, not never');
+    assert.ok(logs.some(l => l.type === 'store_unavailable' && l.reason === 'connect_failed'));
+  } finally { for (const x of socks) x.destroy(); await new Promise(r => proxy.close(r)); await dropSchema(schema).catch(() => {}); }
 });
 
 test('store: a database that holds the schema lock cannot hold up start-up for ever', async () => {
