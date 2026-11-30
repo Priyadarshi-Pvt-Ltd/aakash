@@ -465,11 +465,16 @@ test('admin settings: the payment smoke test runs from its button and lists each
   await page.route('**/api/admin/payments/smoke', async route => { await held; await route.continue(); });
   await btn.click();
   await page.locator('[data-smoke-out] [role=status]').waitFor();
-  const sw = page.locator('label.adm-switch', { has: page.locator('[data-set="join"]') }); await sw.click(); await page.waitForTimeout(400);
-  assert.equal(await page.locator('[data-smoke-run=razorpay]').isDisabled(), true, 'still disabled after the settings re-render');
+  // Mark the current button, save a setting, wait for that save, and wait until the buttons have been re-rendered (the mark is gone).
+  await page.$eval('[data-smoke-run=razorpay]', el => { el.dataset.before = '1'; });
+  const sw = page.locator('label.adm-switch', { has: page.locator('[data-set="join"]') });
+  const saveSettings = () => Promise.all([page.waitForResponse(r => r.url().endsWith('/api/admin/settings') && r.request().method() === 'POST'), sw.click()]);
+  await saveSettings();
+  await page.waitForFunction(() => { const b = document.querySelector('[data-smoke-run=razorpay]'); return b && !b.dataset.before; });
+  assert.equal(await page.locator('[data-smoke-run=razorpay]').isDisabled(), true, 'the re-rendered button is still disabled');
   release(); await page.locator('[data-smoke-ok]').waitFor({ timeout: 15000 });
   assert.equal(await page.locator('[data-smoke-run=razorpay]').isDisabled(), false);
-  await sw.click(); await page.waitForTimeout(400); // put the switch back
+  await saveSettings(); // put the switch back, and wait for that save
   assert.equal((await page.content()).includes(KEY_SECRET), false);
   assert.deepEqual(errors, []); await ctx.close();
 });
