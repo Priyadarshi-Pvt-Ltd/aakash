@@ -158,8 +158,9 @@ Public identifiers in the repository (Turnstile site key, Kit form and tag ids) 
 >   **Rolling back past this change:** versions before PR #19 do not drop root. Before redeploying one of them, delete
 >   `RAILWAY_RUN_UID` (and `DATA_DIR`) in Railway first, then roll back; put them back only once a current version runs.
 >   Before doing that, switch Checkout off in `/admin/settings` and wait for open payments to finish: the older version
->   cannot see orders. Afterwards, compare Razorpay's payments for that window with `/admin/orders` and re-send any
->   missed webhook from the Razorpay dashboard. Prefer fixing forward with a new PR over rolling back past this change.
+>   cannot see orders. To recover: deploy a current version again, put `DATA_DIR` and `RAILWAY_RUN_UID` back with the
+>   same volume attached, and only then compare Razorpay's payments for that window with `/admin/orders` and re-send
+>   any missed webhook from the Razorpay dashboard. Prefer fixing forward with a new PR over rolling back past this change.
 > - **Partner commission:** no commission is recorded on a partner's own order (same mailbox, or signed in as that
 >   partner). That cannot catch a second address, so look at the buyer before paying: commission is only owed after
 >   delivery, and every payout is made by hand.
