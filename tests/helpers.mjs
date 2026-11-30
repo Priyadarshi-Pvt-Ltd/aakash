@@ -4,6 +4,8 @@ import http from 'node:http';
 import { spawn, execFileSync } from 'node:child_process';
 import path from 'node:path';
 import fs from 'node:fs';
+import crypto from 'node:crypto';
+import pg from 'pg';
 
 export const ROOT = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..');
 export const DIST = path.join(ROOT, 'dist');
@@ -129,7 +131,32 @@ export async function startMocks() {
 // Start src/server.mjs on a free port. Returns { url, port, logs, stop }.
 // Service settings a developer's shell might export: cleared unless a test passes them, so tests never depend on them.
 const ISOLATE = { TURNSTILE_SECRET: '', RESEND_API_KEY: '', RESEND_API: '', KIT_API_KEY: '', KIT_API_BASE: '', RESEND_API_BASE: '', TURNSTILE_VERIFY_URL: '', PREFS_SECRET: '', NODE_ENV: '', ALLOWED_ORIGINS: '', TRUST_PROXY: '', TURNSTILE_HOSTNAMES: '' };
-export async function startServer(env = {}) {
+// The shop's data lives in Postgres. Tests keep the old shape: DATA_DIR names a database that survives restarts (the same
+// value gives the same schema, so "restart with the same DATA_DIR" still means "same data"); DATA_DIR: '' means no database;
+// leaving DATA_DIR out gives a fresh, empty one (dropped when the server stops), except in production mode, which then has none.
+// Set TEST_DATABASE_URL to a throwaway Postgres (CI runs one as a service container).
+export const TEST_DB = process.env.TEST_DATABASE_URL || '';
+export const dbName = key => 'apt_' + crypto.createHash('sha1').update(String(key)).digest('hex').slice(0, 20);
+async function withDb(env) {
+  const out = { ...env }; let fresh = null;
+  const key = out.DATA_DIR; delete out.DATA_DIR;
+  if (out.DATABASE_URL === undefined) {
+    const wantsStore = key ? true : key === '' ? false : out.NODE_ENV !== 'production';
+    if (wantsStore) {
+      if (!TEST_DB) throw new Error('Set TEST_DATABASE_URL to a throwaway Postgres database to run these tests.');
+      out.DATABASE_URL = TEST_DB;
+      out.DATABASE_SCHEMA = key ? dbName(key) : (fresh = dbName(crypto.randomBytes(8).toString('hex')));
+    } else out.DATABASE_URL = '';
+  }
+  return { env: out, fresh };
+}
+export async function dropSchema(name) {
+  if (!TEST_DB || !/^apt_[a-f0-9]{20}$/.test(name)) return;
+  const c = new pg.Client({ connectionString: TEST_DB }); await c.connect();
+  try { await c.query(`DROP SCHEMA IF EXISTS ${name} CASCADE`); } finally { await c.end(); }
+}
+export async function startServer(rawEnv = {}) {
+  const { env, fresh } = await withDb(rawEnv);
   const port = 20000 + Math.floor(Math.random() * 20000);
   const child = spawn(process.execPath, [path.join(ROOT, 'src/server.mjs')], { cwd: ROOT, env: { ...process.env, PORT: String(port), KIT_RECONCILE: 'off', ...ISOLATE, ...Object.fromEntries(Object.entries(env).map(([k, v]) => [k, String(v).replaceAll('{PORT}', port)])) }, stdio: ['ignore', 'pipe', 'pipe'] });
   const logs = [];
@@ -138,5 +165,5 @@ export async function startServer(env = {}) {
   const url = `http://127.0.0.1:${port}`;
   for (let i = 0; i < 100; i++) { try { const r = await fetch(url + '/healthz'); if (r.ok) break; } catch {} await new Promise(r => setTimeout(r, 50)); }
   await new Promise(r => setTimeout(r, 150)); // let startup checks (Resend domain, Turnstile) finish
-  return { url, port, logs, stop: () => new Promise(r => { child.once('exit', r); child.kill('SIGTERM'); }) };
+  return { url, port, logs, stop: async () => { await new Promise(r => { child.once('exit', r); child.kill('SIGTERM'); }); if (fresh) await dropSchema(fresh).catch(() => {}); } };
 }

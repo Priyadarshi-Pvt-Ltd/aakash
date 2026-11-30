@@ -1265,7 +1265,7 @@ const sw = (name, title, hint) => `<label class="adm-switch"><input type="checkb
 const adminSettings = adminPage('/admin/settings', 'Settings', `<section class="container adm-narrow2" data-adm-settings>
 <p class="eyebrow">Admin</p><h1 class="h2">Settings</h1>
 <p class="muted">Changes apply straight away, with no deploy. Each switch works on its own.</p>
-<p class="shop-preview" data-set-storage hidden>Storage isn't connected yet, so switches can't be saved and partners can't join. It needs a Railway volume (DATA_DIR).</p>
+<p class="shop-preview" data-set-storage hidden>Storage isn't connected yet, so switches can't be saved and partners can't join. It needs the Railway Postgres database (DATABASE_URL).</p>
 <div class="adm-switches">
 ${sw('visible', 'Shop pages', 'Show the editions page and the Collector’s Edition page to everyone. No buying on its own.')}
 ${sw('join', 'Partner programme', 'Let anyone join, make discount codes and get a referral link.')}

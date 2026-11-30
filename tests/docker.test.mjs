@@ -17,7 +17,7 @@ test('docker: a scheduled essay is published inside the production container, ru
   const ctx = fs.mkdtempSync(path.join(os.tmpdir(), 'site-docker-'));
   const tag = 'site-schedule-test:' + process.pid, name = 'site-schedule-test-' + process.pid;
   try {
-    for (const d of ['content', 'assets', 'src', 'Dockerfile']) fs.cpSync(path.join(ROOT, d), path.join(ctx, d), { recursive: true });
+    for (const d of ['content', 'assets', 'src', 'Dockerfile', 'package.json', 'package-lock.json']) fs.cpSync(path.join(ROOT, d), path.join(ctx, d), { recursive: true });
     const today = new Date().toISOString().slice(0, 10);
     fs.writeFileSync(path.join(ctx, 'content/journal/zz-docker-scheduled.md'),
       `---\ntitle: Docker scheduled test\nslug: zz-docker-scheduled\ncategory: Test\nstatus: ready\ndate: ${today}\nsummary: Test only.\n---\n\nBody.\n`);

@@ -1,5 +1,5 @@
 // Shop, collector's letters and partner programme, run against the real server in production mode with mocked
-// Razorpay, Resend and Turnstile, and a real SQLite file in a temporary DATA_DIR.
+// Razorpay, Resend and Turnstile, and a real Postgres schema (TEST_DATABASE_URL; DATA_DIR names a schema that outlives restarts).
 import { test, before, after, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
@@ -266,7 +266,7 @@ test('partners: applications need Turnstile, reach the author, and can be declin
   assert.equal((await call('GET', '/api/admin/partners', undefined, { cookie: ADMIN_COOKIE() })).j.applications.find(x => x.id === a.id).status, 'declined');
 });
 
-test('shop: orders survive a restart (SQLite in DATA_DIR)', async () => {
+test('shop: orders survive a restart (they are in the database, not in the server)', async () => {
   const o = await buy({ email: 'durable@example.com' });
   await srv.stop(); srv = await startServer(env());
   const v = await call('GET', `/api/shop/order?o=${o.order}&k=${o.access}`);
@@ -380,15 +380,15 @@ test('shop: live keys make the admin preview read-only; no webhook secret keeps 
   } finally { await liveSame.stop(); }
 });
 
-test('shop: a damaged database never takes the site down', async () => {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ap-shop-bad-'));
-  fs.writeFileSync(path.join(dir, 'shop.sqlite'), 'this is not a database'.repeat(100));
-  const bad = await startServer(env({ DATA_DIR: dir }));
+test('shop: an unreachable database never takes the site down, and its password is never logged', async () => {
+  const bad = await startServer(env({ DATABASE_URL: 'postgres://shopuser:s3cr3t-pw-9@127.0.0.1:1/none', DATABASE_CONNECT_DELAYS_MS: '0,50', DATA_DIR: undefined }));
   try {
     assert.equal((await fetch(bad.url + '/')).status, 200);
     assert.equal((await (await fetch(bad.url + '/api/shop/config')).json()).on, false);
-    assert.ok(bad.logs.some(l => l.type === 'store_unavailable' && l.reason === 'open_failed'));
-    assert.equal(fs.readFileSync(path.join(dir, 'shop.sqlite'), 'utf8').startsWith('this is not'), true, 'the file is left alone');
+    assert.equal(bad.logs.filter(l => l.type === 'store_connect_retry').length, 2, 'it tried again before giving up');
+    assert.ok(bad.logs.some(l => l.type === 'store_unavailable' && l.reason === 'connect_failed'));
+    assert.doesNotMatch(JSON.stringify(bad.logs), /s3cr3t-pw-9/);
+    assert.equal((await fetch(bad.url + '/api/shop/checkout', { method: 'POST', headers: { 'Content-Type': 'application/json', Origin: ORIGIN }, body: '{}' })).status, 503);
   } finally { await bad.stop(); }
 });
 
@@ -438,25 +438,51 @@ test('shop: "Send now" is attempted even while another delivery is in flight', a
   assert.equal(r.status, 200); assert.ok(r.j.outbox.find(x => x.kind === 'paid_buyer').sent_at, 'sent, not skipped');
 });
 
-test('store: a database from an earlier version is upgraded in place', async () => {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ap-shop-old-'));
-  const { DatabaseSync } = await import('node:sqlite');
-  const old = new DatabaseSync(path.join(dir, 'shop.sqlite'));
-  old.exec(`CREATE TABLE orders (id TEXT PRIMARY KEY, access TEXT NOT NULL, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL, status TEXT NOT NULL, product TEXT NOT NULL, qty INTEGER NOT NULL,
-    unit_paise INTEGER NOT NULL, subtotal_paise INTEGER NOT NULL, discount_paise INTEGER NOT NULL DEFAULT 0, shipping_paise INTEGER NOT NULL DEFAULT 0, total_paise INTEGER NOT NULL,
-    coupon TEXT, partner_id INTEGER, commission_paise INTEGER NOT NULL DEFAULT 0, name TEXT NOT NULL, email TEXT NOT NULL, phone TEXT NOT NULL, addr1 TEXT NOT NULL, addr2 TEXT, city TEXT NOT NULL,
-    state TEXT NOT NULL, pincode TEXT NOT NULL, country TEXT NOT NULL, rzp_order TEXT UNIQUE, rzp_payment TEXT, paid_at INTEGER, packed_at INTEGER, shipped_at INTEGER, delivered_at INTEGER, cancelled_at INTEGER,
-    courier TEXT, tracking TEXT, edition_no INTEGER, note TEXT);
-    CREATE TABLE partners (id INTEGER PRIMARY KEY, email TEXT NOT NULL UNIQUE, name TEXT NOT NULL, handle TEXT, active INTEGER NOT NULL DEFAULT 1, discount_pct INTEGER NOT NULL, commission_pct INTEGER NOT NULL, max_codes INTEGER NOT NULL DEFAULT 3, created_at INTEGER NOT NULL);
-    CREATE TABLE payouts (id INTEGER PRIMARY KEY, partner_id INTEGER NOT NULL REFERENCES partners(id), amount_paise INTEGER NOT NULL, note TEXT, at INTEGER NOT NULL);
-    INSERT INTO partners (email, name, discount_pct, commission_pct, created_at) VALUES ('old@example.com', 'Old Partner', 10, 10, 1);
-    INSERT INTO payouts (partner_id, amount_paise, note, at) VALUES (1, 500, 'old', 1);`);
-  old.close();
-  const up = await startServer(env({ DATA_DIR: dir }));
+test('store: two servers starting together on one database both come up, and starting again changes nothing', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ap-shop-twin-'));
+  const [a, b] = await Promise.all([startServer(env({ DATA_DIR: dir })), startServer(env({ DATA_DIR: dir }))]);
   try {
-    const r = await (await fetch(up.url + '/api/admin/partners', { headers: { Cookie: sessionFor(ADMIN) } })).json();
-    assert.equal(r.partners.find(p => p.email === 'old@example.com').stats.paid_out, 500, 'old rows read as test mode');
-  } finally { await up.stop(); }
+    for (const x of [a, b]) assert.ok(x.logs.some(l => l.type === 'store' && l.state === 'ready'), 'ready');
+    const pa = await (await fetch(a.url + '/api/admin/settings', { headers: { Cookie: sessionFor(ADMIN) } })).json();
+    assert.equal(pa.storage, true);
+  } finally { await Promise.all([a.stop(), b.stop()]); }
+  const again = await startServer(env({ DATA_DIR: dir })); // the tables already exist
+  try { assert.ok(again.logs.some(l => l.type === 'store' && l.state === 'ready')); } finally { await again.stop(); }
+});
+
+test('shop: checkouts that arrive at the same moment cannot take more boxes than exist', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ap-shop-race-')), f = path.join(dir, 'shop.json');
+  const c = shopCfg(); c.products.find(p => p.id === 'collector').limit = 2; fs.writeFileSync(f, JSON.stringify(c));
+  const s2 = await startServer(env({ SHOP_CONFIG: f, DATA_DIR: dir })), prev = srv; srv = s2;
+  try {
+    const rs = await Promise.all(Array.from({ length: 8 }, (_, i) => call('POST', '/api/shop/checkout', buyer({ product: 'collector', email: `race${i}@example.com` }))));
+    assert.equal(rs.filter(r => r.status === 200).length, 2, JSON.stringify(rs.map(r => r.status)));
+    assert.ok(rs.filter(r => r.status !== 200).every(r => r.status === 409 && r.j.code === 'sold_out'));
+  } finally { srv = prev; await s2.stop(); }
+});
+
+test('shop: payments that arrive together get different box numbers; one order paid twice at once is paid once', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ap-shop-pay-')), f = path.join(dir, 'shop.json');
+  const c = shopCfg(); c.products.find(p => p.id === 'collector').limit = 3; fs.writeFileSync(f, JSON.stringify(c));
+  const s2 = await startServer(env({ SHOP_CONFIG: f, DATA_DIR: dir })), prev = srv; srv = s2;
+  try {
+    const orders = [];
+    for (let i = 0; i < 3; i++) { const o = (await call('POST', '/api/shop/checkout', buyer({ product: 'collector', email: `pay${i}@example.com` }))).j; assert.ok(o.order); orders.push(o); }
+    const confirm = o => { const pay = 'pay_' + crypto.randomBytes(5).toString('hex'); mocks.state.razorpay.payments.set(pay, { order_id: o.rzp.order_id, amount: o.rzp.amount, status: 'captured' });
+      return call('POST', '/api/shop/confirm', { order: o.order, access: o.access, razorpay_order_id: o.rzp.order_id, razorpay_payment_id: pay, razorpay_signature: sign(o.rzp.order_id, pay) }); };
+    const done = await Promise.all(orders.map(confirm));
+    assert.ok(done.every(r => r.status === 200), JSON.stringify(done.map(r => r.status)));
+    assert.deepEqual(done.map(r => r.j.edition).sort(), [1, 2, 3], 'no two boxes share a number');
+    // the browser and the webhook report the same payment at the same moment
+    const x = (await call('POST', '/api/shop/checkout', buyer({ email: 'twice@example.com' }))).j;
+    const pay = 'pay_' + crypto.randomBytes(5).toString('hex'); mocks.state.razorpay.payments.set(pay, { order_id: x.rzp.order_id, amount: x.rzp.amount, status: 'captured' });
+    const evt = JSON.stringify({ event: 'payment.captured', payload: { payment: { entity: { id: pay, order_id: x.rzp.order_id, amount: x.rzp.amount, status: 'captured' } } } });
+    const hook = () => fetch(srv.url + '/api/shop/webhook', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Razorpay-Signature': crypto.createHmac('sha256', HOOK_SECRET).update(evt).digest('hex') }, body: evt });
+    const rs = await Promise.all([call('POST', '/api/shop/confirm', { order: x.order, access: x.access, razorpay_order_id: x.rzp.order_id, razorpay_payment_id: pay, razorpay_signature: sign(x.rzp.order_id, pay) }), hook(), hook()]);
+    assert.ok(rs.every(r => r.status === 200 || r.status === 202));
+    const d = (await call('GET', `/api/admin/order?id=${x.order}`, undefined, { cookie: ADMIN_COOKIE() })).j;
+    assert.equal(d.log.filter(l => l.kind === 'paid').length, 1, 'paid once'); assert.equal(d.outbox.length, 2, 'one buyer email and one alert, not two of each');
+  } finally { srv = prev; await s2.stop(); }
 });
 
 test('showcase: the shop pages are public while checkout is off; the Collector’s Edition page lists every keepsake', async () => {
@@ -578,41 +604,18 @@ test('admin settings: switches, prices and terms apply at once, survive a restar
   } finally { srv = prev; await s2.stop(); }
 });
 
-test('server: started as root for a Railway volume, it hands the data folder to the app user and gives up root', { skip: !(process.getuid && process.getuid() === 0) }, async () => {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ap-shop-root-'));
-  fs.chmodSync(dir, 0o700);
-  const outside = path.join(os.tmpdir(), 'ap-outside-' + process.pid); fs.writeFileSync(outside, 'x'); fs.symlinkSync(outside, path.join(dir, 'link'));
-  const s2 = await startServer(env({ DATA_DIR: dir, RAILWAY_RUN_UID: '0', SHOP_CONFIG: '' })); // the repo's own config: readable by any user
-  try {
-    const drop = s2.logs.find(l => l.type === 'privileges');
-    assert.ok(drop && drop.dropped === true); assert.equal(drop.uid, 1000);
-    assert.equal(fs.statSync(dir).uid, 1000);
-    assert.equal(fs.lstatSync(path.join(dir, 'link')).uid, 0, 'links and other files in the folder are left alone'); assert.equal(fs.statSync(outside).uid, 0);
-    assert.ok(s2.logs.some(l => l.type === 'store' && l.state === 'ready'), 'the database opens as the app user');
-    assert.equal((await fetch(s2.url + '/')).status, 200);
-  } finally { await s2.stop(); }
-});
-
-test('server: the root handover never follows a link, at the data folder or at a store file', { skip: !(process.getuid && process.getuid() === 0) }, async () => {
-  const { spawnSync } = await import('node:child_process');
-  const base = fs.mkdtempSync(path.join(os.tmpdir(), 'ap-shop-link-'));
-  const run = dir => spawnSync(process.execPath, [path.join(ROOT, 'src/server.mjs')], { cwd: ROOT, timeout: 6000, encoding: 'utf8', env: { ...process.env, ...env({ DATA_DIR: dir, RAILWAY_RUN_UID: '0', SHOP_CONFIG: '' }), PORT: String(20000 + Math.floor(Math.random() * 20000)), KIT_RECONCILE: 'off' } });
-  // DATA_DIR is a link to another folder: the server refuses to start and the target keeps its owner
-  const target = path.join(base, 'elsewhere'); fs.mkdirSync(target); fs.symlinkSync(target, path.join(base, 'data-link'));
-  for (const spelling of ['data-link', 'data-link/', 'data-link//']) {
-    const r = run(path.join(base, 'data-link') + spelling.slice('data-link'.length));
-    assert.equal(r.status, 1, spelling); assert.match(r.stdout, /privileges_error/); assert.doesNotMatch(r.stdout, /"dropped":true/);
-    assert.equal(fs.statSync(target).uid, 0, spelling);
-  }
-  // a link higher up the path is refused too
-  fs.mkdirSync(path.join(target, 'inner'));
-  const up = run(path.join(base, 'data-link', 'inner')); assert.equal(up.status, 1); assert.match(up.stdout, /privileges_error/);
-  assert.equal(fs.statSync(path.join(target, 'inner')).uid, 0);
-  // a store-file name that is a link to a file outside: neither the link nor its target changes owner
-  const dir = path.join(base, 'data'); fs.mkdirSync(dir); const outside = path.join(base, 'outside.txt'); fs.writeFileSync(outside, 'x');
-  for (const n of ['shop.sqlite', 'shop.sqlite-wal']) fs.symlinkSync(outside, path.join(dir, n));
-  run(dir);
-  for (const n of ['shop.sqlite', 'shop.sqlite-wal']) assert.equal(fs.lstatSync(path.join(dir, n)).uid, 0);
-  assert.equal(fs.statSync(outside).uid, 0);
-  fs.rmSync(base, { recursive: true, force: true });
+test('partners: codes requested at the same moment cannot go past the partner’s limit; odd input never causes a server error', async () => {
+  assert.equal((await call('POST', '/api/admin/partner', { name: 'Racer', email: 'racer@example.com', discount_pct: 10, commission_pct: 10, invite: false }, { cookie: ADMIN_COOKIE() })).status, 200);
+  const cookie = sessionFor('racer@example.com');
+  const rs = await Promise.all(['RACEONE', 'RACETWO', 'RACETHREE', 'RACEFOUR', 'RACEFIVE'].map(code => call('POST', '/api/partner/code', { code }, { cookie })));
+  assert.equal(rs.filter(r => r.status === 200).length, 3, JSON.stringify(rs.map(r => r.status)));
+  assert.ok(rs.filter(r => r.status !== 200).every(r => r.status === 400));
+  assert.equal((await call('GET', '/api/partner/me', undefined, { cookie })).j.codes.length, 3);
+  // values the database cannot hold are answered like any other bad input, not with a crash
+  const nul = await call('GET', '/api/shop/order?o=AP-%00X&k=abc'); assert.equal(nul.status, 404);
+  assert.equal((await call('POST', '/api/shop/confirm', { order: 'AP-\u0000X', access: 'a' })).status, 404);
+  const odd = await call('POST', '/api/admin/partner/update', { id: 'abc', active: false }, { cookie: ADMIN_COOKIE() }); assert.equal(odd.status, 404);
+  assert.equal((await call('POST', '/api/admin/payout', { partner_id: 'x', amount: 5 }, { cookie: ADMIN_COOKIE() })).status, 400);
+  const co = await call('POST', '/api/shop/checkout', buyer({ name: 'Nul\u0000Name', email: 'nul@example.com' }));
+  assert.ok(co.status === 200 || co.status === 400, 'a NUL character in a field is dropped or refused, never a 500: ' + co.status);
 });

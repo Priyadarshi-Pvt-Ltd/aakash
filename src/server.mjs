@@ -146,7 +146,7 @@ function readJson(req, limit = 8 * 1024) {
   });
 }
 // Typed field readers: missing/null → default; wrong type → 400.
-const str = (b, k, max, d = '') => { const v = b[k]; if (v === undefined || v === null) return d; if (typeof v !== 'string') throw fail('bad_field'); return v.slice(0, max); };
+const str = (b, k, max, d = '') => { const v = b[k]; if (v === undefined || v === null) return d; if (typeof v !== 'string') throw fail('bad_field'); return v.replace(/\u0000/g, '').slice(0, max); }; // a NUL character is never valid text, and the database refuses it
 const bool = (b, k) => { const v = b[k]; if (v === undefined || v === null) return false; if (typeof v !== 'boolean') throw fail('bad_field'); return v; };
 const num = (b, k) => { const v = b[k]; if (v === undefined || v === null) return 0; if (typeof v !== 'number' || !Number.isFinite(v)) throw fail('bad_field'); return v; };
 function originOk(req) {
@@ -330,7 +330,9 @@ function openAuth(key, token) {
   const [body, sig] = token.split('.');
   const want = crypto.createHmac('sha256', key).update(body).digest(), got = Buffer.from(sig, 'base64url');
   if (got.length !== want.length || !crypto.timingSafeEqual(got, want)) return null;
-  try { const d = JSON.parse(Buffer.from(body, 'base64url').toString()); return d && typeof d.e === 'string' && d.x > Date.now() && (canSignIn(d.e) || (key === LINK_KEY && d.j && shop && shop.joinOpen())) ? d : null; } catch { return null; } // d.j: a sign-up link for the partner programme
+  // Only the signature and the expiry are checked here. Whether the address may sign in is looked up separately (canSignIn),
+  // because partners live in the database. d.j: a sign-up link for the partner programme.
+  try { const d = JSON.parse(Buffer.from(body, 'base64url').toString()); return d && typeof d.e === 'string' && d.x > Date.now() ? d : null; } catch { return null; }
 }
 const usedLinks = new Map(); // nonce → expiry: a link works once (per instance; links expire in 15 minutes anyway)
 setInterval(() => { const now = Date.now(); for (const [n, x] of usedLinks) if (x < now) usedLinks.delete(n); }, 300e3).unref();
@@ -338,8 +340,10 @@ const cookies = req => { const out = {}; for (const part of String(req.headers.c
 const sessionCookie = (v, ms) => `${COOKIE}=${v}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${Math.floor(ms / 1000)}${IS_PROD ? '; Secure' : ''}`;
 // Admins come from ADMIN_EMAILS; partners (influencers) from the shop database, and lose access the moment they are deactivated.
 let shop = null;
-const canSignIn = e => ADMIN_EMAILS.has(e) || !!(shop && shop.isPartner(e));
+const canSignIn = async e => ADMIN_EMAILS.has(e) || !!(shop && await shop.isPartner(e));
 const sessionEmail = req => { const d = openAuth(SESSION_KEY, cookies(req)[COOKIE]); return d && d.k === 's' ? d.e : null; };
+// The signed-in address, if its account is still allowed in (a partner who has been switched off is not).
+const activeSession = async req => { const e = sessionEmail(req); return e && await canSignIn(e) ? e : null; };
 const adminOf = req => { const e = sessionEmail(req); return e && ADMIN_EMAILS.has(e) ? e : null; };
 const homeOf = e => ADMIN_EMAILS.has(e) ? '/admin' : '/partner';
 function sendAdmin(req, res, name, status = 200, swap = s => s, { index = false } = {}) {
@@ -375,7 +379,7 @@ async function authRequest(req, res) {
   // Checked before the address, so the answer is the same for everyone while email is unavailable.
   if (!RESEND_KEY || !resendReady) { log('auth_mail_unavailable', { key: !!RESEND_KEY, ready: resendReady }); return json(res, 503, { error: 'Sign-in emails can\'t be sent right now. Please try again later.' }); }
   // Same answer whether or not the address may sign in, so the form cannot be used to discover who has an account.
-  if (!canSignIn(email)) { log('auth_request', { sent: false }); await sleep(150 + Math.random() * 250); return json(res, 200, { ok: true, message: LINK_MSG }); }
+  if (!await canSignIn(email)) { log('auth_request', { sent: false }); await sleep(150 + Math.random() * 250); return json(res, 200, { ok: true, message: LINK_MSG }); }
   return sendLink(res, email, null);
 }
 // Emails a one-time link. join: { n: name, h: handle } makes it a sign-up link for the partner programme.
@@ -415,8 +419,9 @@ async function authJoin(req, res) {
   if (!AUTH_ON || !shop || !shop.joinOpen()) return json(res, 503, { error: 'Joining isn\'t open just yet. Please check back soon.' });
   if (!RESEND_KEY || !resendReady) return json(res, 503, { error: 'Emails can\'t be sent right now. Please try again later.' });
   // Sign-up mail has its own hourly budget, so a burst of sign-ups cannot crowd out sign-in mail.
-  if (!canSignIn(email) && limited('authjoin:all', JOIN_MAIL_PER_HOUR, 3600e3)) { log('join_blocked', { reason: 'budget' }); await sleep(150 + Math.random() * 250); return json(res, 200, { ok: true, message: LINK_MSG }); } // the same answer as any address, so the budget reveals nothing about who has an account
-  return sendLink(res, email, canSignIn(email) ? null : { n: name, h: handle }); // existing accounts just get a sign-in link
+  const known = await canSignIn(email);
+  if (!known && limited('authjoin:all', JOIN_MAIL_PER_HOUR, 3600e3)) { log('join_blocked', { reason: 'budget' }); await sleep(150 + Math.random() * 250); return json(res, 200, { ok: true, message: LINK_MSG }); } // the same answer as any address, so the budget reveals nothing about who has an account
+  return sendLink(res, email, known ? null : { n: name, h: handle }); // existing accounts just get a sign-in link
 }
 async function authVerify(req, res) {
   if (!originOk(req)) { log('auth_verify', { ok: false, reason: 'origin' }); return sendAdmin(req, res, 'link-error', 403); }
@@ -425,9 +430,9 @@ async function authVerify(req, res) {
   const d = openAuth(LINK_KEY, t);
   if (!d || d.k !== 'l' || typeof d.n !== 'string' || usedLinks.has(d.n)) { log('auth_verify', { ok: false }); return sendAdmin(req, res, 'link-error', 400); }
   // A link is used up only once it has worked: if joining is closed or the account can't be created, it stays valid until it expires.
-  let allowed = canSignIn(d.e);
-  if (!allowed) { try { allowed = !!(d.j && shop && shop.join(d.e, d.j.n, d.j.h)); } catch (e) { log('auth_verify', { ok: false, reason: 'join_error', msg: e.message }); return sendAdmin(req, res, 'link-error', 500); } }
-  if (!allowed) { log('auth_verify', { ok: false, reason: 'join_closed' }); return sendAdmin(req, res, 'link-error', 400); }
+  let allowed = await canSignIn(d.e);
+  if (!allowed) { try { allowed = !!(d.j && shop && await shop.join(d.e, d.j.n, d.j.h)); } catch (e) { log('auth_verify', { ok: false, reason: 'join_error', msg: e.message }); return sendAdmin(req, res, 'link-error', 500); } }
+  if (!allowed) { log('auth_verify', { ok: false, reason: d.j ? 'join_closed' : 'no_access' }); return sendAdmin(req, res, 'link-error', 400); }
   usedLinks.set(d.n, d.x);
   log('auth_verify', { ok: true, joined: !!d.j });
   res.writeHead(303, { ...SECURITY, Location: homeOf(d.e), 'Cache-Control': 'no-store', 'Set-Cookie': sessionCookie(sealAuth(SESSION_KEY, { e: d.e, x: Date.now() + SESSION_TTL, k: 's' }), SESSION_TTL) });
@@ -440,15 +445,15 @@ function authLogout(req, res) {
 }
 const redirect = (res, to) => { res.writeHead(303, { ...SECURITY, Location: to, 'Cache-Control': 'no-store' }); res.end(); };
 // /login is the one sign-in address for the site (admin now, other accounts later); /admin/* holds the private tools.
-function loginRoute(req, res, url) {
+async function loginRoute(req, res, url) {
   const p = url.pathname;
   if (p === '/login/verify') {
     const t = url.searchParams.get('t'), d = openAuth(LINK_KEY, t);
-    if (!d || d.k !== 'l' || usedLinks.has(d.n)) return sendAdmin(req, res, 'link-error', 400);
+    if (!d || d.k !== 'l' || usedLinks.has(d.n) || !(await canSignIn(d.e) || (d.j && shop && shop.joinOpen()))) return sendAdmin(req, res, 'link-error', 400);
     return sendAdmin(req, res, 'confirm', 200, s => s.replace('__TOKEN__', t)); // t matched TOKEN_SHAPE: only URL-safe characters
   }
   if (p !== '/login' && p !== '/login/') return sendFile(req, res, load(path.join(DIST, '404.html')), 404, { 'Cache-Control': 'no-store' });
-  const signedIn = sessionEmail(req);
+  const signedIn = await activeSession(req);
   if (signedIn) return redirect(res, homeOf(signedIn));
   return sendAdmin(req, res, 'login');
 }
@@ -816,7 +821,7 @@ const server = http.createServer(async (req, res) => {
     if (Object.hasOwn(REDIRECTS, p)) { res.writeHead(301, { Location: REDIRECTS[p] + url.search, ...SECURITY }); return res.end(); }
     if (p.length > 1 && p.endsWith('/')) { res.writeHead(301, { Location: p.replace(/\/+$/, '') + url.search, ...SECURITY }); return res.end(); }
     if (shop && await shop.handle(req, res, url)) return;
-    if (p === '/login' || p.startsWith('/login/')) return loginRoute(req, res, url);
+    if (p === '/login' || p.startsWith('/login/')) return await loginRoute(req, res, url);
     if (p === '/admin' || p.startsWith('/admin/')) return adminRoute(req, res, url);
     const file = resolve(p);
     const entry = file && load(file);
@@ -831,28 +836,10 @@ const server = http.createServer(async (req, res) => {
   }
 });
 /* ---------- shop, letters and partners (switched off until configured; see content/shop.json) ---------- */
-// Railway mounts volumes owned by root, while this server runs as the unprivileged "node" user. When started as root for
-// that reason (RAILWAY_RUN_UID=0), hand the data folder to "node" and give up root for good, before anything is served.
-if (process.getuid && process.getuid() === 0 && env('RAILWAY_RUN_UID') === '0') {
-  const uid = Number(env('RUN_AS_UID', '1000')), gid = Number(env('RUN_AS_GID', '1000')), dir = env('DATA_DIR') && path.resolve(env('DATA_DIR')); // resolve() drops trailing separators, which would make the open below follow a link
-  try {
-    if (!(Number.isInteger(uid) && uid > 0 && Number.isInteger(gid) && gid > 0)) throw new Error('RUN_AS_UID and RUN_AS_GID must be non-root ids');
-    if (dir) {
-      fs.mkdirSync(dir, { recursive: true });
-      // No part of the path may be a link: the real path must be the path as written.
-      if (fs.realpathSync(dir) !== dir) throw new Error('DATA_DIR must not contain links');
-      // The folder itself must be a real directory, not a link to somewhere else; the check and the change use one open handle.
-      const fd = fs.openSync(dir, fs.constants.O_RDONLY | fs.constants.O_DIRECTORY | fs.constants.O_NOFOLLOW);
-      try { if (!fs.fstatSync(fd).isDirectory()) throw new Error('DATA_DIR is not a directory'); fs.fchownSync(fd, uid, gid); } finally { fs.closeSync(fd); }
-      // Only the store's own regular files, and never through a link.
-      for (const n of fs.readdirSync(dir)) { const f = path.join(dir, n), st = fs.lstatSync(f); if (st.isFile() && /^shop\.sqlite(-wal|-shm|-journal)?$/.test(n)) fs.lchownSync(f, uid, gid); } }
-    process.setgroups([gid]); process.setgid(gid); process.setuid(uid);
-    if (process.getuid() === 0 || process.geteuid() === 0 || process.getgid() === 0 || process.getegid() === 0) throw new Error('still root after the handover');
-    log('privileges', { dropped: true, uid: process.getuid() });
-  } catch (e) { log('privileges_error', { msg: e.message }); process.exit(1); } // never keep serving as root
-}
-const store = await openStore({ dataDir: env('DATA_DIR'), prod: IS_PROD, log });
-shop = createShop({ cfg: loadShopConfig(ROOT), store, site, IS_PROD, CANONICAL, SECURITY, log, json, readJson, str, bool, num, fail, originOk, limited, clientIp, sendMail, turnstileOk, BOT_MSG, escHtml, sha, call, env, EMAIL, ADMIN_EMAILS, MAIL_TO, sessionEmail,
+// Orders, letters and partners live in Postgres (Railway's database service). Without DATABASE_URL the shop stays off and the site is unaffected.
+const store = await openStore({ url: env('DATABASE_URL'), schema: env('DATABASE_SCHEMA'), log,
+  ...(env('DATABASE_CONNECT_DELAYS_MS') ? { retryDelays: env('DATABASE_CONNECT_DELAYS_MS').split(',').map(Number).filter(n => n >= 0) } : {}) }); // the delays override is for tests
+shop = await createShop({ cfg: loadShopConfig(ROOT), store, site, IS_PROD, CANONICAL, SECURITY, log, json, readJson, str, bool, num, fail, originOk, limited, clientIp, sendMail, turnstileOk, BOT_MSG, escHtml, sha, call, env, EMAIL, ADMIN_EMAILS, MAIL_TO, sessionEmail,
   sendPrivate: (req, res, name, status = 200, o = {}) => sendAdmin(req, res, name, status, o.swap || (s => s), o),
   sendNotFound: (req, res) => sendFile(req, res, load(path.join(DIST, '404.html')), 404, { 'Cache-Control': 'no-store' }) });
 
