@@ -155,6 +155,11 @@ Public identifiers in the repository (Turnstile site key, Kit form and tag ids) 
 > - **Storage on Railway:** a volume mounted at `/data`, `DATA_DIR=/data`, `RAILWAY_RUN_UID=0`. With that variable the
 >   server starts as root only to hand the folder to the `node` user, then drops root before serving anything
 >   (log line `privileges {"dropped":true}`); if it cannot, it exits rather than serve as root.
+>   **Rolling back past this change:** versions before PR #19 do not drop root. Before redeploying one of them, delete
+>   `RAILWAY_RUN_UID` (and `DATA_DIR`) in Railway first, then roll back; put them back only once a current version runs.
+> - **Partner commission:** no commission is recorded on a partner's own order (same mailbox, or signed in as that
+>   partner). That cannot catch a second address, so look at the buyer before paying: commission is only owed after
+>   delivery, and every payout is made by hand.
 > - **Collector's Edition page:** item pictures are transparent WebP files in `assets/img/box/`; positions are in
 >   `assets/shop.js` (`WIDE` / `TALL`). With reduced motion or no JavaScript the same items show as a plain grid.
 
@@ -215,7 +220,7 @@ them, and place orders only with `rzp_test_` keys (with live keys the preview is
 
 ## 6. Recovery procedures
 
-**Bad deploy.** Railway → Deployments → previous `SUCCESS` deployment → *Redeploy* (or *Rollback*). Then open a PR
+**Bad deploy.** Railway → Deployments → previous `SUCCESS` deployment → *Redeploy* (or *Rollback*). If that deployment is older than PR #19, remove `RAILWAY_RUN_UID` and `DATA_DIR` first (see 5b). Then open a PR
 that reverts the faulty commit, so `main` matches what is running.
 
 **Site down / health check failing.** Check Railway deploy logs for `server_error`, then Cloudflare (DNS records

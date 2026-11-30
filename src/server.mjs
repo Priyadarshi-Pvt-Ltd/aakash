@@ -382,6 +382,9 @@ async function authRequest(req, res) {
 async function sendLink(res, email, join) {
   const key = sha(email), now = Date.now(), recentSends = (linkSends.get(key) || []).filter(t => now - t < 3600e3);
   if (recentSends.length >= 5) { log('auth_request', { sent: false, reason: 'limit' }); await sleep(150 + Math.random() * 250); return json(res, 200, { ok: true, message: LINK_MSG }); }
+  // Take the slot before sending, so requests arriving together cannot each see an empty history; give it back if the send fails.
+  recentSends.push(now); linkSends.set(key, recentSends);
+  const release = () => { const a = (linkSends.get(key) || []); const i = a.indexOf(now); if (i >= 0) a.splice(i, 1); };
   const n = crypto.randomBytes(16).toString('base64url');
   const link = `${CANONICAL.origin}/login/verify?t=${sealAuth(LINK_KEY, { e: email, n, x: Date.now() + LINK_TTL, k: 'l', ...(join ? { j: join } : {}) })}`;
   const lead = join ? `Confirm your email to join the partner programme on ${CANONICAL.host}` : `Here is your link to sign in to ${CANONICAL.host}`;
@@ -391,14 +394,15 @@ async function sendLink(res, email, join) {
   log('auth_request', { sent: r.ok, status: r.status || null, join: !!join });
   // Admins (whose address is public) get the honest failure. Everyone else gets the same conditional message as any
   // address, which stays true when a send fails ("if nothing arrives, try again"); operators see the failure in the log.
+  if (!r.ok) release();
   if (!r.ok && !ADMIN_EMAILS.has(email)) { log('auth_send_failed', { status: r.status || null }); return json(res, 200, { ok: true, message: LINK_MSG }); }
   if (!r.ok) return json(res, 502, { error: 'The sign-in email couldn\'t be sent just now. Please try again in a minute.' });
-  recentSends.push(now); linkSends.set(key, recentSends);
   return json(res, 200, { ok: true, message: LINK_MSG });
 }
 // Anyone may join the partner programme when it is open. The account is created only after the emailed link is
 // confirmed, so nobody can be signed up by someone else.
 // name and handle are capped at 80 characters each, so the link stays well inside TOKEN_SHAPE in any script
+const JOIN_MAIL_PER_HOUR = 60;
 async function authJoin(req, res) {
   if (!originOk(req)) return json(res, 403, { error: 'Forbidden' });
   if (limited('authjoin:' + clientIp(req), 5, 15 * 60e3)) return json(res, 429, { error: 'Too many requests. Please wait a few minutes and try again.' });
@@ -410,6 +414,8 @@ async function authJoin(req, res) {
   if (!ts.ok) { log('join_blocked', { reason: ts.reason }); return json(res, 403, { error: BOT_MSG, code: 'turnstile' }); }
   if (!AUTH_ON || !shop || !shop.joinOpen()) return json(res, 503, { error: 'Joining isn\'t open just yet. Please check back soon.' });
   if (!RESEND_KEY || !resendReady) return json(res, 503, { error: 'Emails can\'t be sent right now. Please try again later.' });
+  // Sign-up mail has its own hourly budget, so a burst of sign-ups cannot crowd out sign-in mail.
+  if (!canSignIn(email) && limited('authjoin:all', JOIN_MAIL_PER_HOUR, 3600e3)) { log('join_blocked', { reason: 'budget' }); return json(res, 429, { error: 'A lot of people are joining right now. Please try again in a little while.' }); }
   return sendLink(res, email, canSignIn(email) ? null : { n: name, h: handle }); // existing accounts just get a sign-in link
 }
 async function authVerify(req, res) {
@@ -418,8 +424,11 @@ async function authVerify(req, res) {
   let t; try { t = (await readForm(req)).get('t'); } catch (e) { return sendAdmin(req, res, 'link-error', e.status || 400); }
   const d = openAuth(LINK_KEY, t);
   if (!d || d.k !== 'l' || typeof d.n !== 'string' || usedLinks.has(d.n)) { log('auth_verify', { ok: false }); return sendAdmin(req, res, 'link-error', 400); }
+  // A link is used up only once it has worked: if joining is closed or the account can't be created, it stays valid until it expires.
+  let allowed = canSignIn(d.e);
+  if (!allowed) { try { allowed = !!(d.j && shop && shop.join(d.e, d.j.n, d.j.h)); } catch (e) { log('auth_verify', { ok: false, reason: 'join_error', msg: e.message }); return sendAdmin(req, res, 'link-error', 500); } }
+  if (!allowed) { log('auth_verify', { ok: false, reason: 'join_closed' }); return sendAdmin(req, res, 'link-error', 400); }
   usedLinks.set(d.n, d.x);
-  if (!canSignIn(d.e) && !(d.j && shop && shop.join(d.e, d.j.n, d.j.h))) { log('auth_verify', { ok: false, reason: 'join_closed' }); return sendAdmin(req, res, 'link-error', 400); }
   log('auth_verify', { ok: true, joined: !!d.j });
   res.writeHead(303, { ...SECURITY, Location: homeOf(d.e), 'Cache-Control': 'no-store', 'Set-Cookie': sessionCookie(sealAuth(SESSION_KEY, { e: d.e, x: Date.now() + SESSION_TTL, k: 's' }), SESSION_TTL) });
   res.end();
@@ -827,8 +836,10 @@ const server = http.createServer(async (req, res) => {
 if (process.getuid && process.getuid() === 0 && env('RAILWAY_RUN_UID') === '0') {
   const uid = Number(env('RUN_AS_UID', '1000')), gid = Number(env('RUN_AS_GID', '1000')), dir = env('DATA_DIR');
   try {
+    if (!(Number.isInteger(uid) && uid > 0 && Number.isInteger(gid) && gid > 0)) throw new Error('RUN_AS_UID and RUN_AS_GID must be non-root ids');
     if (dir) { fs.mkdirSync(dir, { recursive: true }); for (const f of [dir, ...fs.readdirSync(dir).map(n => path.join(dir, n))]) fs.chownSync(f, uid, gid); }
     process.setgroups([gid]); process.setgid(gid); process.setuid(uid);
+    if (process.getuid() === 0 || process.geteuid() === 0 || process.getgid() === 0 || process.getegid() === 0) throw new Error('still root after the handover');
     log('privileges', { dropped: true, uid: process.getuid() });
   } catch (e) { log('privileges_error', { msg: e.message }); process.exit(1); } // never keep serving as root
 }

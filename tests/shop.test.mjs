@@ -513,6 +513,8 @@ test('partner programme: anyone can join, but only after confirming their email;
     // her own order: discount yes, commission no; someone else's order: commission yes
     const own = await buy({ email: 'tara@example.com', coupon: 'TARA10' }); assert.equal(own.view.price.discount, 6990);
     assert.equal((await call('GET', '/api/partner/me', undefined, { cookie })).j.stats.commission, 0);
+    await buy({ email: 'Tara+shop@example.com', coupon: 'TARA10' }); // the same mailbox under a +tag
+    assert.equal((await call('GET', '/api/partner/me', undefined, { cookie })).j.stats.commission, 0);
     await buy({ email: 'reader@example.com', coupon: 'TARA10' });
     assert.equal((await call('GET', '/api/partner/me', undefined, { cookie })).j.stats.commission, Math.floor((69900 - 6990) * 0.10));
     // switched off from the admin: nobody new can join, and an unconfirmed link no longer works
@@ -523,6 +525,13 @@ test('partner programme: anyone can join, but only after confirming their email;
     const lv = await fetch(s2.url + '/api/auth/verify', { method: 'POST', redirect: 'manual', headers: { 'Content-Type': 'application/x-www-form-urlencoded', Origin: ORIGIN, 'X-Real-IP': nextIp() }, body: new URLSearchParams({ t: lt }).toString() });
     assert.equal(lv.status, 400);
     assert.equal((await call('GET', '/api/partner/me', undefined, { cookie })).status, 200, 'existing partners keep working');
+    // the refused link was not used up: once joining is open again it still works, once
+    assert.equal((await call('POST', '/api/admin/settings', { join: true }, { cookie: ADMIN_COOKIE() })).j.join, true);
+    const verify = () => fetch(s2.url + '/api/auth/verify', { method: 'POST', redirect: 'manual', headers: { 'Content-Type': 'application/x-www-form-urlencoded', Origin: ORIGIN, 'X-Real-IP': nextIp() }, body: new URLSearchParams({ t: lt }).toString() });
+    assert.equal((await verify()).status, 303); assert.equal((await verify()).status, 400);
+    // requests arriving together cannot get past the five-an-hour limit for one address
+    mocks.reset(); await Promise.all(Array.from({ length: 9 }, () => j({ email: 'burst@example.com' })));
+    assert.equal(mocks.state.resend.sent.filter(m => m.body.to[0] === 'burst@example.com').length, 5);
   } finally { srv = prev; await s2.stop(); }
 });
 

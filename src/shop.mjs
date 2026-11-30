@@ -27,6 +27,11 @@ const safeEq = (a, b) => { const x = Buffer.from(String(a)), y = Buffer.from(Str
 const phoneNorm = v => { const d = String(v).replace(/[\s\-()]/g, '').replace(/^(\+91|0091|91(?=\d{10}$)|0(?=\d{10}$))/, ''); return /^[6-9]\d{9}$/.test(d) ? '+91' + d : ''; };
 const csvCell = v => { let s = v === null || v === undefined ? '' : String(v); if (/^[=+\-@\t\r]/.test(s)) s = "'" + s; return /[",\n\r]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s; };
 
+// Two addresses that reach the same mailbox: case, +tags, and the dots Gmail ignores.
+export function sameMailbox(a, b) {
+  const norm = e => { let [l, d] = String(e || '').trim().toLowerCase().split('@'); if (!l || !d) return ''; l = l.split('+')[0]; if (d === 'googlemail.com') d = 'gmail.com'; if (d === 'gmail.com') l = l.replace(/\./g, ''); return l + '@' + d; };
+  const x = norm(a); return !!x && x === norm(b);
+}
 export function createShop(ctx) {
   const { cfg, store, site, IS_PROD, CANONICAL, SECURITY, log, json, readJson, str, bool, num, fail, originOk, limited, clientIp, sendMail, turnstileOk, BOT_MSG, escHtml, sha, call, sendPrivate, sendNotFound, MAIL_TO } = ctx;
   const RZP_ID = ctx.env('RAZORPAY_KEY_ID'), RZP_SECRET = ctx.env('RAZORPAY_KEY_SECRET'), RZP_HOOK = ctx.env('RAZORPAY_WEBHOOK_SECRET');
@@ -166,7 +171,9 @@ export function createShop(ctx) {
     if (q.couponError) return json(res, 400, { error: q.couponError, fields: { coupon: q.couponError } });
     if (!(q.unit >= 100 && q.total >= 100)) return json(res, 404, { error: 'This edition isn’t available yet.' });
     // The discount applies to everyone, but nobody earns commission on their own order.
-    if (q.partner_id && (store.partner(q.partner_id) || {}).email === f.email) q.commission = 0;
+    // No commission on a partner's own order: by the buyer's address (ignoring +tags and Gmail dots) or by being signed in as that partner.
+    // This cannot prove two addresses are two people; commission is only owed after delivery and every payout is made by hand, by the author.
+    if (q.partner_id) { const pe = (store.partner(q.partner_id) || {}).email; if (pe && (sameMailbox(pe, f.email) || sameMailbox(pe, ctx.sessionEmail(req) || ""))) q.commission = 0; }
     const id = randomId(), access = crypto.randomBytes(18).toString('base64url');
     // Reserve the units and record the order in one transaction, so two buyers can't take the last box.
     const reserved = store.tx(() => {
