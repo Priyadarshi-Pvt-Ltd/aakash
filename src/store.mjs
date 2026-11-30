@@ -51,6 +51,12 @@ CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT NOT NULL, 
 CREATE TABLE IF NOT EXISTS order_log (
   id BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY, order_id TEXT NOT NULL, at BIGINT NOT NULL, kind TEXT NOT NULL, detail TEXT
 );
+-- Sign-in: one row per address that has set a password (admins and partners). Only a scrypt hash is kept, never the password.
+-- pass_changed_at signs out every session made before it (a reset ends sessions on other devices).
+CREATE TABLE IF NOT EXISTS accounts (email TEXT PRIMARY KEY, pass_hash TEXT NOT NULL, pass_changed_at BIGINT NOT NULL, created_at BIGINT NOT NULL);
+-- One-time codes emailed to prove an address: to set or reset a password, or to join the partner programme. Only an HMAC of
+-- the code is kept; a code lasts minutes, allows a few tries, and is deleted once used. data: the join form (name, handle).
+CREATE TABLE IF NOT EXISTS auth_codes (email TEXT PRIMARY KEY, purpose TEXT NOT NULL, code_hash TEXT NOT NULL, data TEXT, expires_at BIGINT NOT NULL, attempts INTEGER NOT NULL DEFAULT 0, created_at BIGINT NOT NULL);
 CREATE INDEX IF NOT EXISTS orders_status ON orders(mode, status, product);
 CREATE INDEX IF NOT EXISTS orders_partner ON orders(partner_id);
 CREATE INDEX IF NOT EXISTS order_log_order ON order_log(order_id);
@@ -191,6 +197,17 @@ export async function openStore({ url, schema, log = () => {}, retryDelays = [0,
       purgeLetters: olderThan => count(`UPDATE letters SET body = NULL, purged_at = $1 WHERE purged_at IS NULL AND body IS NOT NULL AND order_id IN
         (SELECT id FROM orders WHERE (shipped_at IS NOT NULL AND shipped_at < $2) OR (cancelled_at IS NOT NULL AND cancelled_at < $2))`, [Date.now(), olderThan]),
       // ---- partners and coupons ----
+      // sign-in
+      account: async email => plain(email) ? one('SELECT * FROM accounts WHERE email = $1', [email]) : undefined,
+      passChanges: () => all('SELECT email, pass_changed_at FROM accounts'),
+      setPassword: (email, hash, at) => run('INSERT INTO accounts (email, pass_hash, pass_changed_at, created_at) VALUES ($1, $2, $3, $3) ON CONFLICT (email) DO UPDATE SET pass_hash = EXCLUDED.pass_hash, pass_changed_at = EXCLUDED.pass_changed_at', [email, hash, at]),
+      putCode: (email, purpose, hash, data, expiresAt) => run('INSERT INTO auth_codes (email, purpose, code_hash, data, expires_at, attempts, created_at) VALUES ($1, $2, $3, $4, $5, 0, $6) ON CONFLICT (email) DO UPDATE SET purpose = EXCLUDED.purpose, code_hash = EXCLUDED.code_hash, data = EXCLUDED.data, expires_at = EXCLUDED.expires_at, attempts = 0, created_at = EXCLUDED.created_at',
+        [email, purpose, hash, data === undefined || data === null ? null : JSON.stringify(data), expiresAt, Date.now()]),
+      // Counts the try before the code is compared, in one statement: concurrent guesses cannot get more tries than allowed.
+      takeCodeTry: async (email, maxTries, now) => plain(email) ? one('UPDATE auth_codes SET attempts = attempts + 1 WHERE email = $1 AND expires_at > $2 AND attempts < $3 RETURNING *', [email, now, maxTries]) : undefined,
+      // Deletes the code only if it is still the one that was checked, so a code used twice at once works once.
+      useCode: async (email, hash) => (await run('DELETE FROM auth_codes WHERE email = $1 AND code_hash = $2', [email, hash])).rowCount === 1,
+      dropExpiredCodes: now => run('DELETE FROM auth_codes WHERE expires_at < $1', [now]),
       partner: id => one('SELECT * FROM partners WHERE id = $1', [id]),
       partnerByEmail: async email => plain(email) ? one('SELECT * FROM partners WHERE email = $1', [email]) : undefined,
       partners: () => all('SELECT * FROM partners ORDER BY created_at DESC'),

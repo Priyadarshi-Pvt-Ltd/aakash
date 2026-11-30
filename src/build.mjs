@@ -1007,25 +1007,38 @@ ${body}
 </div>${script('admin.js')}`
 });
 const adminLogin = authPage('/login', 'Sign in', `<p class="eyebrow">Sign in</p>
-<h1 class="auth-title">Welcome <em>back.</em></h1>
-<p class="auth-lede">Enter your email and a one-time sign-in link will be sent to you. It works once, for 15 minutes.</p>
+<h1 class="auth-title" data-auth-title>Welcome <em>back.</em></h1>
+<p class="auth-lede" data-auth-lede>Sign in with your email and password.</p>
 <form class="auth-form" data-adm-login novalidate>
 <label class="auth-label" for="adm-email">Email address</label>
-<input class="auth-input" id="adm-email" name="email" type="email" autocomplete="email" inputmode="email" required maxlength="254" placeholder="you@example.com">
+<input class="auth-input" id="adm-email" name="email" type="email" autocomplete="username" inputmode="email" required maxlength="254" placeholder="you@example.com">
+<div class="auth-label-row"><label class="auth-label" for="adm-pw">Password</label><button type="button" class="auth-link" data-auth-go="code">First time, or forgot it?</button></div>
+<input class="auth-input" id="adm-pw" name="password" type="password" autocomplete="current-password" required maxlength="800">
 <div class="ts-slot" data-action="login"></div>
-<button class="btn btn-primary auth-btn" type="submit">Email me a sign-in link</button>
+<button class="btn btn-primary auth-btn" type="submit">Sign in</button>
 <p class="form-status" role="status" aria-live="polite"></p>
 </form>
-<p class="auth-hint">No password to remember. Can't find the email? Check the Updates, Promotions and Spam folders.</p>${SHOP.visible && SHOP.partners.open ? '\n<p class="auth-join">New here? <a href="/partners">Join the partner programme</a> to get your own code and link.</p>' : ''}
-<noscript><p class="auth-hint">JavaScript is needed to request a sign-in link.</p></noscript>`);
-const adminConfirm = authPage('/login/verify', 'Confirm sign-in', `<p class="eyebrow">One more step</p>
-<h1 class="auth-title">Sign in on <em>this device.</em></h1>
-<p class="auth-lede">Press the button to finish signing in. You'll stay signed in here for 14 days.</p>
-<form class="auth-form" method="post" action="/api/auth/verify"><input type="hidden" name="t" value="__TOKEN__"><button class="btn btn-primary auth-btn" type="submit">Sign in</button></form>`);
-const adminLinkError = authPage('/login/verify', 'Link not valid', `<p class="eyebrow">Sign in</p>
-<h1 class="auth-title">This link <em>can't be used.</em></h1>
-<p class="auth-lede">It may have expired (links last 15 minutes), already been used, or been opened from another site. Ask for a fresh one and use the newest email.</p>
-<p><a class="btn btn-primary auth-btn" href="/login">Get a new sign-in link</a></p>`);
+<form class="auth-form" data-adm-code novalidate hidden>
+<label class="auth-label" for="adm-code-email">Email address</label>
+<input class="auth-input" id="adm-code-email" name="email" type="email" autocomplete="email" inputmode="email" required maxlength="254" placeholder="you@example.com">
+<div class="ts-slot" data-action="reset"></div>
+<button class="btn btn-primary auth-btn" type="submit">Email me a code</button>
+<p class="form-status" role="status" aria-live="polite"></p>
+<p class="auth-alt"><button type="button" class="auth-link" data-auth-go="have-code">I already have a code</button> · <button type="button" class="auth-link" data-auth-go="login">Back to sign in</button></p>
+</form>
+<form class="auth-form" data-adm-setpw novalidate hidden>
+<label class="auth-label" for="adm-set-email">Email address</label>
+<input class="auth-input" id="adm-set-email" name="email" type="email" autocomplete="username" inputmode="email" required maxlength="254">
+<label class="auth-label" for="adm-set-code">6-digit code from the email</label>
+<input class="auth-input" id="adm-set-code" name="code" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6}" maxlength="6" required>
+<label class="auth-label" for="adm-set-pw">New password <span class="muted">(at least 10 characters)</span></label>
+<input class="auth-input" id="adm-set-pw" name="password" type="password" autocomplete="new-password" minlength="10" maxlength="800" required>
+<button class="btn btn-primary auth-btn" type="submit">Set password and sign in</button>
+<p class="form-status" role="status" aria-live="polite"></p>
+<p class="auth-alt"><button type="button" class="auth-link" data-auth-go="code">Send a new code</button> · <button type="button" class="auth-link" data-auth-go="login">Back to sign in</button></p>
+</form>
+<p class="auth-hint">Email is only used to send a code to set your password the first time, or to reset it.</p>${SHOP.visible && SHOP.partners.open ? '\n<p class="auth-join">New here? <a href="/partners">Join the partner programme</a> to get your own code and link.</p>' : ''}
+<noscript><p class="auth-hint">JavaScript is needed to sign in.</p></noscript>`);
 const adminHome = adminPage('/admin', 'Admin', `<section class="container">
 <p class="eyebrow">Private</p><h1 class="h2">Admin</h1>
 <p class="muted">Signed in as <strong>__EMAIL__</strong>.</p>
@@ -1174,11 +1187,11 @@ const applyPage = shopPage('/partners', 'Partner with Aakash', `Share the Collec
 <div class="pa-card pa-c2 in d3"><p class="eyebrow">Your link</p><p class="pa-link">aakashpriyadarshi.com/r/<b>YOURNAME10</b></p></div>
 <div class="pa-card pa-c3 in d4"><span class="pa-cover">${coverImg()}</span><div><p class="eyebrow">You earn</p><p class="pa-pct">${SHOP.partners.defaultCommissionPct}%</p><p class="muted">of every sale</p></div></div>
 </div></div>
-<ol class="pa-steps"><li class="rv"><b>1</b><span><strong>${SHOP.partners.open ? 'Join' : 'Apply'}</strong> ${SHOP.partners.open ? 'Confirm your email. That’s it.' : 'Tell Aakash about your audience.'}</span></li><li class="rv"><b>2</b><span><strong>Get your code</strong> Sign in to see your link and codes.</span></li><li class="rv"><b>3</b><span><strong>Share</strong> Your followers save; you earn on each copy.</span></li></ol>
+<ol class="pa-steps"><li class="rv"><b>1</b><span><strong>${SHOP.partners.open ? 'Join' : 'Apply'}</strong> ${SHOP.partners.open ? 'Confirm your email with a code and choose a password. That’s it.' : 'Tell Aakash about your audience.'}</span></li><li class="rv"><b>2</b><span><strong>Get your code</strong> Sign in to see your link and codes.</span></li><li class="rv"><b>3</b><span><strong>Share</strong> Your followers save; you earn on each copy.</span></li></ol>
 <!-- both forms are built; shop.js shows the one that is open right now (the switch is in /admin/settings) -->
 <form class="shop-form shop-apply rv" data-join novalidate${SHOP.partners.open ? '' : ' hidden'}>
 <h2 class="h3" id="join">Join now</h2>
-<p class="muted">It takes a minute. We'll email you a link to confirm your address, and your dashboard opens straight away.</p>
+<p class="muted">It takes a minute. We'll email you a 6-digit code to confirm your address; enter it with a password, and your dashboard opens straight away.</p>
 <div class="shop-fields">
 <label class="shop-f">Name<input name="name" autocomplete="name" required minlength="2" maxlength="100"></label>
 <label class="shop-f">Email<input name="email" type="email" autocomplete="email" required maxlength="254"></label>
@@ -1195,6 +1208,17 @@ const applyPage = shopPage('/partners', 'Partner with Aakash', `Share the Collec
 <button class="btn btn-primary" type="submit">Join the programme</button>
 <p class="form-status" role="status" aria-live="polite"></p>
 <p class="muted pa-have">Already joined? <a href="/login">Sign in</a>.</p>
+</form>
+<form class="shop-form shop-apply" data-join-code novalidate hidden>
+<h2 class="h3">Check your email</h2>
+<p class="muted">Enter the 6-digit code we sent you and choose a password. You'll use the password to sign in from now on.</p>
+<div class="shop-fields">
+<label class="shop-f">Code<input name="code" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6}" maxlength="6" required></label>
+<label class="shop-f">Password <span class="muted">(at least 10 characters)</span><input name="password" type="password" autocomplete="new-password" minlength="10" maxlength="800" required></label>
+</div>
+<button class="btn btn-primary" type="submit">Join and open my dashboard</button>
+<p class="form-status" role="status" aria-live="polite"></p>
+<p class="muted pa-have">No email? Check Updates and Spam, or <button type="button" class="auth-link" data-join-again>send the form again</button>.</p>
 </form>
 <form class="shop-form shop-apply rv" data-apply novalidate${SHOP.partners.open ? ' hidden' : ''}>
 <div class="shop-fields">
@@ -1402,7 +1426,7 @@ function writeAll() {
   }
   fs.writeFileSync(path.join(OUT, '404.html'), notFound);
   fs.mkdirSync(path.join(OUT, '.admin'));
-  for (const [f, html] of [['login', adminLogin], ['confirm', adminConfirm], ['link-error', adminLinkError], ['index', adminHome], ['signature', adminSignature],
+  for (const [f, html] of [['login', adminLogin], ['index', adminHome], ['signature', adminSignature],
     ['buy', buyPage], ['collectors', collectorsPage], ['order', orderPage], ['partners-apply', applyPage], ['terms', termsPage], ['partner', partnerDash], ['orders', adminOrders], ['settings', adminSettings], ['partners', adminPartners]]) fs.writeFileSync(path.join(OUT, '.admin', f + '.html'), html);
   fs.cpSync(path.join(ROOT, 'assets'), path.join(OUT, 'assets'), { recursive: true });
   if (A.ga4Id) fs.writeFileSync(path.join(OUT, 'assets/ga.js'), `window.dataLayer=window.dataLayer||[];function gtag(){dataLayer.push(arguments)}gtag('js',new Date());gtag('config',${JSON.stringify(A.ga4Id)},{anonymize_ip:true});`);

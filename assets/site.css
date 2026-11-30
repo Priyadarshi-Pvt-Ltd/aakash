@@ -774,6 +774,10 @@ a.adm-tile:hover{border-color:var(--accent)}.adm-soon{opacity:.55}
 .auth-btn{width:100%;justify-content:center;min-height:52px}
 .auth-btn[disabled]{opacity:.7;cursor:progress;transform:none}
 .auth-form .form-status{text-align:center;font-size:14px}
+.auth-link{background:none;border:0;padding:6px 0;min-height:32px;font:inherit;color:var(--accent);text-decoration:underline;text-underline-offset:3px;cursor:pointer}.auth-link:hover{text-decoration-thickness:2px}
+.auth-form[hidden]{display:none}
+.auth-label-row{display:flex;justify-content:space-between;align-items:baseline;gap:12px}.auth-label-row .auth-link{font-size:13px}
+.auth-alt{margin:4px 0 0;font-size:14px;color:var(--faint)}
 .auth-hint{margin:18px 0 0;padding-top:18px;border-top:1px solid var(--line);font-size:13px;color:var(--faint)}
 .auth-foot{margin:0;font-family:var(--font-display);font-style:italic;color:var(--faint);font-size:15px}
 @media (max-width:480px){.auth-card{padding:32px 22px 26px;border-radius:18px}.auth-home{left:16px;top:18px}}

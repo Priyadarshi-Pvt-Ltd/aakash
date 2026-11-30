@@ -596,7 +596,7 @@ export async function createShop(ctx) {
     return json(res, 200, { ok: true, message: 'Thank you. Aakash reads every application and will reply by email.' });
   }
 
-  // Self-serve sign-up: the server calls this once the person has proved the email is theirs (sign-in link).
+  // Self-serve sign-up: the server calls this once the person has proved the email is theirs (the emailed code).
   async function join(email, name, handle) {
     if (!joinOpen()) return false;
     if (await store.partnerByEmail(email)) return isPartner(email);
@@ -756,8 +756,8 @@ export async function createShop(ctx) {
         }); } catch (e) { if (e.code === '23505') return json(res, 409, { error: 'That email or code already exists.' }); throw e; } // two requests at once: the other one won
         const invite = b.invite !== false;
         if (invite) await sendMail({ to: [email], subject: 'You’re a partner for A Happy Man Who Didn’t Cry', idem: sha('invite|' + id),
-          text: `Hi ${name},\n\nAakash has added you as a partner. Sign in with this email address to get your referral link and discount code, and to see how they're doing:\n\n${CANONICAL.origin}/login\n\nThere's no password: you'll get a one-time sign-in link by email.`,
-          html: `<p>Hi ${escHtml(name)},</p><p>Aakash has added you as a partner. Sign in with this email address to get your referral link and discount code, and to see how they're doing.</p>${mailButton(CANONICAL.origin + '/login', 'Sign in')}<p>You'll get a one-time sign-in link by email.</p>` });
+          text: `Hi ${name},\n\nAakash has added you as a partner. Set a password for this email address to get your referral link and discount code, and to see how they're doing:\n\n${CANONICAL.origin}/login\n\nChoose "First time, or forgot your password?" there: you'll get a 6-digit code by email, then choose your password. After that you sign in with your email and password.`,
+          html: `<p>Hi ${escHtml(name)},</p><p>Aakash has added you as a partner. Set a password for this email address to get your referral link and discount code, and to see how they're doing.</p>${mailButton(CANONICAL.origin + '/login', 'Set your password')}<p>Choose “First time, or forgot your password?”: you'll get a 6-digit code by email, then choose your password. After that you sign in with your email and password.</p>` });
         log('admin_partner', { partner: id, invite });
         return json(res, 200, { ok: true, id });
       }

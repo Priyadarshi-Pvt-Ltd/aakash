@@ -478,3 +478,32 @@ test('admin settings: the payment smoke test runs from its button and lists each
   assert.equal((await page.content()).includes(KEY_SECRET), false);
   assert.deepEqual(errors, []); await ctx.close();
 });
+
+test('sign-in: set a password with the emailed code, then sign in with it, in a real browser', async () => {
+  const email = 'browser-admin@example.com', PW = 'a browser long password';
+  const s2 = await startServer({ ADMIN_EMAILS: email, AUTH_SECRET: SECRET, RESEND_API_KEY: 'r', RESEND_API_BASE: mocks.base + '/resend' });
+  const ctx = await browser.newContext(), page = await ctx.newPage(), errors = [];
+  try {
+    page.on('pageerror', e => { if (!/Transition was aborted because of invalid state/.test(String(e))) errors.push(String(e)); }); // a page transition cut short by navigating away
+    await page.route(/challenges\.cloudflare\.com|cloudflareinsights\.com/, r => r.abort());
+    await page.goto(s2.url + '/login');
+    await page.fill('#adm-email', email);
+    await page.click('[data-auth-go="code"]');
+    assert.equal(await page.inputValue('#adm-code-email'), email, 'the address carries over');
+    await page.click('[data-adm-code] .auth-btn');
+    await page.locator('[data-adm-setpw]').waitFor({ state: 'visible' });
+    const mail = mocks.state.resend.sent.filter(m => m.body.to[0] === email).at(-1);
+    assert.ok(mail, 'a code was emailed');
+    await page.fill('#adm-set-code', mail.body.text.match(/\b(\d{6})\b/)[1]);
+    await page.fill('#adm-set-pw', PW);
+    await Promise.all([page.waitForURL(/\/admin$/), page.click('[data-adm-setpw] .auth-btn')]);
+    // sign out, then back in with the password: no email this time
+    await ctx.clearCookies();
+    const before = mocks.state.resend.sent.length;
+    await page.goto(s2.url + '/login');
+    await page.fill('#adm-email', email); await page.fill('#adm-pw', PW);
+    await Promise.all([page.waitForURL(/\/admin$/), page.click('[data-adm-login] .auth-btn')]);
+    assert.equal(mocks.state.resend.sent.length, before, 'signing in sends no email');
+    assert.deepEqual(errors, []);
+  } finally { await ctx.close(); await s2.stop(); }
+});

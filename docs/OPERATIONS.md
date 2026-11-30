@@ -107,7 +107,7 @@ Values live in Railway → service `website` → Variables. Never commit them or
 | `TURNSTILE_HOSTNAMES` | set | Hostnames accepted from siteverify (default the two site hostnames) |
 | `PORT` | set by Railway | Listen port (8080) |
 | `ADMIN_EMAILS` | for the admin area | Comma-separated addresses that may sign in at `/login` (case-insensitive). Empty: sign-in is off |
-| `AUTH_SECRET` | for the admin area | At least 32 random characters; signs sign-in links and session cookies. Changing it signs everyone out |
+| `AUTH_SECRET` | for the admin area | At least 32 random characters; signs session cookies and the HMAC of emailed codes. Changing it signs everyone out (passwords stay) |
 | `DATABASE_URL` | for the shop | Connection string of the Railway Postgres database (orders, letters, partners, settings). Unset: the shop stays off. In Railway, reference the database service's private URL (`${{Postgres.DATABASE_URL}}`) |
 | `DATABASE_SCHEMA`, `DATABASE_CONNECT_DELAYS_MS` | tests only | Use a separate schema inside the database; override the start-up retry waits |
 | `STRIPE_SECRET_KEY` | for live Stripe payments | Live Stripe secret key (`sk_live_…`, or a restricted `rk_live_…` with Checkout Sessions write access). Used when `STRIPE_MODE` is `live`, or when no sandbox key is set. Server-side only |
@@ -137,15 +137,21 @@ Public identifiers in the repository (Turnstile site key, Kit form and tag ids) 
 ## 5a. Sign-in (`/login`) and the private admin area (`/admin`)
 
 - `/login` is the site's one sign-in page. Signed-out visits to `/admin/*` go there; signed-in visits to `/login` go to `/admin`.
-- The request form is protected by Turnstile (action `login`); the server verifies the token before anything is sent.
-- Sign-in is by one-time email link (`/login/verify?t=…`), only for addresses in `ADMIN_EMAILS`, sent through Resend from the website address.
-  The link lasts 15 minutes and works once; opening it shows a confirm button, so mail scanners cannot use it up.
-- Sign-in pages send `Referrer-Policy: same-origin` so the confirm button's POST carries a real `Origin`. A browser that
-  still sends `Origin: null` is accepted only with `Sec-Fetch-Site: same-origin`; anything else gets a readable error page.
-- Gmail usually files the email under the **Updates** tab, not Primary.
-- Confirming sets an HttpOnly, Secure, SameSite=Lax cookie (`__Host-ap_admin`) for 14 days. Sign out from the admin bar.
-- The request form gives the same answer for any address and is rate limited (5 per 15 minutes per IP, 5 links per
-  hour per address), so it cannot be used to find admin addresses or flood an inbox.
+- **Sign-in is an email address and a password** (admins in `ADMIN_EMAILS`, and active partners). Signing in sends no
+  email, which keeps Resend's free monthly allowance for orders. Passwords are kept only as scrypt hashes in the
+  `accounts` table (at least 10 characters); the sign-in form is protected by Turnstile (action `login`).
+- **Email is used only to prove an address**: a 6-digit code to set a password the first time ("First time, or forgot
+  it?"), to reset it, or to join the partner programme (`/partners`). Codes are stored only as an HMAC (`auth_codes`),
+  last 10 minutes, allow 5 tries, work once, and the newest code replaces the last. The code form uses Turnstile action
+  `reset`; joining uses `join`.
+- Setting or resetting a password signs out every other session for that address (sessions made before the change are
+  refused; the change is picked up by other processes within a minute).
+- Every form gives the same answer for any address. Limits: sign-in 10 tries per 15 minutes per IP and 8 per address;
+  codes 5 requests per 15 minutes per IP, 3 emails per hour per address, and at most 100 code emails a day for
+  non-admin addresses (admins are never blocked by that budget). A failed send doesn't count.
+- Sign-in sets an HttpOnly, Secure, SameSite=Lax cookie (`__Host-ap_admin`) for 14 days. Sign out from the admin bar.
+- Sign-in needs the database (`DATABASE_URL`). The old link addresses (`/login/verify`, `/admin/auth`) just lead to `/login`.
+- Gmail usually files code emails under the **Updates** tab, not Primary.
 - Admin pages are built into `dist/.admin/` (never served as static files) and sent by the server only after sign-in,
   with `noindex` and `no-store`. `/admin` and `/login` are disallowed in `robots.txt` and absent from the sitemap.
 - To sign everyone out, change `AUTH_SECRET`. To remove access, remove the address from `ADMIN_EMAILS`.

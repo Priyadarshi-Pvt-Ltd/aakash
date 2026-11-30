@@ -9,24 +9,63 @@
     del: function (k) { try { window.localStorage.removeItem(k); } catch (e) {} }
   };
 
-  /* ---------- sign-in: ask for a one-time link ---------- */
+  /* ---------- sign-in: email and password; a code by email only to set or reset the password ---------- */
   var login = doc.querySelector('[data-adm-login]');
   if (login) {
-    var status = login.querySelector('.form-status'), btn = login.querySelector('button'), label = btn.textContent;
-    var ts = window.apTsMount ? window.apTsMount(login) : { get: function () { return Promise.resolve(''); }, reset: function () {} };
+    var codeForm = doc.querySelector('[data-adm-code]'), setForm = doc.querySelector('[data-adm-setpw]');
+    var EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
+    var mount = function (f) { return window.apTsMount ? window.apTsMount(f) : { get: function () { return Promise.resolve(''); }, reset: function () {} }; };
+    var lts = mount(login), cts = mount(codeForm);
+    var title = doc.querySelector('[data-auth-title]'), lede = doc.querySelector('[data-auth-lede]');
+    var VIEWS = {
+      login: [login, 'Welcome <em>back.</em>', 'Sign in with your email and password.'],
+      code: [codeForm, 'Set your <em>password.</em>', 'First time here, or forgot it? We’ll email you a 6-digit code to prove the address is yours.'],
+      'have-code': [setForm, 'Choose a <em>password.</em>', 'Enter the code from the email and your new password. You’ll be signed in straight away.']
+    };
+    var show = function (v) {
+      var email = ([login, codeForm, setForm].filter(function (f) { return !f.hidden; })[0] || login).email.value;
+      [login, codeForm, setForm].forEach(function (f) { f.hidden = f !== VIEWS[v][0]; });
+      title.innerHTML = VIEWS[v][1]; lede.textContent = VIEWS[v][2];
+      var f = VIEWS[v][0]; if (email && !f.email.value) f.email.value = email;
+      (f.email.value ? (f.code || f.password || f.email) : f.email).focus();
+    };
+    doc.addEventListener('click', function (e) { var b = e.target.closest && e.target.closest('[data-auth-go]'); if (b) { e.preventDefault(); show(b.getAttribute('data-auth-go')); } });
+    var send = function (form, url, body, btnText) {
+      var st = form.querySelector('.form-status'), btn = form.querySelector('button[type=submit]'), label = btn.textContent;
+      btn.disabled = true; btn.textContent = btnText; st.dataset.state = ''; st.textContent = '';
+      return fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body), credentials: 'same-origin' })
+        .then(function (r) { return r.json().catch(function () { return {}; }).then(function (j) { return { ok: r.ok, j: j }; }); })
+        .catch(function () { return { ok: false, j: { error: 'Could not reach the server. Please try again.' } }; })
+        .then(function (res) {
+          btn.disabled = false; btn.textContent = label;
+          if (res.ok && res.j.home) { st.dataset.state = 'success'; st.textContent = 'Signed in. Opening…'; location.assign(res.j.home); return res; }
+          st.dataset.state = res.ok ? 'success' : 'error';
+          st.textContent = (res.j && (res.j.message || res.j.error)) || (res.ok ? 'Done.' : 'Something went wrong. Please try again.');
+          return res;
+        });
+    };
+    var bad = function (form, msg) { var st = form.querySelector('.form-status'); st.dataset.state = 'error'; st.textContent = msg; };
     login.addEventListener('submit', function (e) {
       e.preventDefault();
-      var email = login.email.value.trim();
-      if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email)) { status.dataset.state = 'error'; status.textContent = 'Please enter a valid email address.'; return; }
-      btn.disabled = true; btn.textContent = 'Sending…'; status.dataset.state = ''; status.textContent = '';
-      ts.get().then(function (tok) { return fetch('/api/auth/request', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email: email, turnstile: tok }), credentials: 'same-origin' }); })
-        .then(function (r) { return r.json().catch(function () { return {}; }).then(function (j) { return { ok: r.ok, j: j }; }); })
-        .then(function (res) {
-          status.dataset.state = res.ok ? 'success' : 'error';
-          status.textContent = (res.j && (res.j.message || res.j.error)) || (res.ok ? 'Check your inbox.' : 'Something went wrong. Please try again.');
-        })
-        .catch(function () { status.dataset.state = 'error'; status.textContent = 'Could not reach the server. Please try again.'; })
-        .then(function () { btn.disabled = false; btn.textContent = label; ts.reset(); }); // tokens are single-use
+      var email = login.email.value.trim(), pw = login.password.value;
+      if (!EMAIL_RE.test(email)) return bad(login, 'Please enter a valid email address.');
+      if (!pw) return bad(login, 'Please enter your password.');
+      lts.get().then(function (tok) { return send(login, '/api/auth/login', { email: email, password: pw, turnstile: tok }, 'Signing in…'); }).then(function () { lts.reset(); }, function () { lts.reset(); });
+    });
+    codeForm.addEventListener('submit', function (e) {
+      e.preventDefault();
+      var email = codeForm.email.value.trim();
+      if (!EMAIL_RE.test(email)) return bad(codeForm, 'Please enter a valid email address.');
+      cts.get().then(function (tok) { return send(codeForm, '/api/auth/code', { email: email, turnstile: tok }, 'Sending…'); })
+        .then(function (res) { cts.reset(); if (res && res.ok) { setForm.email.value = email; var msg = res.j.message; show('have-code'); var st = setForm.querySelector('.form-status'); st.dataset.state = 'success'; st.textContent = msg; } }, function () { cts.reset(); });
+    });
+    setForm.addEventListener('submit', function (e) {
+      e.preventDefault();
+      var email = setForm.email.value.trim(), code = setForm.code.value.replace(/\s/g, ''), pw = setForm.password.value;
+      if (!EMAIL_RE.test(email)) return bad(setForm, 'Please enter a valid email address.');
+      if (!/^\d{6}$/.test(code)) return bad(setForm, 'Please enter the 6-digit code from the email.');
+      if (pw.length < 10) return bad(setForm, 'Please choose a password of at least 10 characters.');
+      send(setForm, '/api/auth/password', { email: email, code: code, password: pw }, 'Saving…');
     });
   }
 

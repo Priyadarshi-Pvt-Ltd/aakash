@@ -445,10 +445,29 @@
       jts.get().then(function (tok) { return api('/api/auth/join', { name: joinForm.name.value.trim(), email: joinForm.email.value.trim(), handle: joinForm.handle.value.trim(), agree: joinForm.agree.checked, turnstile: tok }); })
         .then(function (r) {
           jts.reset(); jbtn.disabled = false;
-          if (r.ok) { say(jst, 'success', 'Check your inbox for a link to confirm your email. It works for 15 minutes. If nothing arrives in a few minutes, look in Updates and Spam, then try again.'); joinForm.reset(); confetti(jbtn, 40); }
+          if (r.ok) { joinEmail = joinForm.email.value.trim(); say(jst, '', ''); joinForm.hidden = true; jcode.hidden = false; say(jcode.querySelector('.form-status'), 'success', r.j.message || 'Check your inbox for a 6-digit code.'); jcode.code.focus(); }
           else say(jst, 'error', r.j.error || 'Something went wrong. Please try again.');
         }, function () { jbtn.disabled = false; say(jst, 'error', 'Could not reach the server. Please try again.'); });
     });
+  }
+
+  // Step 2 of joining: the emailed code and a password create the account and sign in.
+  var jcode = $('[data-join-code]'), joinEmail = '';
+  if (joinForm && jcode) {
+    var cst = jcode.querySelector('.form-status'), cbtn = jcode.querySelector('button[type=submit]');
+    jcode.addEventListener('submit', function (e) {
+      e.preventDefault();
+      var code = jcode.code.value.replace(/\s/g, ''), pw = jcode.password.value;
+      if (!/^\d{6}$/.test(code)) return say(cst, 'error', 'Please enter the 6-digit code from the email.');
+      if (pw.length < 10) return say(cst, 'error', 'Please choose a password of at least 10 characters.');
+      cbtn.disabled = true; say(cst, '', 'Joining…');
+      api('/api/auth/password', { email: joinEmail, code: code, password: pw }).then(function (r) {
+        if (r.ok && r.j.home) { say(cst, 'success', 'Welcome! Opening your dashboard…'); confetti(cbtn, 40); setTimeout(function () { location.assign(r.j.home); }, 600); return; }
+        cbtn.disabled = false; say(cst, 'error', r.j.error || 'Something went wrong. Please try again.');
+      }, function () { cbtn.disabled = false; say(cst, 'error', 'Could not reach the server. Please try again.'); });
+    });
+    var again = jcode.querySelector('[data-join-again]');
+    if (again) again.addEventListener('click', function () { jcode.hidden = true; joinForm.hidden = false; joinForm.email.focus(); });
   }
 
   /* ---------- /partners application ---------- */
