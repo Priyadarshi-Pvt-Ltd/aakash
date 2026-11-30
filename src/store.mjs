@@ -56,6 +56,9 @@ CREATE INDEX IF NOT EXISTS orders_partner ON orders(partner_id);
 CREATE INDEX IF NOT EXISTS order_log_order ON order_log(order_id);
 -- Two paid orders can never hold the same edition number, whatever happens at the same moment.
 CREATE UNIQUE INDEX IF NOT EXISTS orders_edition ON orders(mode, product, edition_no) WHERE edition_no IS NOT NULL;
+-- Which payment provider an order was made with ('razorpay' or 'stripe'). rzp_order / rzp_payment hold that provider's
+-- references (a Razorpay order and payment, or a Stripe Checkout Session and PaymentIntent); the names are historical.
+ALTER TABLE orders ADD COLUMN IF NOT EXISTS provider TEXT;
 `;
 
 const sleep = ms => new Promise(r => setTimeout(r, ms));
@@ -104,7 +107,7 @@ export async function openStore({ url, schema, log = () => {}, retryDelays = [0,
   if (!pool) { log('store_unavailable', { reason: 'connect_failed', code: last && last.code || null, msg: clean(last) }); return null; }
   log('store', { state: 'ready', schema: schema || 'public' });
 
-  // Orders made with Razorpay test keys never count against live stock, numbering, coupon limits or commission.
+  // Orders made with test keys (Razorpay or Stripe) never count against live stock, numbering, coupon limits or commission.
   let mode = 'test';
   // Postgres refuses text containing a NUL character; an id or code like that simply matches nothing.
   const plain = v => typeof v === 'string' && !v.includes('\0');
@@ -127,10 +130,10 @@ export async function openStore({ url, schema, log = () => {}, retryDelays = [0,
       mode: () => mode,
       // ---- orders ----
       insertOrder: o => run(`INSERT INTO orders (id, access, created_at, updated_at, status, product, qty, unit_paise, subtotal_paise, discount_paise, shipping_paise, total_paise,
-        coupon, partner_id, commission_paise, name, email, phone, addr1, addr2, city, state, pincode, country, rzp_order, mode)
-        VALUES ($1, $2, $3, $3, 'pending', $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23, $24)`,
+        coupon, partner_id, commission_paise, name, email, phone, addr1, addr2, city, state, pincode, country, rzp_order, mode, provider)
+        VALUES ($1, $2, $3, $3, 'pending', $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23, $24, $25)`,
         [o.id, o.access, o.now, o.product, o.qty, o.unit, o.subtotal, o.discount, o.shipping, o.total, o.coupon ?? null, o.partner_id ?? null, o.commission, o.name, o.email, o.phone,
-          o.addr1, o.addr2 ?? null, o.city, o.state, o.pincode, o.country, o.rzp_order ?? null, mode]),
+          o.addr1, o.addr2 ?? null, o.city, o.state, o.pincode, o.country, o.rzp_order ?? null, mode, o.provider ?? null]),
       setRzpOrder: (id, rzp) => run('UPDATE orders SET rzp_order = $1, updated_at = $2 WHERE id = $3', [rzp, Date.now(), id]),
       order: async id => plain(id) ? one('SELECT * FROM orders WHERE id = $1', [id]) : undefined,
       orderByRzp: async rzp => plain(rzp) ? one('SELECT * FROM orders WHERE rzp_order = $1', [rzp]) : undefined,

@@ -198,7 +198,7 @@
       api('/api/admin/orders' + (qs ? '?' + qs : '')).then(function (r) {
         if (!r.ok) return;
         var st = $('[data-shop-state]');
-        st.hidden = r.j.shopOn; st.textContent = r.j.shopOn ? '' : r.j.payReady ? 'The shop is not public yet. You can place test orders from the shop preview.' : 'The shop is off: it needs DATA_DIR, Razorpay keys and "enabled": true in content/shop.json.';
+        st.hidden = r.j.shopOn; st.textContent = r.j.shopOn ? '' : r.j.payReady ? 'The shop is not public yet. You can place test orders from the shop preview (' + (r.j.provider || 'payments') + ' test mode).' : 'Checkout is off. Admin → Settings has the setup checklist: payment keys, prices and terms.';
         $('[data-summary]').innerHTML = Object.keys(r.j.summary).map(function (k) { var s = r.j.summary[k]; return stat(k === 'collector' ? 'Collector’s Boxes sold' : 'Hardcovers sold', s.limit ? s.sold + ' / ' + s.limit : s.sold); }).join('');
         $('[data-orders] tbody').innerHTML = r.j.orders.length ? r.j.orders.map(function (o) {
           return '<tr tabindex="0" data-id="' + esc(o.id) + '"><td>' + esc(when(o.created_at)) + '</td><td>' + esc(o.id) + (o.edition_no ? ' <span class="muted">#' + esc(o.edition_no) + '</span>' : '') + (o.mode === 'test' ? ' <span class="adm-pill">test</span>' : '') + '</td><td>' + esc(o.productName) + '</td><td>' + esc(o.qty) + '</td><td>' + esc(o.name) + '</td><td>' + esc(o.city) + '</td><td>' + esc(inr(o.total_paise)) + '</td><td><span class="adm-pill s-' + esc(o.status) + '">' + esc(o.status) + '</span></td></tr>';
@@ -253,6 +253,21 @@
   if (as) {
     var sst = $('[data-set-status]'), pf = $('[data-set-prices]'), built = false;
     var LIVE = { visible: ['Live: everyone can see the shop pages.', 'Off: only you can see them.'], join: ['Live: anyone can join and make codes.', 'Off: nobody new can join.'], checkout: ['Live: taking orders.', 'Off: nobody can buy.'] };
+    // The setup checklist: one card per step, open while it still needs doing. Shows only whether each Railway variable is set.
+    var renderSetup = function (d) {
+      var box = $('[data-setup]'); if (!box || !d.setup) return;
+      var left = d.setup.filter(function (x) { return x.done === false && !x.optional; }).length;
+      $('[data-setup-left]').textContent = left ? left + (left === 1 ? ' step' : ' steps') + ' left' : 'All set';
+      var openNow = {}; Array.prototype.forEach.call(box.querySelectorAll('details[open]'), function (x) { openNow[x.getAttribute('data-step')] = 1; });
+      box.innerHTML = d.setup.map(function (x) {
+        var st = x.done === true ? 'done' : x.done === null ? 'info' : x.optional ? 'optional' : 'todo';
+        var label = { done: 'Done', info: 'When ready', optional: 'Optional', todo: 'To do' }[st];
+        var vars = x.vars ? '<p class="adm-setup-vars">' + x.vars.map(function (v) { return '<code>' + esc(v) + '</code> ' + (x.have && x.have[v] ? '<span class="adm-pill adm-ok">set</span>' : '<span class="adm-pill">not set</span>'); }).join(' · ') + '</p>' : '';
+        var open = openNow[x.id] || (!Object.keys(openNow).length && st === 'todo');
+        return '<details class="adm-setup-step" data-step="' + esc(x.id) + '" data-st="' + st + '"' + (open ? ' open' : '') + '><summary><span class="adm-setup-mark" aria-hidden="true"></span><b>' + esc(x.title) + '</b><em>' + label + '</em></summary>' + vars +
+          '<ol>' + x.steps.map(function (s) { return '<li>' + esc(s) + '</li>'; }).join('') + '</ol></details>';
+      }).join('');
+    };
     var renderS = function (d) {
       $('[data-set-storage]').hidden = d.storage;
       ['visible', 'join', 'checkout'].forEach(function (k) {
@@ -260,9 +275,10 @@
         box.checked = !!d[k]; box.disabled = !d.storage;
         var live = k === 'checkout' ? d.selling : k === 'join' ? d.joinWorking : d.visible;
         st.textContent = d[k] && !live ? (k === 'checkout' ? 'On, but waiting: see the list below.' : 'On, but waiting for storage or the shop pages.') : LIVE[k][d[k] ? 0 : 1];
-        if (k === 'checkout' && live && d.mode === 'test') st.textContent = 'Live in TEST mode: Razorpay test keys, no real money moves.';
+        if (k === 'checkout' && live && d.mode === 'test') st.textContent = 'Live in TEST mode: ' + (d.providerName || 'payment') + ' test keys, no real money moves.';
         st.dataset.on = live ? '1' : '0';
       });
+      renderSetup(d);
       var bl = $('[data-blockers]'); bl.hidden = !d.blockers.length;
       bl.querySelector('ul').innerHTML = d.blockers.map(function (b) { return '<li>' + esc(b) + '</li>'; }).join('');
       if (!built) {

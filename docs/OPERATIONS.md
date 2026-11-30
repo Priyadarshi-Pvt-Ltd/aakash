@@ -110,9 +110,12 @@ Values live in Railway → service `website` → Variables. Never commit them or
 | `AUTH_SECRET` | for the admin area | At least 32 random characters; signs sign-in links and session cookies. Changing it signs everyone out |
 | `DATABASE_URL` | for the shop | Connection string of the Railway Postgres database (orders, letters, partners, settings). Unset: the shop stays off. In Railway, reference the database service's private URL (`${{Postgres.DATABASE_URL}}`) |
 | `DATABASE_SCHEMA`, `DATABASE_CONNECT_DELAYS_MS` | tests only | Use a separate schema inside the database; override the start-up retry waits |
-| `RAZORPAY_KEY_ID` | for the shop | Razorpay key id (`rzp_test_…` for test mode, `rzp_live_…` for live). The only Razorpay value the browser sees |
-| `RAZORPAY_KEY_SECRET` | for the shop | Razorpay key secret. Server-side only: creates orders and verifies payment signatures |
-| `RAZORPAY_WEBHOOK_SECRET` | for the shop | Secret of the Razorpay webhook (`https://aakashpriyadarshi.com/api/shop/webhook`, events `payment.captured` and `order.paid`). Settles payments if a buyer closes the tab before the browser confirms |
+| `STRIPE_SECRET_KEY` | for the shop (Stripe) | Stripe secret key (`sk_test_…` for test mode, `sk_live_…` for live; a restricted `rk_…` key with Checkout Sessions write access also works). Server-side only: creates Stripe Checkout Sessions and looks them up |
+| `STRIPE_WEBHOOK_SECRET` | for the shop (Stripe) | Signing secret (`whsec_…`) of the Stripe webhook endpoint `https://aakashpriyadarshi.com/api/shop/stripe-webhook`, events `checkout.session.completed`, `checkout.session.async_payment_succeeded`, `checkout.session.expired` |
+| `PAYMENT_PROVIDER` | optional | `stripe` or `razorpay`: which provider takes new payments when both have keys. Unset: Stripe if `STRIPE_SECRET_KEY` is set, otherwise Razorpay. Existing orders always settle with the provider they were made with |
+| `RAZORPAY_KEY_ID` | for the shop (Razorpay) | Razorpay key id (`rzp_test_…` for test mode, `rzp_live_…` for live). The only Razorpay value the browser sees |
+| `RAZORPAY_KEY_SECRET` | for the shop (Razorpay) | Razorpay key secret. Server-side only: creates orders and verifies payment signatures |
+| `RAZORPAY_WEBHOOK_SECRET` | for the shop (Razorpay) | Secret of the Razorpay webhook (`https://aakashpriyadarshi.com/api/shop/webhook`, events `payment.captured` and `order.paid`). Settles payments if a buyer closes the tab before the browser confirms |
 | `PREFS_SECRET` | optional | Signs preference links; defaults to a key derived from `KIT_API_KEY` |
 | `KIT_FORM_ID` | optional | Double opt-in form (default `10250837`) |
 | `KIT_TAGS` | optional | JSON map interest → tag id, overrides the built-in ids |
@@ -153,8 +156,8 @@ Public identifiers in the repository (Turnstile site key, Kit form and tag ids) 
 >   sent to `/book`; the author can still preview.
 > - **Partner programme** (`join`): anyone can join at `/partners`. The account is created only after the emailed link
 >   is confirmed; partners then make their own codes at `/partner`. Own orders get the discount but no commission.
-> - **Checkout**: takes orders only when the switch is on **and** nothing is missing: storage, Razorpay keys and
->   webhook secret, a price and shipping for each edition, confirmed box contents, and the two numbers in the shop
+> - **Checkout**: takes orders only when the switch is on **and** nothing is missing: storage, the payment provider's keys and
+>   webhook secret (Stripe or Razorpay), a price and shipping for each edition, confirmed box contents, and the two numbers in the shop
 >   terms (days to dispatch, days to report damage). The page lists what is still missing. These replace the old
 >   build-time `[CONFIRM]` checks; where the notes below say "set in shop.json", the settings page now does it.
 > - **Storage on Railway:** a Postgres database service in the same Railway project; the website service gets its
@@ -169,9 +172,10 @@ Public identifiers in the repository (Turnstile site key, Kit form and tag ids) 
 >   `assets/shop.js` (`WIDE` / `TALL`). With reduced motion or no JavaScript the same items show as a plain grid.
 
 Everything is **off** until all of these are true: `"enabled": true` in `content/shop.json`, and the server has
-`DATABASE_URL`, `RAZORPAY_KEY_ID`, `RAZORPAY_KEY_SECRET` and `RAZORPAY_WEBHOOK_SECRET`. Until then the public gets 404 at
-`/book/buy`, `/shop/terms` and `/partners`, and an empty catalogue from `/api/shop/config`; a signed-in admin can preview
-them, and place orders only with `rzp_test_` keys (with live keys the preview is read-only).
+`DATABASE_URL` and one payment provider's keys and webhook secret (Stripe: `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET`;
+or Razorpay: `RAZORPAY_KEY_ID`, `RAZORPAY_KEY_SECRET`, `RAZORPAY_WEBHOOK_SECRET`). `/admin/settings` has a setup checklist
+with the exact steps and shows which variables are set (never their values). A signed-in admin can preview the shop and
+place orders only with test keys (`sk_test_…` / `rzp_test_…`; with live keys the preview is read-only).
 
 - **Editions** (`content/shop.json`): Paperback and Kindle link out to the retailers in `site.json` → `book.retailers`
   ("Coming soon" while a URL is empty). Hardcover and Collector's Box are sold here; `price` / `shipping` are in rupees,
@@ -180,10 +184,15 @@ them, and place orders only with `rzp_test_` keys (with live keys the preview is
   a turning signed hardcover, a numbered box whose lid lifts as it comes into view). To use a photo instead, add
   `assets/img/<name>.jpg` and `<name>.webp` (4:3, about 1600×1200) and set that edition's `"image": "<name>"` in
   `content/shop.json`; the build swaps it in. All motion stops with reduced motion and pauses off-screen.
-- **Payments** (Razorpay): the server computes every amount and creates the Razorpay order; the browser opens Razorpay
-  Checkout; the order is marked paid only when the HMAC signature checks out **and** Razorpay reports the payment
-  captured (an authorised payment is captured for the exact amount), or when a signed webhook for a captured payment
-  arrives, exactly once. Orders remember the key mode: test orders never count against live stock, numbering, coupon
+- **Payments**: the server computes every amount. With **Stripe**, it creates a Checkout Session (Stripe's hosted page,
+  no SDK, no Stripe script on the site) for the exact total; the buyer pays there and returns to the order page; the
+  order is marked paid only when Stripe reports that session paid for this order's amount and currency, either on the
+  return or through the signed webhook (`Stripe-Signature`, five-minute tolerance). The order's access key is kept in the
+  buyer's browser and never sent to Stripe. An expired, unpaid session releases its reservation at once. With
+  **Razorpay**, it creates the Razorpay order; the browser opens Razorpay Checkout; the order is marked paid only when
+  the HMAC signature checks out **and** Razorpay reports the payment captured (an authorised payment is captured for
+  the exact amount), or when a signed webhook for a captured payment arrives. Either way, exactly once. Each order
+  remembers its provider (`orders.provider`; `rzp_order` / `rzp_payment` hold that provider's references). Orders remember the key mode: test orders never count against live stock, numbering, coupon
   limits or commission, and their emails say `[TEST]`. Unpaid checkouts hold stock (and one-use codes) for
   `holdMinutes`. A payment that arrives after an edition filled is kept but left unnumbered, logged as
   `order_oversold_error` and flagged in the author's alert, to refund or fulfil. Cancelling a numbered order releases its number; the next paid box takes the lowest free number.
@@ -199,7 +208,7 @@ them, and place orders only with `rzp_test_` keys (with live keys the preview is
   clicks, orders, sales, commission. Commission is payable once an order is delivered; record payouts by hand. Partners
   never see customer details. Pausing a partner signs them out and stops their codes.
 - **Admin**: `/admin/orders` (filter, address, letter + print, status: paid → packed → shipped (tracking required) →
-  delivered, or cancelled; CSV export). Refunds are made in the Razorpay dashboard, then mark the order cancelled.
+  delivered, or cancelled; CSV export). Refunds are made in the Stripe or Razorpay dashboard, then mark the order cancelled.
 - **Backups**: orders, letters, partners and payouts live only in the Postgres database. Turn on **Railway's backups
   for the database service** (service → Backups) and test a restore before real orders arrive; that is the recovery
   copy. The CSV is an order report (for packing and accounts): it can't restore order links, letters, partners or payouts.
@@ -215,11 +224,12 @@ them, and place orders only with `rzp_test_` keys (with live keys the preview is
    confirmed contents. Update the privacy notice at the same time.
 3. Railway: add the Postgres database service to the project, give the website service `DATABASE_URL` (a variable
    reference to the database's private URL), turn on database backups, and check the deploy log for `store ready`.
-4. Razorpay: activate the account (it reviews the public terms, privacy, contact and refund pages), set the keys and
-   the webhook (`/api/shop/webhook`, events `payment.captured`, `order.paid`). Rehearse the whole flow with `rzp_test_`
-   keys from the admin preview. Test orders are kept apart from live ones automatically, but they stay in the database
+4. Payments: Stripe (keys and the webhook `/api/shop/stripe-webhook`), or Razorpay once it approves the account (it
+   reviews the public terms, privacy, contact and refund pages; keys and the webhook `/api/shop/webhook`, events
+   `payment.captured`, `order.paid`). Follow the checklist in `/admin/settings`. Rehearse the whole flow with test keys
+   from the admin preview (Stripe test card 4242 4242 4242 4242). Test orders are kept apart from live ones automatically, but they stay in the database
    and admin list (marked test); a separate deployment and database for rehearsals keeps production completely clean.
-5. Retailer links for Paperback and Kindle in `site.json` once they exist; add the shop (order details, letters, Razorpay, couriers) to the privacy notice.
+5. Retailer links for Paperback and Kindle in `site.json` once they exist; add the shop (order details, letters, Stripe or Razorpay, couriers) to the privacy notice.
 6. Set `"enabled": true` (and `partners.applicationsOpen` when wanted) in a PR.
 
 ## 6. Recovery procedures

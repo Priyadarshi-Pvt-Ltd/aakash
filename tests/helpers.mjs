@@ -26,7 +26,8 @@ export async function startMocks() {
     kit: { subscribers: new Map(), staleList: new Map(), byIdGate: null, byIdGateSkip: 0, failNext: [], authFail: false, tagFail: false, lookupFail: false, fieldFail: false, listPages: null, delayMs: 0, inflightList: 0, maxInflightList: 0 },
     resend: { verified: true, failTimes: 0, sent: [], delayMs: 0, gate: null, started: 0, onStart: null },
     turnstile: { success: true, action: null, hostname: '127.0.0.1', status: 200 },
-    razorpay: { orders: [], fail: 0, payments: new Map() } // payments: id → { order_id, amount, status }, registered by tests
+    razorpay: { orders: [], fail: 0, payments: new Map() }, // payments: id → { order_id, amount, status }, registered by tests
+    stripe: { sessions: new Map(), fail: 0 } // Checkout Sessions by id; tests set payment_status to 'paid'
   };
   let nextId = 1000;
   const server = http.createServer(async (req, res) => {
@@ -56,6 +57,27 @@ export async function startMocks() {
       if (!pay) return send(400, { error: { code: 'BAD_REQUEST_ERROR', description: 'The id provided does not exist' } });
       if (rp[2] && req.method === 'POST') { if (pay.status !== 'authorized' || body.amount !== pay.amount) return send(400, { error: {} }); pay.status = 'captured'; }
       return send(200, { id: rp[1], entity: 'payment', ...pay });
+    }
+    // Stripe Checkout Sessions (form-encoded bodies, like the real API)
+    if (p === '/stripe/v1/checkout/sessions' && req.method === 'POST') {
+      const form = Object.fromEntries(new URLSearchParams(raw));
+      state.calls.push({ svc: 'stripe', method: req.method, path: p, body: form, headers: req.headers });
+      if (state.stripe.fail > 0) { state.stripe.fail--; return send(500, { error: { message: 'boom' } }); }
+      const idem = req.headers['idempotency-key'];
+      const again = idem && [...state.stripe.sessions.values()].find(x => x._idem === idem);
+      if (again) return send(200, again);
+      const id = 'cs_test_' + crypto.randomBytes(8).toString('hex');
+      const qty = Number(form['line_items[0][quantity]']), unit = Number(form['line_items[0][price_data][unit_amount]']);
+      const sess = { id, object: 'checkout.session', _idem: idem, url: 'https://checkout.stripe.com/c/pay/' + id, status: 'open', payment_status: 'unpaid', payment_intent: null,
+        amount_total: qty * unit, currency: form['line_items[0][price_data][currency]'], client_reference_id: form.client_reference_id, customer_email: form.customer_email,
+        metadata: { order: form['metadata[order]'], product: form['metadata[product]'] }, success_url: form.success_url, cancel_url: form.cancel_url, expires_at: Number(form.expires_at) };
+      state.stripe.sessions.set(id, sess); return send(200, sess);
+    }
+    const sp = p.match(/^\/stripe\/v1\/checkout\/sessions\/([A-Za-z0-9_]+)$/);
+    if (sp && req.method === 'GET') {
+      state.calls.push({ svc: 'stripe', method: req.method, path: p, headers: req.headers });
+      const sess = state.stripe.sessions.get(sp[1]);
+      return sess ? send(200, sess) : send(404, { error: { type: 'invalid_request_error', message: 'No such checkout.session' } });
     }
     // Resend
     if (p.startsWith('/resend')) {
@@ -125,12 +147,13 @@ export async function startMocks() {
   });
   await new Promise(r => server.listen(0, '127.0.0.1', r));
   const base = `http://127.0.0.1:${server.address().port}`;
-  return { state, base, close: () => new Promise(r => server.close(r)), reset() { state.calls.length = 0; state.kit.subscribers.clear(); state.kit.staleList.clear(); Object.assign(state.kit, { byIdGate: null, byIdGateSkip: 0, failNext: [], authFail: false, tagFail: false, lookupFail: false, fieldFail: false, listPages: null, delayMs: 0, inflightList: 0, maxInflightList: 0 }); Object.assign(state.resend, { verified: true, failTimes: 0, sent: [], delayMs: 0, gate: null, started: 0, onStart: null }); Object.assign(state.turnstile, { success: true, action: null, hostname: '127.0.0.1', status: 200 }); state.razorpay.orders.length = 0; state.razorpay.fail = 0; state.razorpay.payments.clear(); } };
+  return { state, base, close: () => new Promise(r => server.close(r)), reset() { state.calls.length = 0; state.kit.subscribers.clear(); state.kit.staleList.clear(); Object.assign(state.kit, { byIdGate: null, byIdGateSkip: 0, failNext: [], authFail: false, tagFail: false, lookupFail: false, fieldFail: false, listPages: null, delayMs: 0, inflightList: 0, maxInflightList: 0 }); Object.assign(state.resend, { verified: true, failTimes: 0, sent: [], delayMs: 0, gate: null, started: 0, onStart: null }); Object.assign(state.turnstile, { success: true, action: null, hostname: '127.0.0.1', status: 200 }); state.razorpay.orders.length = 0; state.razorpay.fail = 0; state.razorpay.payments.clear(); state.stripe.sessions.clear(); state.stripe.fail = 0; } };
 }
 
 // Start src/server.mjs on a free port. Returns { url, port, logs, stop }.
 // Service settings a developer's shell might export: cleared unless a test passes them, so tests never depend on them.
-const ISOLATE = { TURNSTILE_SECRET: '', RESEND_API_KEY: '', RESEND_API: '', KIT_API_KEY: '', KIT_API_BASE: '', RESEND_API_BASE: '', TURNSTILE_VERIFY_URL: '', PREFS_SECRET: '', NODE_ENV: '', ALLOWED_ORIGINS: '', TRUST_PROXY: '', TURNSTILE_HOSTNAMES: '' };
+const ISOLATE = { TURNSTILE_SECRET: '', RESEND_API_KEY: '', RESEND_API: '', KIT_API_KEY: '', KIT_API_BASE: '', RESEND_API_BASE: '', TURNSTILE_VERIFY_URL: '', PREFS_SECRET: '', NODE_ENV: '', ALLOWED_ORIGINS: '', TRUST_PROXY: '', TURNSTILE_HOSTNAMES: '',
+  RAZORPAY_KEY_ID: '', RAZORPAY_KEY_SECRET: '', RAZORPAY_WEBHOOK_SECRET: '', STRIPE_SECRET_KEY: '', STRIPE_WEBHOOK_SECRET: '', PAYMENT_PROVIDER: '' };
 // The shop's data lives in Postgres. Tests keep the old shape: DATA_DIR names a database that survives restarts (the same
 // value gives the same schema, so "restart with the same DATA_DIR" still means "same data"); DATA_DIR: '' means no database;
 // leaving DATA_DIR out gives a fresh, empty one (dropped when the server stops), except in production mode, which then has none.

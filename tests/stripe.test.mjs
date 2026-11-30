@@ -1,0 +1,169 @@
+// Stripe payments (hosted Checkout): the real server in production mode with only Stripe keys, a mocked Stripe API,
+// Resend and Turnstile, and a real Postgres schema. Razorpay is covered by shop.test.mjs.
+import { test, before, after, beforeEach } from 'node:test';
+import assert from 'node:assert/strict';
+import crypto from 'node:crypto';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { startMocks, startServer, build, ROOT, dbName, dropSchema } from './helpers.mjs';
+
+const AUTH_SECRET = 'test-auth-secret-0123456789abcdefghijklmnop', STRIPE_KEY = 'sk_test_unit0123456789', HOOK = 'whsec_unit_hook_secret';
+const ORIGIN = 'https://aakashpriyadarshi.com', ADMIN = 'author@aakashpriyadarshi.com';
+let mocks, srv, tmp, cfgFile, ipn = 0;
+const nextIp = () => `203.0.113.${(ipn++ % 250) + 1}`;
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+const shopCfg = () => {
+  const c = JSON.parse(fs.readFileSync(path.join(ROOT, 'content/shop.json'), 'utf8'));
+  c.enabled = true; c.visible = true; c.shipDays = 3; c.returnDays = 7;
+  const hc = c.products.find(p => p.id === 'hardcover'); hc.price = 699; hc.shipping = 60;
+  const cb = c.products.find(p => p.id === 'collector'); cb.price = 2499; cb.shipping = 0; cb.limit = 3; cb.contentsConfirmed = true;
+  return c;
+};
+const env = extra => ({
+  NODE_ENV: 'production', TRUST_PROXY: 'railway', EXTRA_HOSTS: '127.0.0.1:{PORT}', ALLOWED_ORIGINS: ORIGIN,
+  RESEND_API_KEY: 'test-resend', RESEND_API_BASE: mocks.base + '/resend',
+  TURNSTILE_SECRET: 'test-secret', TURNSTILE_VERIFY_URL: mocks.base + '/turnstile', TURNSTILE_HOSTNAMES: '127.0.0.1',
+  ADMIN_EMAILS: ADMIN, AUTH_SECRET, DATA_DIR: tmp, SHOP_CONFIG: cfgFile,
+  STRIPE_SECRET_KEY: STRIPE_KEY, STRIPE_WEBHOOK_SECRET: HOOK, STRIPE_API_BASE: mocks.base + '/stripe',
+  OUTBOX_RETRY_MS: 100, OUTBOX_INTERVAL_MS: 250, ...extra
+});
+before(async () => {
+  build();
+  tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'ap-stripe-'));
+  cfgFile = path.join(tmp, 'shop.json'); fs.writeFileSync(cfgFile, JSON.stringify(shopCfg()));
+  mocks = await startMocks();
+  srv = await startServer(env());
+});
+after(async () => { await srv?.stop(); await mocks?.close(); await dropSchema(dbName(tmp)); fs.rmSync(tmp, { recursive: true, force: true }); });
+beforeEach(() => mocks.reset());
+
+const seal = (purpose, data) => { const key = crypto.createHmac('sha256', AUTH_SECRET).update('admin-' + purpose + '-v1').digest(); const body = Buffer.from(JSON.stringify(data)).toString('base64url'); return body + '.' + crypto.createHmac('sha256', key).update(body).digest('base64url'); };
+const ADMIN_COOKIE = () => '__Host-ap_admin=' + seal('session', { e: ADMIN, x: Date.now() + 3600e3, k: 's' });
+async function call(server, method, p, body, { cookie, origin = ORIGIN, headers = {}, raw } = {}) {
+  const h = { 'X-Real-IP': nextIp(), ...headers }; if (origin) h.Origin = origin; if (cookie) h.Cookie = cookie; if (body !== undefined || raw !== undefined) h['Content-Type'] = 'application/json';
+  const r = await fetch(server.url + p, { method, headers: h, body: raw !== undefined ? raw : body === undefined ? undefined : JSON.stringify(body), redirect: 'manual' });
+  const text = await r.text(); let j = null; try { j = JSON.parse(text); } catch {}
+  return { status: r.status, j, text };
+}
+const api = (...a) => call(srv, ...a);
+const buyer = (o = {}) => ({ product: 'hardcover', qty: 1, name: 'Ria Sen', email: 'ria@example.com', phone: '98765 43210', addr1: '12 Lake Road', addr2: '', city: 'Patna', state: 'Bihar', pincode: '800001', country: 'India', consent: true, turnstile: 'checkout:tok', ...o });
+const sessionOf = j => mocks.state.stripe.sessions.get(new URL(j.stripe.url).pathname.split('/').pop());
+const markPaid = (s, pi = 'pi_' + crypto.randomBytes(5).toString('hex')) => Object.assign(s, { status: 'complete', payment_status: 'paid', payment_intent: pi });
+const view = j => api('GET', `/api/shop/order?o=${j.order}&k=${j.access}`);
+const signed = (obj, { secret = HOOK, t = Math.floor(Date.now() / 1000) } = {}) => { const raw = JSON.stringify(obj); return { raw, headers: { 'Stripe-Signature': `t=${t},v1=${crypto.createHmac('sha256', secret).update(`${t}.${raw}`).digest('hex')}` } }; };
+const event = (type, s) => ({ id: 'evt_' + crypto.randomBytes(4).toString('hex'), type, data: { object: s } });
+const mailsTo = to => mocks.state.resend.sent.filter(m => JSON.stringify(m.body.to).includes(to));
+async function until(fn, what, ms = 5000) { const t0 = Date.now(); while (!(await fn())) { if (Date.now() - t0 > ms) assert.fail('timed out waiting for ' + what); await sleep(25); } }
+
+test('stripe: checkout creates a hosted Checkout Session for the server-computed total; no secret or order key leaves the server', async () => {
+  const cfg = (await api('GET', '/api/shop/config')).j;
+  assert.equal(cfg.on, true); assert.equal(cfg.provider, 'stripe'); assert.equal(cfg.key, null, 'no Razorpay key is handed out');
+  const c = await api('POST', '/api/shop/checkout', buyer({ qty: 2, coupon: '', total: 1 }));
+  assert.equal(c.status, 200, JSON.stringify(c.j));
+  assert.equal(c.j.provider, 'stripe'); assert.equal(c.j.rzp, undefined);
+  assert.match(c.j.stripe.url, /^https:\/\/checkout\.stripe\.com\//);
+  const sent = mocks.state.calls.find(x => x.svc === 'stripe' && x.method === 'POST');
+  assert.equal(sent.headers.authorization, 'Bearer ' + STRIPE_KEY);
+  assert.equal(sent.headers['idempotency-key'], 'checkout-' + c.j.order, 'a retried create cannot make a second session');
+  assert.equal(sent.body.mode, 'payment'); assert.equal(sent.body.client_reference_id, c.j.order);
+  assert.equal(sent.body['line_items[0][price_data][unit_amount]'], '145800'); assert.equal(sent.body['line_items[0][quantity]'], '1');
+  assert.equal(sent.body['line_items[0][price_data][currency]'], 'inr');
+  assert.equal(sent.body.success_url, `${ORIGIN}/book/order?o=${c.j.order}&session_id={CHECKOUT_SESSION_ID}`);
+  assert.equal(sent.body.success_url.includes(c.j.access), false, 'the order key is never sent to Stripe');
+  assert.equal(sent.body.cancel_url, `${ORIGIN}/book/buy?payment=cancelled`);
+  const ttl = Number(sent.body.expires_at) - Date.now() / 1000; assert.ok(ttl >= 30 * 60 && ttl <= 24 * 3600, 'Stripe allows 30 minutes to 24 hours');
+  assert.equal(JSON.stringify(c.j).includes(STRIPE_KEY), false);
+  assert.equal(mocks.state.calls.some(x => x.svc === 'razorpay'), false);
+  mocks.state.stripe.fail = 5;
+  const down = await api('POST', '/api/shop/checkout', buyer());
+  assert.equal(down.status, 502); assert.match(down.j.error, /Nothing was charged/);
+});
+
+test('stripe: the return confirms only this order’s paid session, for its amount, exactly once', async () => {
+  const c = (await api('POST', '/api/shop/checkout', buyer({ email: 'ret@example.com' }))).j, s = sessionOf(c);
+  const confirm = body => api('POST', '/api/shop/confirm', { order: c.order, access: c.access, ...body });
+  assert.equal((await confirm({ stripe_session: s.id })).status, 202, 'not paid yet');
+  assert.equal((await view(c)).j.status, 'pending');
+  const other = (await api('POST', '/api/shop/checkout', buyer({ email: 'other@example.com' }))).j, os2 = markPaid(sessionOf(other));
+  assert.equal((await confirm({ stripe_session: os2.id })).status, 400, 'another order’s paid session does not pay this one');
+  assert.equal((await confirm({ razorpay_order_id: 'order_x', razorpay_payment_id: 'pay_x', razorpay_signature: 'f'.repeat(64) })).status, 400, 'a Razorpay-shaped answer is refused, not a crash');
+  markPaid(s); s.amount_total += 1;
+  assert.equal((await confirm({ stripe_session: s.id })).status, 202, 'the amount must match');
+  s.amount_total -= 1;
+  assert.equal((await api('POST', '/api/shop/confirm', { order: c.order, access: 'wrong', stripe_session: s.id })).status, 404);
+  const ok = await confirm({ stripe_session: s.id });
+  assert.equal(ok.status, 200); assert.equal(ok.j.status, 'paid');
+  assert.equal((await confirm({ stripe_session: s.id })).j.status, 'paid');
+  await until(() => mailsTo('ret@example.com').length >= 1, 'the confirmation');
+  await sleep(300);
+  assert.equal(mailsTo('ret@example.com').length, 1, 'one confirmation, however many times it is confirmed');
+  assert.match(mailsTo('ret@example.com')[0].body.subject, /^\[TEST\] Order/, 'sk_test_ keys make test orders');
+});
+
+test('stripe: the signed webhook settles a paid session, refuses bad or stale signatures, and an expired session frees the box', async () => {
+  const c = (await api('POST', '/api/shop/checkout', buyer({ email: 'hook@example.com' }))).j, s = markPaid(sessionOf(c));
+  const hook = (body, o) => { const x = signed(body, o); return api('POST', '/api/shop/stripe-webhook', undefined, { raw: x.raw, headers: x.headers, origin: null }); };
+  assert.equal((await hook(event('checkout.session.completed', s), { secret: 'whsec_wrong' })).status, 400);
+  assert.equal((await hook(event('checkout.session.completed', s), { t: Math.floor(Date.now() / 1000) - 600 })).status, 400, 'older than five minutes');
+  assert.equal((await api('POST', '/api/shop/stripe-webhook', undefined, { raw: JSON.stringify(event('checkout.session.completed', s)), origin: null })).status, 400, 'no signature');
+  assert.equal((await view(c)).j.status, 'pending');
+  assert.equal((await hook(event('checkout.session.completed', { ...s, amount_total: 1 }))).status, 200);
+  assert.equal((await view(c)).j.status, 'pending', 'a session for another amount is ignored');
+  assert.equal((await hook(event('checkout.session.completed', { ...s, payment_status: 'unpaid' }))).status, 200);
+  assert.equal((await view(c)).j.status, 'pending', 'completed but unpaid (a delayed method) waits for async_payment_succeeded');
+  assert.equal((await hook(event('checkout.session.async_payment_succeeded', s))).status, 200);
+  assert.equal((await view(c)).j.status, 'paid');
+  assert.equal((await hook(event('checkout.session.completed', s))).status, 200);
+  await until(() => mailsTo('hook@example.com').length >= 1, 'the confirmation'); await sleep(300);
+  assert.equal(mailsTo('hook@example.com').length, 1, 'settled once');
+
+  // The Collector's Box is limited to 3: three open payment pages hold all three; one expiring releases its box at once.
+  const boxes = [];
+  for (let i = 0; i < 3; i++) { const r = await api('POST', '/api/shop/checkout', buyer({ product: 'collector', email: `box${i}@example.com` })); assert.equal(r.status, 200); boxes.push(r.j); }
+  assert.equal((await api('POST', '/api/shop/checkout', buyer({ product: 'collector', email: 'late@example.com' }))).status, 409);
+  const gone = sessionOf(boxes[0]);
+  assert.equal((await hook(event('checkout.session.expired', { ...gone, status: 'expired' }))).status, 200);
+  assert.equal((await view(boxes[0])).j.status, 'cancelled');
+  assert.equal((await api('POST', '/api/shop/checkout', buyer({ product: 'collector', email: 'late@example.com' }))).status, 200, 'the released box can be bought');
+  // An expiry arriving after the order was paid changes nothing.
+  const kept = markPaid(sessionOf(boxes[1]));
+  await hook(event('checkout.session.completed', kept));
+  await hook(event('checkout.session.expired', kept));
+  assert.equal((await view(boxes[1])).j.status, 'paid');
+});
+
+test('stripe: the admin setup checklist says what is connected without showing any secret', async () => {
+  const r = await api('GET', '/api/admin/settings', undefined, { cookie: ADMIN_COOKIE() });
+  assert.equal(r.status, 200);
+  assert.equal(r.j.provider, 'stripe'); assert.equal(r.j.mode, 'test'); assert.deepEqual(r.j.blockers, []);
+  const step = id => r.j.setup.find(x => x.id === id);
+  assert.equal(step('storage').done, true);
+  assert.equal(step('stripe').done, true); assert.deepEqual(step('stripe').have, { STRIPE_SECRET_KEY: true, STRIPE_WEBHOOK_SECRET: true });
+  assert.ok(step('stripe').steps.some(x => x.includes(ORIGIN + '/api/shop/stripe-webhook')), 'the exact webhook address');
+  assert.equal(step('razorpay').done, false); assert.equal(step('razorpay').optional, true, 'Razorpay is optional while Stripe is in use');
+  assert.ok(step('razorpay').steps.some(x => x.includes(ORIGIN + '/api/shop/webhook')));
+  assert.equal(r.text.includes(STRIPE_KEY) || r.text.includes(HOOK), false, 'never a secret value');
+  assert.equal((await api('GET', '/api/admin/settings')).status, 401);
+  const page = await call(srv, 'GET', '/admin/settings', undefined, { cookie: ADMIN_COOKIE() });
+  assert.match(page.text, /id="setup"[\s\S]*data-setup/);
+});
+
+test('stripe: with no payment keys, or a provider chosen without its keys, checkout stays off and says why', async () => {
+  const none = await startServer(env({ STRIPE_SECRET_KEY: '', STRIPE_WEBHOOK_SECRET: '', DATA_DIR: tmp + '-none' }));
+  const pick = await startServer(env({ PAYMENT_PROVIDER: 'razorpay', DATA_DIR: tmp + '-pick' }));
+  try {
+    const a = await call(none, 'GET', '/api/admin/settings', undefined, { cookie: ADMIN_COOKIE() });
+    assert.equal(a.j.provider, null); assert.equal(a.j.selling, false);
+    assert.ok(a.j.blockers.some(b => /No payment provider is connected/.test(b)), JSON.stringify(a.j.blockers));
+    assert.equal(a.j.setup.find(x => x.id === 'stripe').done, false); assert.equal(a.j.setup.find(x => x.id === 'stripe').optional, false);
+    assert.equal((await call(none, 'GET', '/api/shop/config')).j.on, false);
+    assert.equal((await call(none, 'POST', '/api/shop/checkout', buyer())).status, 404, 'nothing is sold');
+    assert.equal((await call(none, 'POST', '/api/shop/stripe-webhook', undefined, { raw: '{}', origin: null })).status, 404, 'no webhook without its secret');
+    const b = await call(pick, 'GET', '/api/admin/settings', undefined, { cookie: ADMIN_COOKIE() });
+    assert.equal(b.j.provider, 'razorpay'); assert.equal(b.j.selling, false);
+    assert.ok(b.j.blockers.some(x => /PAYMENT_PROVIDER is razorpay/.test(x)), JSON.stringify(b.j.blockers));
+    assert.equal((await call(pick, 'POST', '/api/shop/checkout', buyer())).status, 404, 'Razorpay is not used until its keys are set');
+    assert.equal(mocks.state.calls.some(x => x.svc === 'razorpay' || (x.svc === 'stripe' && x.method === 'POST')), false);
+  } finally { await none.stop(); await pick.stop(); await dropSchema(dbName(tmp + '-none')); await dropSchema(dbName(tmp + '-pick')); }
+});

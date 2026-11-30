@@ -312,3 +312,57 @@ test('admin settings page: a switch saves at once and shows what checkout still 
   assert.equal((await api('GET', '/api/admin/settings', null, ADMIN)).j.shipDays, 5);
   assert.deepEqual(errors, []); await ctx.close();
 });
+
+test('stripe: pay goes to Stripe’s hosted page; the way back confirms the order; cancelling says nothing was charged', async () => {
+  const s2 = await startServer({ ADMIN_EMAILS: ADMIN, AUTH_SECRET: SECRET, SHOP_CONFIG: path.join(tmp, 'shop.json'), STRIPE_SECRET_KEY: 'sk_test_ui', STRIPE_WEBHOOK_SECRET: 'whsec_ui', STRIPE_API_BASE: mocks.base + '/stripe' });
+  const ctx = await browser.newContext({ viewport: { width: 1280, height: 900 } });
+  try {
+    const page = await ctx.newPage(), errors = [];
+    page.on('pageerror', e => { if (!/Transition was aborted because of invalid state/.test(String(e))) errors.push(String(e)); });
+    await page.route(/challenges\.cloudflare\.com|cloudflareinsights\.com/, r => r.abort());
+    let rzpScript = false; await page.route('https://checkout.razorpay.com/**', r => { rzpScript = true; r.abort(); });
+    await page.route('https://checkout.stripe.com/**', r => r.fulfill({ contentType: 'text/html', body: '<!doctype html><title>Stripe Checkout (stand-in)</title><p>Pay here</p>' }));
+    await page.goto(s2.url + '/book/buy');
+    await page.click('.shop-card[data-format=hardcover] .btn-primary');
+    await fill(page); await page.check('[name=consent]'); await page.click('[data-pay]');
+    await page.waitForURL(/^https:\/\/checkout\.stripe\.com\//);
+    assert.equal(rzpScript, false, 'the Razorpay script is not loaded when Stripe takes the payment');
+    const sess = mocks.state.stripe.sessions.get(new URL(page.url()).pathname.split('/').pop());
+    assert.ok(sess, 'a Checkout Session was created');
+    // Stripe takes the payment and sends the buyer back to the success address (on this test server's origin).
+    Object.assign(sess, { status: 'complete', payment_status: 'paid', payment_intent: 'pi_ui' });
+    const back = new URL(sess.success_url.replace('{CHECKOUT_SESSION_ID}', sess.id));
+    await page.goto(s2.url + back.pathname + back.search);
+    await page.waitForFunction(() => /Thank you/.test(document.querySelector('[data-o-title]').textContent));
+    assert.match(page.url(), /\/book\/order\?o=AP-[A-Z0-9]+&k=[\w-]+$/, 'the address becomes the private order link, without the session id');
+    assert.match(await page.locator('[data-o-lines]').innerText(), /Paid/);
+    // Back without paying
+    await page.goto(s2.url + '/book/buy?payment=cancelled');
+    assert.match(await page.locator('[data-cancelled]').innerText(), /Nothing was charged/);
+    assert.equal(new URL(page.url()).search, '', 'the marker is removed from the address');
+    // Returning in another browser (no saved key): a calm message, the email has the link
+    const p2 = await ctx.browser().newPage();
+    await p2.goto(s2.url + back.pathname + back.search);
+    await p2.waitForFunction(() => /confirmation email/.test(document.querySelector('[data-o-sub]').textContent));
+    assert.equal(await p2.locator('[data-o-title]').textContent(), 'Thank you');
+    await p2.close();
+    assert.deepEqual(errors, []);
+  } finally { await ctx.close(); await s2.stop(); }
+});
+
+test('admin settings: the setup checklist shows each step, which Railway variables are set, and opens the ones still to do', async () => {
+  const { ctx, page, errors } = await open('/admin/settings', { cookieFor: ADMIN });
+  await page.locator('[data-setup] details').first().waitFor();
+  const steps = await page.$$eval('[data-setup] details', d => d.map(x => ({ id: x.dataset.step, st: x.dataset.st, open: x.open })));
+  assert.deepEqual(steps.map(x => x.id), ['storage', 'stripe', 'razorpay', 'prices', 'contents', 'terms', 'test', 'live']);
+  const by = id => steps.find(x => x.id === id);
+  assert.equal(by('razorpay').st, 'done', 'this server has Razorpay keys');
+  assert.equal(by('stripe').st, 'optional', 'Stripe is optional while Razorpay is in use');
+  assert.match(await page.locator('[data-step=razorpay] .adm-setup-vars').textContent(), /RAZORPAY_KEY_ID set/);
+  assert.match(await page.locator('[data-step=stripe] .adm-setup-vars').textContent(), /STRIPE_SECRET_KEY not set/);
+  assert.match(await page.locator('[data-step=stripe]').textContent(), /api\/shop\/stripe-webhook/);
+  assert.equal(by('live').open, true, 'a step still to do starts open'); assert.equal(by('storage').open, false);
+  assert.equal((await page.content()).includes(KEY_SECRET), false, 'no secret value on the page');
+  assert.match(await page.locator('[data-setup-left]').innerText(), /1 step left|All set/);
+  assert.deepEqual(errors, []); await ctx.close();
+});

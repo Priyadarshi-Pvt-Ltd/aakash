@@ -1,7 +1,8 @@
 // Shop, collector's letters and the partner (influencer) programme. Mounted by server.mjs, which passes its helpers in.
 // Rules:
 // - Prices, discounts, shipping and commission are computed on the server only; the browser never sends an amount.
-// - Payment is Razorpay. An order is paid only after a valid signature (checkout handler or webhook), exactly once.
+// - Payment is Stripe (hosted Checkout) or Razorpay, whichever has keys in Railway (PAYMENT_PROVIDER picks one when both do).
+//   An order is paid only after the provider confirms it (signed return or webhook, then a lookup), exactly once.
 // - Limited editions count paid orders plus checkouts inside their hold window, so the last boxes cannot be oversold
 //   by people sitting on the payment screen. A late payment is still honoured and flagged for the author.
 // - Customers' details are visible to admins only. Partners see their own numbers, never customer details.
@@ -41,11 +42,21 @@ export async function createShop(ctx) {
   if (store) { try { boot = await store.settings(); } catch (e) { log('store_unavailable', { reason: 'settings_read_failed', code: e.code || null }); await store.close().catch(() => {}); store = null; } }
   const RZP_ID = ctx.env('RAZORPAY_KEY_ID'), RZP_SECRET = ctx.env('RAZORPAY_KEY_SECRET'), RZP_HOOK = ctx.env('RAZORPAY_WEBHOOK_SECRET');
   const RZP_API = ctx.env('RAZORPAY_API_BASE', 'https://api.razorpay.com');
-  const payReady = !!(store && RZP_ID && RZP_SECRET);
-  const MODE = /^rzp_live_/.test(RZP_ID) ? 'live' : 'test';
+  const STRIPE_KEY = ctx.env('STRIPE_SECRET_KEY'), STRIPE_HOOK = ctx.env('STRIPE_WEBHOOK_SECRET');
+  const STRIPE_API = ctx.env('STRIPE_API_BASE', 'https://api.stripe.com');
+  const rzpKeys = !!(RZP_ID && RZP_SECRET), stripeKeys = !!STRIPE_KEY;
+  // Which provider takes new payments: PAYMENT_PROVIDER when set (stripe or razorpay), otherwise Stripe if its key is set, then Razorpay.
+  // Nothing is taken until the chosen provider's keys are in Railway. Orders keep the provider they were made with.
+  const WANT = String(ctx.env('PAYMENT_PROVIDER', '') || '').trim().toLowerCase();
+  const PROVIDER = WANT === 'stripe' || WANT === 'razorpay' ? WANT : stripeKeys ? 'stripe' : rzpKeys ? 'razorpay' : null;
+  const PROVIDER_NAME = PROVIDER === 'stripe' ? 'Stripe' : PROVIDER === 'razorpay' ? 'Razorpay' : null;
+  const payKeys = PROVIDER === 'stripe' ? stripeKeys : PROVIDER === 'razorpay' ? rzpKeys : false;
+  const HOOK = PROVIDER === 'stripe' ? STRIPE_HOOK : PROVIDER === 'razorpay' ? RZP_HOOK : '';
+  const payReady = !!(store && payKeys);
+  const MODE = PROVIDER === 'stripe' ? (/^(sk|rk)_live_/.test(STRIPE_KEY) ? 'live' : 'test') : /^rzp_live_/.test(RZP_ID) ? 'live' : 'test';
   if (store) store.setMode(MODE);
   const L = cfg.letters, P = cfg.partners;
-  // A signed-in admin may place orders before launch, but only with Razorpay test keys.
+  // A signed-in admin may place orders before launch, but only with test keys.
   const previewPay = payReady && MODE === 'test';
   /* Switches and prices. content/shop.json holds the defaults; what the author sets in /admin/settings is stored in the
      database and laid over them here, at start-up and after every change. */
@@ -70,8 +81,10 @@ export async function createShop(ctx) {
   const blockers = () => [
     ...(cfg.visible ? [] : ['Shop pages are switched off, so nobody can reach the checkout.']),
     ...(store ? [] : ['Storage for orders is not connected (DATABASE_URL, the Railway Postgres database).']),
-    ...(RZP_ID && RZP_SECRET ? [] : ['Razorpay keys are not set in Railway (RAZORPAY_KEY_ID, RAZORPAY_KEY_SECRET).']),
-    ...(RZP_HOOK ? [] : ['The Razorpay webhook secret is not set in Railway (RAZORPAY_WEBHOOK_SECRET).']),
+    ...(PROVIDER ? [] : ['No payment provider is connected: add the Stripe keys (or, once approved, the Razorpay keys) in Railway. See the setup checklist.']),
+    ...(PROVIDER === 'stripe' && !stripeKeys ? ['PAYMENT_PROVIDER is stripe, but the Stripe secret key is not set in Railway (STRIPE_SECRET_KEY).'] : []),
+    ...(PROVIDER === 'razorpay' && !rzpKeys ? ['PAYMENT_PROVIDER is razorpay, but the Razorpay keys are not set in Railway (RAZORPAY_KEY_ID, RAZORPAY_KEY_SECRET).'] : []),
+    ...(PROVIDER && !HOOK ? [`The ${PROVIDER_NAME} webhook secret is not set in Railway (${PROVIDER === 'stripe' ? 'STRIPE_WEBHOOK_SECRET' : 'RAZORPAY_WEBHOOK_SECRET'}).`] : []),
     ...DIRECT.flatMap(p => [
       ...(typeof p.price === 'number' && p.price >= 1 ? [] : [`${p.name} has no price.`]),
       ...(typeof p.shipping === 'number' && p.shipping >= 0 ? [] : [`${p.name} has no shipping charge (0 for free).`]),
@@ -118,7 +131,7 @@ export async function createShop(ctx) {
     const discount = coupon ? Math.floor(subtotal * coupon.row.pct / 100) : 0;
     const commission = coupon && coupon.partner ? Math.floor((subtotal - discount) * coupon.partner.commission_pct / 100) : 0;
     const total = subtotal - discount + shipping;
-    // Razorpay can't charge less than ₹1: a code that would make the order (nearly) free is refused, not half-applied.
+    // Payment providers won't charge less than ₹1: a code that would make the order (nearly) free is refused, not half-applied.
     if (coupon && total < 100) return { ...await priceFor(p, qty, '', ''), couponError: 'That code can’t be used on this order.' };
     return { unit, qty, subtotal, discount, shipping, total, coupon: coupon ? coupon.row.code : null, pct: coupon ? coupon.row.pct : 0,
       partner_id: coupon && coupon.partner ? coupon.partner.id : null, max_uses: coupon ? coupon.row.max_uses : null, commission, couponError };
@@ -135,7 +148,7 @@ export async function createShop(ctx) {
       : { id: p.id, name: p.name, kind: p.kind, blurb: p.blurb, price: p.price ? paise(p.price) : null, shipping: p.shipping ? paise(p.shipping) : 0,
         maxPerOrder: p.maxPerOrder || 1, limit: p.limit || null, letter: !!p.letter, numbered: !!p.numbered, signed: !!p.signed,
         contents: p.contentsConfirmed || showcase() || admin ? p.contents || [] : [], buyable: canSell(req, p), left: store && p.limit && (shopOn() || admin) ? await remaining(p) : null }));
-    return json(res, 200, { on: shopOn(), showcase: showcase(), join: joinOpen(), apply: !!(publicOn() && P.applicationsOpen && !P.open), preview: !shopOn() && admin, payReady: admin ? previewPay || shopOn() : undefined, mode: admin ? MODE : undefined, currency: cfg.currency, shipsTo: cfg.shipsTo, key: canSell(req, cfg.byId.hardcover) || canSell(req, cfg.byId.collector) ? RZP_ID : null, products, letters: { maxChars: L.maxChars } });
+    return json(res, 200, { on: shopOn(), showcase: showcase(), join: joinOpen(), apply: !!(publicOn() && P.applicationsOpen && !P.open), preview: !shopOn() && admin, payReady: admin ? previewPay || shopOn() : undefined, mode: admin ? MODE : undefined, currency: cfg.currency, shipsTo: cfg.shipsTo, provider: admin || shopOn() ? PROVIDER : undefined, key: PROVIDER === 'razorpay' && (canSell(req, cfg.byId.hardcover) || canSell(req, cfg.byId.collector)) ? RZP_ID : null, products, letters: { maxChars: L.maxChars } });
   }
 
   async function quote(req, res) {
@@ -194,22 +207,39 @@ export async function createShop(ctx) {
       if (q.max_uses) { await t.lock('coupon|' + q.coupon); if (await t.couponUses(q.coupon, Date.now() - HOLD) >= q.max_uses) return 'coupon'; }
       await t.insertOrder({ id, access, now: Date.now(), product: p.id, qty: f.qty, unit: q.unit, subtotal: q.subtotal, discount: q.discount, shipping: q.shipping, total: q.total,
         coupon: q.coupon, partner_id: q.partner_id, commission: q.commission, name: f.name, email: f.email, phone: f.phone, addr1: f.addr1, addr2: f.addr2 || null,
-        city: f.city, state: f.state, pincode: f.pincode, country: f.country, rzp_order: null });
+        city: f.city, state: f.state, pincode: f.pincode, country: f.country, rzp_order: null, provider: PROVIDER });
       await t.logOrder(id, 'created', `${p.id} x${f.qty}`);
       return true;
     });
     if (reserved === 'coupon') return json(res, 409, { error: 'That code has just been fully used.', fields: { coupon: 'That code has just been fully used.' } });
     if (!reserved) return json(res, 409, { error: 'Sorry, the last ones are reserved or sold. Please check back: unpaid reservations are released after ' + (cfg.holdMinutes || 30) + ' minutes.', code: 'sold_out' });
+    const unavailable = async (step, status) => {
+      await store.setStatus(id, 'cancelled', { note: 'payment order could not be created' }); await store.logOrder(id, PROVIDER + '_error', String(status));
+      log('checkout_error', { step, status });
+      return json(res, 502, { error: 'Payments are unavailable for a moment. Nothing was charged. Please try again shortly.' });
+    };
+    if (PROVIDER === 'stripe') {
+      // Stripe's hosted payment page. The buyer comes back to the order page; the access key stays in their browser (never sent to Stripe),
+      // and the confirmation email carries the full link. The page lasts at least as long as the stock hold (Stripe allows 30 minutes to 24 hours).
+      const origin = CANONICAL.origin, ttl = Math.min(86000, Math.max(31 * 60, Math.ceil(HOLD / 1000)));
+      const s = await stripe('POST', '/v1/checkout/sessions', {
+        mode: 'payment', client_reference_id: id, customer_email: f.email,
+        line_items: [{ quantity: 1, price_data: { currency: cfg.currency.toLowerCase(), unit_amount: q.total,
+          product_data: { name: `${site.book.title}: ${p.name}${f.qty > 1 ? ' × ' + f.qty : ''}`, description: `Order ${id}. Includes ${q.shipping ? 'shipping ₹' + rupees(q.shipping) : 'free shipping'}${q.discount ? ' and a ₹' + rupees(q.discount) + ' discount' : ''}.` } } }],
+        metadata: { order: id, product: p.id }, payment_intent_data: { metadata: { order: id } },
+        success_url: `${origin}/book/order?o=${id}&session_id={CHECKOUT_SESSION_ID}`, cancel_url: `${origin}/book/buy?payment=cancelled`,
+        expires_at: Math.floor(Date.now() / 1000) + ttl }, 'checkout-' + id);
+      if (!s.ok || !s.data || typeof s.data.id !== 'string' || typeof s.data.url !== 'string') return unavailable('stripe_session', s.status);
+      await store.setRzpOrder(id, s.data.id);
+      log('checkout', { order: id, product: p.id, qty: f.qty, coupon: !!q.coupon, partner: !!q.partner_id, provider: 'stripe' });
+      return json(res, 200, { order: id, access, price: pubPrice(q), provider: 'stripe', stripe: { url: s.data.url } });
+    }
     const r = await call(RZP_API, 'POST', '/v1/orders', { amount: q.total, currency: cfg.currency, receipt: id, notes: { order: id, product: p.id } },
       rzpAuth(), { label: 'razorpay', retries: 1 });
-    if (!r.ok || !r.data || typeof r.data.id !== 'string') {
-      await store.setStatus(id, 'cancelled', { note: 'payment order could not be created' }); await store.logOrder(id, 'rzp_error', String(r.status));
-      log('checkout_error', { step: 'razorpay_order', status: r.status });
-      return json(res, 502, { error: 'Payments are unavailable for a moment. Nothing was charged. Please try again shortly.' });
-    }
+    if (!r.ok || !r.data || typeof r.data.id !== 'string') return unavailable('razorpay_order', r.status);
     await store.setRzpOrder(id, r.data.id);
-    log('checkout', { order: id, product: p.id, qty: f.qty, coupon: !!q.coupon, partner: !!q.partner_id });
-    return json(res, 200, { order: id, access, price: pubPrice(q), rzp: { key: RZP_ID, order_id: r.data.id, amount: q.total, currency: cfg.currency, name: site.person.name, description: `${site.book.title}: ${p.name}`,
+    log('checkout', { order: id, product: p.id, qty: f.qty, coupon: !!q.coupon, partner: !!q.partner_id, provider: 'razorpay' });
+    return json(res, 200, { order: id, access, price: pubPrice(q), provider: 'razorpay', rzp: { key: RZP_ID, order_id: r.data.id, amount: q.total, currency: cfg.currency, name: site.person.name, description: `${site.book.title}: ${p.name}`,
       prefill: { name: f.name, email: f.email, contact: f.phone } } });
   }
 
@@ -282,6 +312,8 @@ export async function createShop(ctx) {
     let b; try { b = await readJson(req, 4096); } catch (e) { return json(res, e.status || 400, { error: 'Invalid request.' }); }
     const o = await store.order(String(b.order || ''));
     if (!o || !safeEq(o.access, b.access)) return json(res, 404, { error: 'Order not found.' });
+    if ((o.provider || 'razorpay') === 'stripe') return confirmStripe(o, b, res);
+    if (!RZP_SECRET) return json(res, 400, { error: 'We couldn’t confirm this payment here. If you were charged, it will be confirmed automatically within a few minutes, or refunded.' });
     const sig = crypto.createHmac('sha256', RZP_SECRET).update(`${o.rzp_order}|${b.razorpay_payment_id}`).digest('hex');
     if (!o.rzp_order || b.razorpay_order_id !== o.rzp_order || typeof b.razorpay_payment_id !== 'string' || !safeEq(sig, b.razorpay_signature)) {
       log('confirm_rejected', { order: o.id }); await store.logOrder(o.id, 'bad_signature');
@@ -292,6 +324,68 @@ export async function createShop(ctx) {
     if (!cap.ok) { log('confirm_pending', { order: o.id, reason: cap.reason }); await store.logOrder(o.id, 'awaiting_capture', cap.reason); return json(res, 202, await view(await store.order(o.id))); }
     const done = await settle(o, b.razorpay_payment_id, 'checkout');
     return json(res, 200, await view(done));
+  }
+
+  // Stripe: the return from the hosted page carries the Checkout Session id; Stripe itself is asked whether it is paid, and for how much.
+  async function confirmStripe(o, b, res) {
+    const sid = typeof b.stripe_session === 'string' ? b.stripe_session : '';
+    if (!STRIPE_KEY || !sid || sid !== o.rzp_order) { log('confirm_rejected', { order: o.id }); await store.logOrder(o.id, 'bad_session');
+      return json(res, 400, { error: 'We couldn’t confirm this payment. If you were charged, it will be confirmed automatically within a few minutes, or refunded.' }); }
+    const s = await stripeSession(sid);
+    const v = stripePaid(s, o);
+    if (!v.ok) { log('confirm_pending', { order: o.id, reason: v.reason }); await store.logOrder(o.id, 'awaiting_payment', v.reason); return json(res, 202, await view(await store.order(o.id))); }
+    return json(res, 200, await view(await settle(o, v.payment, 'checkout')));
+  }
+  const stripeSession = async sid => /^cs_(test|live)_[A-Za-z0-9]{1,200}$/.test(sid) ? stripe('GET', '/v1/checkout/sessions/' + sid) : { ok: false, status: 0, data: null };
+  // A session pays this order only if it is this order's session, for exactly its amount and currency, and Stripe says it is paid.
+  function stripePaid(r, o) {
+    const s = r && r.ok && r.data;
+    if (!s) return { ok: false, reason: 'lookup_' + (r ? r.status : 0) };
+    if (s.id !== o.rzp_order || s.client_reference_id !== o.id || s.amount_total !== o.total_paise || String(s.currency).toLowerCase() !== cfg.currency.toLowerCase()) return { ok: false, reason: 'mismatch' };
+    if (s.payment_status !== 'paid') return { ok: false, reason: 'status_' + s.payment_status };
+    const pi = s.payment_intent && typeof s.payment_intent === 'object' ? s.payment_intent.id : s.payment_intent;
+    return { ok: true, payment: typeof pi === 'string' ? pi : s.id };
+  }
+  // Stripe's API takes form-encoded bodies (nested keys as a[b][0][c]). No SDK: one small fetch, retried once if Stripe is briefly unavailable.
+  const formOf = (v, key = '', out = new URLSearchParams()) => {
+    if (v === undefined || v === null) return out;
+    if (typeof v === 'object') { for (const [k, x] of Object.entries(v)) formOf(x, key ? `${key}[${k}]` : k, out); return out; }
+    out.append(key, String(v)); return out;
+  };
+  async function stripe(method, p, params, idem) {
+    for (let attempt = 0; ; attempt++) {
+      let r = null, data = null;
+      try {
+        r = await fetch(STRIPE_API + p, { method, headers: { Authorization: 'Bearer ' + STRIPE_KEY, Accept: 'application/json', ...(params ? { 'Content-Type': 'application/x-www-form-urlencoded' } : {}), ...(idem ? { 'Idempotency-Key': idem } : {}) },
+          body: params ? formOf(params).toString() : undefined, signal: AbortSignal.timeout(10000) });
+        try { data = await r.json(); } catch {}
+      } catch {}
+      if ((r && r.status < 500 && r.status !== 429) || attempt >= 1) return { ok: !!(r && r.ok), status: r ? r.status : 0, data };
+      await new Promise(ok => setTimeout(ok, 500));
+    }
+  }
+  // Stripe webhook: the Stripe-Signature header is t=<seconds>,v1=<hex HMAC of "t.body">; events older than five minutes are refused.
+  async function stripeWebhook(req, res) {
+    if (!store || !STRIPE_HOOK) { res.writeHead(404, SECURITY); return res.end(); }
+    let raw; try { raw = await readRaw(req); } catch { res.writeHead(413, SECURITY); return res.end(); }
+    const parts = String(req.headers['stripe-signature'] || '').split(',').map(x => x.trim().split('='));
+    const ts = String((parts.find(x => x[0] === 't') || [])[1] || ''), t = /^\d{1,12}$/.test(ts) ? Number(ts) : 0, sigs = parts.filter(x => x[0] === 'v1').map(x => x[1] || '');
+    const want = crypto.createHmac('sha256', STRIPE_HOOK).update(`${ts}.`).update(raw).digest('hex');
+    if (!(t > 0) || Math.abs(Date.now() / 1000 - t) > 300 || !sigs.some(x => safeEq(want, x))) { log('webhook_rejected', { provider: 'stripe' }); res.writeHead(400, SECURITY); return res.end(); }
+    let evt; try { evt = JSON.parse(raw.toString('utf8')); } catch { res.writeHead(400, SECURITY); return res.end(); }
+    const s = evt.data && evt.data.object;
+    if (s && s.object === 'checkout.session' && typeof s.id === 'string') {
+      const o = await store.orderByRzp(s.id);
+      if (evt.type === 'checkout.session.completed' || evt.type === 'checkout.session.async_payment_succeeded') {
+        const v = o && stripePaid({ ok: true, data: s }, o);
+        if (v && v.ok) await settle(o, v.payment, 'webhook');
+        else log('webhook_ignored', { event: evt.type, known: !!o, reason: v ? v.reason : null });
+      } else if (evt.type === 'checkout.session.expired' && o && o.status === 'pending') {
+        // The payment page timed out unpaid: release the reservation now rather than at the end of the hold.
+        if (await store.setStatus(o.id, 'cancelled', { from: 'pending', note: 'payment page expired' })) await store.logOrder(o.id, 'expired');
+      }
+    }
+    res.writeHead(200, SECURITY); res.end();
   }
 
   const rzpAuth = () => ({ Authorization: 'Basic ' + Buffer.from(RZP_ID + ':' + RZP_SECRET).toString('base64') });
@@ -449,7 +543,33 @@ export async function createShop(ctx) {
 
   /* ---------- admin API ---------- */
   const adminOrder = async o => ({ ...o, productName: (cfg.byId[o.product] || {}).name || o.product, partner: o.partner_id ? ((await store.partner(o.partner_id)) || {}).name : null });
-  const settingsView = () => ({ visible: !!cfg.visible, checkout: !!cfg.enabled, join: !!P.open, shipDays: cfg.shipDays ?? null, returnDays: cfg.returnDays ?? null,
+  // The setup checklist on /admin/settings: what is connected, and how to connect the rest. Never shows a secret, only whether it is set.
+  const SITE = CANONICAL.origin;
+  const setup = () => [
+    { id: 'storage', title: 'Order storage (Railway Postgres)', done: !!store, steps: ['Connected through DATABASE_URL on the website service. Backups: Railway → Postgres → Backups.'] },
+    { id: 'stripe', title: 'Stripe payments' + (PROVIDER === 'stripe' ? ` (in use, ${MODE} mode)` : ''), done: stripeKeys && !!STRIPE_HOOK, optional: PROVIDER === 'razorpay', vars: ['STRIPE_SECRET_KEY', 'STRIPE_WEBHOOK_SECRET'],
+      have: { STRIPE_SECRET_KEY: stripeKeys, STRIPE_WEBHOOK_SECRET: !!STRIPE_HOOK },
+      steps: ['Stripe Dashboard → Developers → API keys. Start in test mode and copy the Secret key (sk_test_…).',
+        'Railway → website service → Variables → New variable: STRIPE_SECRET_KEY = that key. Never paste keys into chats or emails.',
+        `Stripe → Developers → Webhooks → Add endpoint: ${SITE}/api/shop/stripe-webhook, with the events checkout.session.completed, checkout.session.async_payment_succeeded and checkout.session.expired.`,
+        'Copy that endpoint’s Signing secret (whsec_…) into Railway as STRIPE_WEBHOOK_SECRET. Railway redeploys by itself.',
+        'Check that your Stripe account can take payments in INR from Indian buyers (Settings → Payment methods).'] },
+    { id: 'razorpay', title: 'Razorpay payments' + (PROVIDER === 'razorpay' ? ` (in use, ${MODE} mode)` : ' (optional, after Razorpay approves the account)'), done: rzpKeys && !!RZP_HOOK, optional: PROVIDER !== 'razorpay', vars: ['RAZORPAY_KEY_ID', 'RAZORPAY_KEY_SECRET', 'RAZORPAY_WEBHOOK_SECRET'],
+      have: { RAZORPAY_KEY_ID: !!RZP_ID, RAZORPAY_KEY_SECRET: !!RZP_SECRET, RAZORPAY_WEBHOOK_SECRET: !!RZP_HOOK },
+      steps: ['Apply at razorpay.com. Razorpay reviews the site: the shop pages and the shop terms must be public, so set the terms numbers below first.',
+        'Once approved: Razorpay Dashboard → Account & Settings → API Keys → generate test keys (rzp_test_…).',
+        'Railway → website service → Variables: RAZORPAY_KEY_ID and RAZORPAY_KEY_SECRET.',
+        `Razorpay → Webhooks → Add: ${SITE}/api/shop/webhook, events payment.captured and order.paid, with a secret you choose; put the same secret in Railway as RAZORPAY_WEBHOOK_SECRET.`,
+        'Stripe is used while its key is set. To take payments with Razorpay instead, add PAYMENT_PROVIDER = razorpay in Railway.'] },
+    { id: 'prices', title: 'Prices and shipping', done: DIRECT.every(p => typeof p.price === 'number' && p.price >= 1 && typeof p.shipping === 'number' && p.shipping >= 0), steps: ['Fill in the Prices section below and save.'] },
+    { id: 'contents', title: 'Collector’s Box contents confirmed', done: DIRECT.every(p => !p.contents || p.contentsConfirmed), steps: ['Tick the confirmation under the Collector’s Box price once the list matches the real box.'] },
+    { id: 'terms', title: 'Shop terms numbers', done: termsReady(), steps: ['Set the days to dispatch and the days to report damage below. The terms page goes public once both are set.'] },
+    { id: 'test', title: 'A test order', done: null, steps: ['With test keys, open the shop preview (/book/buy) while signed in and buy the Hardcover.',
+      'Stripe test card: 4242 4242 4242 4242, any future date, any CVC. Razorpay shows its own test options.', 'Check the order in Orders, the two emails, and the letter page for a Collector’s Box.'] },
+    { id: 'live', title: 'Going live', done: payReady && MODE === 'live' && shopOn(), steps: ['Replace the test keys with live keys (sk_live_… or rzp_live_…) and add a live webhook with its own secret.',
+      'Then turn on Checkout above. Real orders start straight away.'] }
+  ];
+  const settingsView = () => ({ provider: PROVIDER, providerName: PROVIDER_NAME, setup: setup(), visible: !!cfg.visible, checkout: !!cfg.enabled, join: !!P.open, shipDays: cfg.shipDays ?? null, returnDays: cfg.returnDays ?? null,
     products: DIRECT.map(p => ({ id: p.id, name: p.name, price: p.price ?? null, shipping: p.shipping ?? null, contentsConfirmed: p.contents ? !!p.contentsConfirmed : null, contents: p.contents || null })),
     blockers: blockers(), selling: shopOn(), joinWorking: joinOpen(), storage: !!store, mode: MODE, previewPay });
   async function admin(req, res, url) {
@@ -460,7 +580,7 @@ export async function createShop(ctx) {
         const rows = await store.orders({ status: url.searchParams.get('status'), product: url.searchParams.get('product') });
         const direct = cfg.products.filter(x => x.kind === 'direct');
         const sold = await Promise.all(direct.map(x => store.unitsSold(x.id)));
-        return json(res, 200, { orders: await Promise.all(rows.map(adminOrder)), summary: Object.fromEntries(direct.map((x, i) => [x.id, { sold: sold[i], limit: x.limit || null }])), shopOn: shopOn(), payReady: previewPay || shopOn(), mode: MODE });
+        return json(res, 200, { orders: await Promise.all(rows.map(adminOrder)), summary: Object.fromEntries(direct.map((x, i) => [x.id, { sold: sold[i], limit: x.limit || null }])), shopOn: shopOn(), payReady: previewPay || shopOn(), mode: MODE, provider: PROVIDER_NAME });
       }
       if (p === 'order') { const o = await store.order(url.searchParams.get('id') || ''); if (!o) return json(res, 404, { error: 'Not found' });
         const [l, entries, outbox] = await Promise.all([store.letter(o.id), store.orderLog(o.id), store.outboxOf(o.id)]);
@@ -581,6 +701,7 @@ export async function createShop(ctx) {
       if (p === '/api/shop/config' && m === 'GET' && (store || showcase())) { await config(req, res); return true; }
       if (!store) { json(res, 503, { error: 'The shop is not available yet.' }); return true; }
       if (p === '/api/shop/webhook' && m === 'POST') { await webhook(req, res); return true; }
+      if (p === '/api/shop/stripe-webhook' && m === 'POST') { await stripeWebhook(req, res); return true; }
       if (p === '/api/shop/config' && m === 'GET') { await config(req, res); return true; }
       if (p === '/api/shop/order' && m === 'GET') { await orderGet(req, res, url); return true; }
       if (p.startsWith('/api/admin/')) { await admin(req, res, url); return true; }
@@ -625,5 +746,5 @@ export async function createShop(ctx) {
     const refresh = () => applySettings().catch(e => log('settings_refresh_error', { msg: String(e.message).slice(0, 160) }));
     setInterval(refresh, SETTINGS_MS).unref();
   }
-  return { handle, roleOf, isPartner, join, joinOpen, shopOn, payReady, state: () => ({ visible: showcase(), join: joinOpen(), store: !!store, payments: payReady, mode: MODE, webhook: !!RZP_HOOK, on: shopOn() }) };
+  return { handle, roleOf, isPartner, join, joinOpen, shopOn, payReady, state: () => ({ visible: showcase(), join: joinOpen(), store: !!store, provider: PROVIDER, payments: payReady, mode: MODE, webhook: !!HOOK, on: shopOn() }) };
 }
