@@ -839,6 +839,8 @@ if (process.getuid && process.getuid() === 0 && env('RAILWAY_RUN_UID') === '0') 
     if (!(Number.isInteger(uid) && uid > 0 && Number.isInteger(gid) && gid > 0)) throw new Error('RUN_AS_UID and RUN_AS_GID must be non-root ids');
     if (dir) {
       fs.mkdirSync(dir, { recursive: true });
+      // No part of the path may be a link: the real path must be the path as written.
+      if (fs.realpathSync(dir) !== dir) throw new Error('DATA_DIR must not contain links');
       // The folder itself must be a real directory, not a link to somewhere else; the check and the change use one open handle.
       const fd = fs.openSync(dir, fs.constants.O_RDONLY | fs.constants.O_DIRECTORY | fs.constants.O_NOFOLLOW);
       try { if (!fs.fstatSync(fd).isDirectory()) throw new Error('DATA_DIR is not a directory'); fs.fchownSync(fd, uid, gid); } finally { fs.closeSync(fd); }

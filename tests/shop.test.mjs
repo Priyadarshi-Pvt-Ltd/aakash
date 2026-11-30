@@ -604,6 +604,10 @@ test('server: the root handover never follows a link, at the data folder or at a
     assert.equal(r.status, 1, spelling); assert.match(r.stdout, /privileges_error/); assert.doesNotMatch(r.stdout, /"dropped":true/);
     assert.equal(fs.statSync(target).uid, 0, spelling);
   }
+  // a link higher up the path is refused too
+  fs.mkdirSync(path.join(target, 'inner'));
+  const up = run(path.join(base, 'data-link', 'inner')); assert.equal(up.status, 1); assert.match(up.stdout, /privileges_error/);
+  assert.equal(fs.statSync(path.join(target, 'inner')).uid, 0);
   // a store-file name that is a link to a file outside: neither the link nor its target changes owner
   const dir = path.join(base, 'data'); fs.mkdirSync(dir); const outside = path.join(base, 'outside.txt'); fs.writeFileSync(outside, 'x');
   for (const n of ['shop.sqlite', 'shop.sqlite-wal']) fs.symlinkSync(outside, path.join(dir, n));

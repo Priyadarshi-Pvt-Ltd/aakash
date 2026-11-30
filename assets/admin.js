@@ -284,7 +284,7 @@
     var save = function (body, st) { saveQ = saveQ.then(function () { return saveNow(body, st); }, function () { return saveNow(body, st); }); return saveQ; };
     var saveNow = function (body, st) {
       say(st, '', 'Saving…');
-      return api('/api/admin/settings', body).then(function (r) { if (r.ok) { say(st, 'success', 'Saved.'); renderS(r.j); } else { say(st, 'error', r.j.error || 'Could not save.'); api('/api/admin/settings').then(function (x) { if (x.ok) renderS(x.j); }); } });
+      return api('/api/admin/settings', body).then(function (r) { if (r.ok) { say(st, 'success', 'Saved.'); renderS(r.j); } else { say(st, 'error', r.j.error || 'Could not save.'); return api('/api/admin/settings').then(function (x) { if (x.ok) renderS(x.j); }); } });
     };
     as.addEventListener('change', function (e) { var k = e.target.getAttribute && e.target.getAttribute('data-set'); if (!k) return; var b = {}; b[k] = e.target.checked; save(b, sst); });
     as.addEventListener('click', function (e) { var b = e.target.closest('[data-set-all]'); if (!b) return; var on = b.getAttribute('data-set-all') === 'on'; save({ visible: on, join: on, checkout: on }, sst); });
