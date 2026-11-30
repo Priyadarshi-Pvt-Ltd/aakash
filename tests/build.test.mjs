@@ -1,6 +1,7 @@
 // Static generation, links, SEO metadata, privacy of the output, and analytics consistency.
 import { test, before } from 'node:test';
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
@@ -36,6 +37,29 @@ test('all internal links and assets resolve', () => {
     if (!fs.existsSync(path.join(DIST, p))) missing.push(`${r} → ${href}`);
   }
   assert.deepEqual(missing, []);
+});
+
+test('the author and developer use one favicon and the matching home-screen icons', () => {
+  const icon = html['/'].match(/<link rel="icon" href="([^" ]+favicon\.svg\?v=[0-9a-f]{8})"/)[1];
+  for (const route of ['/', '/developer']) {
+    assert.ok(html[route].includes(`rel="icon" href="${icon}"`), route);
+    assert.match(html[route], /href="\/assets\/img\/icon-32\.png\?v=[0-9a-f]{8}" sizes="32x32"/);
+    assert.match(html[route], /rel="apple-touch-icon" href="\/assets\/img\/icon-180\.png\?v=[0-9a-f]{8}" sizes="180x180"/);
+  }
+  assert.ok(html['/developer'].includes(`href="${icon}#ap"`), 'the developer mark uses the favicon geometry');
+  const manifest = JSON.parse(fs.readFileSync(path.join(DIST, 'site.webmanifest'), 'utf8'));
+  const expectedManifestIcons = [];
+  for (const size of [32, 180, 512]) {
+    const file = `icon-${size}.png`;
+    const png = fs.readFileSync(path.join(DIST, 'assets', 'img', file));
+    assert.equal(png.readUInt32BE(16), size, 'PNG width');
+    assert.equal(png.readUInt32BE(20), size, 'PNG height');
+    if (size !== 32) {
+      const version = createHash('sha1').update(png).digest('hex').slice(0, 8);
+      expectedManifestIcons.push({ src: `/assets/img/${file}?v=${version}`, sizes: `${size}x${size}`, type: 'image/png' });
+    }
+  }
+  assert.deepEqual(manifest.icons, expectedManifestIcons);
 });
 
 test('each page has a title, description, canonical URL and page-specific Open Graph tags', () => {

@@ -1,1 +1,10 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><rect width="64" height="64" rx="14" fill="#12141C"/><text x="32" y="43" font-family="Georgia,serif" font-size="30" font-weight="700" fill="#F2B35B" text-anchor="middle">AP</text></svg>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <defs>
+    <g id="ap" fill-rule="evenodd">
+      <path d="M8.4 47.8L20.25 16.2H26.85L38 47.8H31.65L29.1 40.15H17.45L14.7 47.8Z M19.25 34.8H27.35L23.45 23.15Z"/>
+      <path d="M37.5 16.2H46.3C53.2 16.2 57.3 20.3 57.3 26.45C57.3 32.55 53.2 36.55 46.3 36.55H43.5V47.8H37.5Z M43.5 21.55V31.25H46.1C49.7 31.25 51.35 29.55 51.35 26.45C51.35 23.3 49.7 21.55 46.1 21.55Z"/>
+    </g>
+  </defs>
+  <rect width="64" height="64" rx="13" fill="#12141C"/>
+  <use href="#ap" fill="#F2B35B"/>
+</svg>
