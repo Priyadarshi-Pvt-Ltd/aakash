@@ -1,12 +1,24 @@
 // Shop, collector's letters and partner programme, run against the real server in production mode with mocked
-// Razorpay, Resend and Turnstile, and a real SQLite file in a temporary DATA_DIR.
+// Razorpay, Resend and Turnstile, and a real Postgres schema (TEST_DATABASE_URL; DATA_DIR names a schema that outlives restarts).
 import { test, before, after, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { startMocks, startServer, build, ROOT } from './helpers.mjs';
+import net from 'node:net';
+import pg from 'pg';
+import { startMocks, startServer, build, ROOT, TEST_DB, dbName, dropSchema } from './helpers.mjs';
+import { openStore } from '../src/store.mjs';
+import { createShop, loadShopConfig } from '../src/shop.mjs';
+
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+// State-based waiting for the race tests: how many database sessions are waiting on the session `pid`, and a bounded poll for a condition.
+const blockedBy = async (mon, pid) => { await mon.query('SELECT pg_stat_clear_snapshot()'); // a connection inside a transaction would otherwise keep reading its first snapshot
+  // waiting on `pid` directly, or queued behind something that is (a second waiter for the same row waits for the first)
+  return Number((await mon.query(`WITH RECURSIVE w(pid) AS (SELECT pid FROM pg_stat_activity WHERE $1 = ANY(pg_blocking_pids(pid))
+    UNION SELECT a.pid FROM pg_stat_activity a JOIN w ON w.pid = ANY(pg_blocking_pids(a.pid))) SELECT count(*) AS n FROM w`, [pid])).rows[0].n); };
+async function until(fn, what, ms = 8000) { const t0 = Date.now(); while (!(await fn())) { if (Date.now() - t0 > ms) assert.fail('timed out waiting for ' + what); await sleep(25); } }
 
 const AUTH_SECRET = 'test-auth-secret-0123456789abcdefghijklmnop', KEY_SECRET = 'rzp_test_secret', HOOK_SECRET = 'rzp_hook_secret';
 const ORIGIN = 'https://aakashpriyadarshi.com', ADMIN = 'author@aakashpriyadarshi.com';
@@ -192,7 +204,13 @@ test('letters: optional reply, generic when skipped, private copy on request, an
   assert.equal((await pack({ replyVersion: d.j.replyVersion })).status, 409, 'Aakash confirms packing the reply');
   await save({ mode: 'reply', body: text + '\nOne more thought.' });
   assert.equal((await pack({ replyVersion: d.j.replyVersion, replyIncluded: true })).status, 409, 'packing a reply to an outdated letter is refused');
-  assert.equal((await pack({ replyVersion: (await read()).j.replyVersion, replyIncluded: true })).status, 200);
+  const current = (await read()).j.replyVersion;
+  const [packing, editing] = await Promise.all([
+    pack({ replyVersion: current, replyIncluded: true }),
+    save({ mode: 'reply', body: text + '\nA final thought.' })
+  ]);
+  assert.deepEqual([packing.status, editing.status].sort(), [200, 409], 'a letter edit and packing on the old letter cannot both succeed');
+  if (editing.status === 200) assert.equal((await pack({ replyVersion: (await read()).j.replyVersion, replyIncluded: true })).status, 200);
   assert.equal((await save({ mode: 'generic' })).status, 409);
   assert.equal((await call('GET', `/api/shop/order?o=${o.order}&k=${o.access}`)).j.letter.open, false);
 });
@@ -281,7 +299,7 @@ test('partners: applications need Turnstile, reach the author, and can be declin
   assert.equal((await call('GET', '/api/admin/partners', undefined, { cookie: ADMIN_COOKIE() })).j.applications.find(x => x.id === a.id).status, 'declined');
 });
 
-test('shop: orders survive a restart (SQLite in DATA_DIR)', async () => {
+test('shop: orders survive a restart (they are in the database, not in the server)', async () => {
   const o = await buy({ email: 'durable@example.com' });
   await srv.stop(); srv = await startServer(env());
   const v = await call('GET', `/api/shop/order?o=${o.order}&k=${o.access}`);
@@ -395,15 +413,15 @@ test('shop: live keys make the admin preview read-only; no webhook secret keeps 
   } finally { await liveSame.stop(); }
 });
 
-test('shop: a damaged database never takes the site down', async () => {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ap-shop-bad-'));
-  fs.writeFileSync(path.join(dir, 'shop.sqlite'), 'this is not a database'.repeat(100));
-  const bad = await startServer(env({ DATA_DIR: dir }));
+test('shop: an unreachable database never takes the site down, and its password is never logged', async () => {
+  const bad = await startServer(env({ DATABASE_URL: 'postgres://shopuser:s3cr3t-pw-9@127.0.0.1:1/none', DATABASE_CONNECT_DELAYS_MS: '0,50', DATA_DIR: undefined }));
   try {
     assert.equal((await fetch(bad.url + '/')).status, 200);
     assert.equal((await (await fetch(bad.url + '/api/shop/config')).json()).on, false);
-    assert.ok(bad.logs.some(l => l.type === 'store_unavailable' && l.reason === 'open_failed'));
-    assert.equal(fs.readFileSync(path.join(dir, 'shop.sqlite'), 'utf8').startsWith('this is not'), true, 'the file is left alone');
+    assert.equal(bad.logs.filter(l => l.type === 'store_connect_retry').length, 2, 'it tried again before giving up');
+    assert.ok(bad.logs.some(l => l.type === 'store_unavailable' && l.reason === 'connect_failed'));
+    assert.doesNotMatch(JSON.stringify(bad.logs), /s3cr3t-pw-9/);
+    assert.equal((await fetch(bad.url + '/api/shop/checkout', { method: 'POST', headers: { 'Content-Type': 'application/json', Origin: ORIGIN }, body: '{}' })).status, 503);
   } finally { await bad.stop(); }
 });
 
@@ -453,25 +471,51 @@ test('shop: "Send now" is attempted even while another delivery is in flight', a
   assert.equal(r.status, 200); assert.ok(r.j.outbox.find(x => x.kind === 'paid_buyer').sent_at, 'sent, not skipped');
 });
 
-test('store: a database from an earlier version is upgraded in place', async () => {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ap-shop-old-'));
-  const { DatabaseSync } = await import('node:sqlite');
-  const old = new DatabaseSync(path.join(dir, 'shop.sqlite'));
-  old.exec(`CREATE TABLE orders (id TEXT PRIMARY KEY, access TEXT NOT NULL, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL, status TEXT NOT NULL, product TEXT NOT NULL, qty INTEGER NOT NULL,
-    unit_paise INTEGER NOT NULL, subtotal_paise INTEGER NOT NULL, discount_paise INTEGER NOT NULL DEFAULT 0, shipping_paise INTEGER NOT NULL DEFAULT 0, total_paise INTEGER NOT NULL,
-    coupon TEXT, partner_id INTEGER, commission_paise INTEGER NOT NULL DEFAULT 0, name TEXT NOT NULL, email TEXT NOT NULL, phone TEXT NOT NULL, addr1 TEXT NOT NULL, addr2 TEXT, city TEXT NOT NULL,
-    state TEXT NOT NULL, pincode TEXT NOT NULL, country TEXT NOT NULL, rzp_order TEXT UNIQUE, rzp_payment TEXT, paid_at INTEGER, packed_at INTEGER, shipped_at INTEGER, delivered_at INTEGER, cancelled_at INTEGER,
-    courier TEXT, tracking TEXT, edition_no INTEGER, note TEXT);
-    CREATE TABLE partners (id INTEGER PRIMARY KEY, email TEXT NOT NULL UNIQUE, name TEXT NOT NULL, handle TEXT, active INTEGER NOT NULL DEFAULT 1, discount_pct INTEGER NOT NULL, commission_pct INTEGER NOT NULL, max_codes INTEGER NOT NULL DEFAULT 3, created_at INTEGER NOT NULL);
-    CREATE TABLE payouts (id INTEGER PRIMARY KEY, partner_id INTEGER NOT NULL REFERENCES partners(id), amount_paise INTEGER NOT NULL, note TEXT, at INTEGER NOT NULL);
-    INSERT INTO partners (email, name, discount_pct, commission_pct, created_at) VALUES ('old@example.com', 'Old Partner', 10, 10, 1);
-    INSERT INTO payouts (partner_id, amount_paise, note, at) VALUES (1, 500, 'old', 1);`);
-  old.close();
-  const up = await startServer(env({ DATA_DIR: dir }));
+test('store: two servers starting together on one database both come up, and starting again changes nothing', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ap-shop-twin-'));
+  const [a, b] = await Promise.all([startServer(env({ DATA_DIR: dir })), startServer(env({ DATA_DIR: dir }))]);
   try {
-    const r = await (await fetch(up.url + '/api/admin/partners', { headers: { Cookie: sessionFor(ADMIN) } })).json();
-    assert.equal(r.partners.find(p => p.email === 'old@example.com').stats.paid_out, 500, 'old rows read as test mode');
-  } finally { await up.stop(); }
+    for (const x of [a, b]) assert.ok(x.logs.some(l => l.type === 'store' && l.state === 'ready'), 'ready');
+    const pa = await (await fetch(a.url + '/api/admin/settings', { headers: { Cookie: sessionFor(ADMIN) } })).json();
+    assert.equal(pa.storage, true);
+  } finally { await Promise.all([a.stop(), b.stop()]); }
+  const again = await startServer(env({ DATA_DIR: dir })); // the tables already exist
+  try { assert.ok(again.logs.some(l => l.type === 'store' && l.state === 'ready')); } finally { await again.stop(); }
+});
+
+test('shop: checkouts that arrive at the same moment cannot take more boxes than exist', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ap-shop-race-')), f = path.join(dir, 'shop.json');
+  const c = shopCfg(); c.products.find(p => p.id === 'collector').limit = 2; fs.writeFileSync(f, JSON.stringify(c));
+  const s2 = await startServer(env({ SHOP_CONFIG: f, DATA_DIR: dir })), prev = srv; srv = s2;
+  try {
+    const rs = await Promise.all(Array.from({ length: 8 }, (_, i) => call('POST', '/api/shop/checkout', buyer({ product: 'collector', email: `race${i}@example.com` }))));
+    assert.equal(rs.filter(r => r.status === 200).length, 2, JSON.stringify(rs.map(r => r.status)));
+    assert.ok(rs.filter(r => r.status !== 200).every(r => r.status === 409 && r.j.code === 'sold_out'));
+  } finally { srv = prev; await s2.stop(); }
+});
+
+test('shop: payments that arrive together get different box numbers; one order paid twice at once is paid once', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ap-shop-pay-')), f = path.join(dir, 'shop.json');
+  const c = shopCfg(); c.products.find(p => p.id === 'collector').limit = 3; fs.writeFileSync(f, JSON.stringify(c));
+  const s2 = await startServer(env({ SHOP_CONFIG: f, DATA_DIR: dir })), prev = srv; srv = s2;
+  try {
+    const orders = [];
+    for (let i = 0; i < 3; i++) { const o = (await call('POST', '/api/shop/checkout', buyer({ product: 'collector', email: `pay${i}@example.com` }))).j; assert.ok(o.order); orders.push(o); }
+    const confirm = o => { const pay = 'pay_' + crypto.randomBytes(5).toString('hex'); mocks.state.razorpay.payments.set(pay, { order_id: o.rzp.order_id, amount: o.rzp.amount, status: 'captured' });
+      return call('POST', '/api/shop/confirm', { order: o.order, access: o.access, razorpay_order_id: o.rzp.order_id, razorpay_payment_id: pay, razorpay_signature: sign(o.rzp.order_id, pay) }); };
+    const done = await Promise.all(orders.map(confirm));
+    assert.ok(done.every(r => r.status === 200), JSON.stringify(done.map(r => r.status)));
+    assert.deepEqual(done.map(r => r.j.edition).sort(), [1, 2, 3], 'no two boxes share a number');
+    // the browser and the webhook report the same payment at the same moment
+    const x = (await call('POST', '/api/shop/checkout', buyer({ email: 'twice@example.com' }))).j;
+    const pay = 'pay_' + crypto.randomBytes(5).toString('hex'); mocks.state.razorpay.payments.set(pay, { order_id: x.rzp.order_id, amount: x.rzp.amount, status: 'captured' });
+    const evt = JSON.stringify({ event: 'payment.captured', payload: { payment: { entity: { id: pay, order_id: x.rzp.order_id, amount: x.rzp.amount, status: 'captured' } } } });
+    const hook = () => fetch(srv.url + '/api/shop/webhook', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Razorpay-Signature': crypto.createHmac('sha256', HOOK_SECRET).update(evt).digest('hex') }, body: evt });
+    const rs = await Promise.all([call('POST', '/api/shop/confirm', { order: x.order, access: x.access, razorpay_order_id: x.rzp.order_id, razorpay_payment_id: pay, razorpay_signature: sign(x.rzp.order_id, pay) }), hook(), hook()]);
+    assert.ok(rs.every(r => r.status === 200 || r.status === 202));
+    const d = (await call('GET', `/api/admin/order?id=${x.order}`, undefined, { cookie: ADMIN_COOKIE() })).j;
+    assert.equal(d.log.filter(l => l.kind === 'paid').length, 1, 'paid once'); assert.equal(d.outbox.length, 2, 'one buyer email and one alert, not two of each');
+  } finally { srv = prev; await s2.stop(); }
 });
 
 test('showcase: the shop pages are public while checkout is off; the Collector’s Edition page lists every keepsake', async () => {
@@ -596,41 +640,154 @@ test('admin settings: switches, prices and terms apply at once, survive a restar
   } finally { srv = prev; await s2.stop(); }
 });
 
-test('server: started as root for a Railway volume, it hands the data folder to the app user and gives up root', { skip: !(process.getuid && process.getuid() === 0) }, async () => {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ap-shop-root-'));
-  fs.chmodSync(dir, 0o700);
-  const outside = path.join(os.tmpdir(), 'ap-outside-' + process.pid); fs.writeFileSync(outside, 'x'); fs.symlinkSync(outside, path.join(dir, 'link'));
-  const s2 = await startServer(env({ DATA_DIR: dir, RAILWAY_RUN_UID: '0', SHOP_CONFIG: '' })); // the repo's own config: readable by any user
-  try {
-    const drop = s2.logs.find(l => l.type === 'privileges');
-    assert.ok(drop && drop.dropped === true); assert.equal(drop.uid, 1000);
-    assert.equal(fs.statSync(dir).uid, 1000);
-    assert.equal(fs.lstatSync(path.join(dir, 'link')).uid, 0, 'links and other files in the folder are left alone'); assert.equal(fs.statSync(outside).uid, 0);
-    assert.ok(s2.logs.some(l => l.type === 'store' && l.state === 'ready'), 'the database opens as the app user');
-    assert.equal((await fetch(s2.url + '/')).status, 200);
-  } finally { await s2.stop(); }
+test('partners: codes requested at the same moment cannot go past the partner’s limit; odd input never causes a server error', async () => {
+  assert.equal((await call('POST', '/api/admin/partner', { name: 'Racer', email: 'racer@example.com', discount_pct: 10, commission_pct: 10, invite: false }, { cookie: ADMIN_COOKIE() })).status, 200);
+  const cookie = sessionFor('racer@example.com');
+  const rs = await Promise.all(['RACEONE', 'RACETWO', 'RACETHREE', 'RACEFOUR', 'RACEFIVE'].map(code => call('POST', '/api/partner/code', { code }, { cookie })));
+  assert.equal(rs.filter(r => r.status === 200).length, 3, JSON.stringify(rs.map(r => r.status)));
+  assert.ok(rs.filter(r => r.status !== 200).every(r => r.status === 400));
+  assert.equal((await call('GET', '/api/partner/me', undefined, { cookie })).j.codes.length, 3);
+  // values the database cannot hold are answered like any other bad input, not with a crash
+  const nul = await call('GET', '/api/shop/order?o=AP-%00X&k=abc'); assert.equal(nul.status, 404);
+  assert.equal((await call('POST', '/api/shop/confirm', { order: 'AP-\u0000X', access: 'a' })).status, 404);
+  const odd = await call('POST', '/api/admin/partner/update', { id: 'abc', active: false }, { cookie: ADMIN_COOKIE() }); assert.equal(odd.status, 404);
+  assert.equal((await call('POST', '/api/admin/payout', { partner_id: 'x', amount: 5 }, { cookie: ADMIN_COOKIE() })).status, 400);
+  const co = await call('POST', '/api/shop/checkout', buyer({ name: 'Nul\u0000Name', email: 'nul@example.com' }));
+  assert.ok(co.status === 200 || co.status === 400, 'a NUL character in a field is dropped or refused, never a 500: ' + co.status);
 });
 
-test('server: the root handover never follows a link, at the data folder or at a store file', { skip: !(process.getuid && process.getuid() === 0) }, async () => {
-  const { spawnSync } = await import('node:child_process');
-  const base = fs.mkdtempSync(path.join(os.tmpdir(), 'ap-shop-link-'));
-  const run = dir => spawnSync(process.execPath, [path.join(ROOT, 'src/server.mjs')], { cwd: ROOT, timeout: 6000, encoding: 'utf8', env: { ...process.env, ...env({ DATA_DIR: dir, RAILWAY_RUN_UID: '0', SHOP_CONFIG: '' }), PORT: String(20000 + Math.floor(Math.random() * 20000)), KIT_RECONCILE: 'off' } });
-  // DATA_DIR is a link to another folder: the server refuses to start and the target keeps its owner
-  const target = path.join(base, 'elsewhere'); fs.mkdirSync(target); fs.symlinkSync(target, path.join(base, 'data-link'));
-  for (const spelling of ['data-link', 'data-link/', 'data-link//']) {
-    const r = run(path.join(base, 'data-link') + spelling.slice('data-link'.length));
-    assert.equal(r.status, 1, spelling); assert.match(r.stdout, /privileges_error/); assert.doesNotMatch(r.stdout, /"dropped":true/);
-    assert.equal(fs.statSync(target).uid, 0, spelling);
-  }
-  // a link higher up the path is refused too
-  fs.mkdirSync(path.join(target, 'inner'));
-  const up = run(path.join(base, 'data-link', 'inner')); assert.equal(up.status, 1); assert.match(up.stdout, /privileges_error/);
-  assert.equal(fs.statSync(path.join(target, 'inner')).uid, 0);
-  // a store-file name that is a link to a file outside: neither the link nor its target changes owner
-  const dir = path.join(base, 'data'); fs.mkdirSync(dir); const outside = path.join(base, 'outside.txt'); fs.writeFileSync(outside, 'x');
-  for (const n of ['shop.sqlite', 'shop.sqlite-wal']) fs.symlinkSync(outside, path.join(dir, n));
-  run(dir);
-  for (const n of ['shop.sqlite', 'shop.sqlite-wal']) assert.equal(fs.lstatSync(path.join(dir, n)).uid, 0);
-  assert.equal(fs.statSync(outside).uid, 0);
-  fs.rmSync(base, { recursive: true, force: true });
+test('sign-in: one link confirmed several times at the same moment starts one session', async () => {
+  const email = 'twin-link@example.com';
+  assert.equal((await call('POST', '/api/admin/partner', { name: 'Twin Link', email, invite: false }, { cookie: ADMIN_COOKIE() })).status, 200);
+  assert.equal((await call('POST', '/api/auth/request', { email, turnstile: 'login:tok' })).status, 200);
+  const t = new URL(mocks.state.resend.sent.find(m => m.body.to[0] === email).body.text.match(/https:\/\/\S+\/login\/verify\?t=\S+/)[0]).searchParams.get('t');
+  const verify = () => fetch(srv.url + '/api/auth/verify', { method: 'POST', redirect: 'manual', headers: { 'Content-Type': 'application/x-www-form-urlencoded', Origin: ORIGIN, 'X-Real-IP': nextIp() }, body: new URLSearchParams({ t }).toString() });
+  // Hold the partners table so every request is parked at the "may this address sign in?" lookup, all having already seen the link unused.
+  const db = new pg.Client({ connectionString: TEST_DB, options: `-c search_path=${dbName(tmp)}` }); await db.connect();
+  let rs, all;
+  try {
+    const pid = (await db.query('SELECT pg_backend_pid() AS pid')).rows[0].pid;
+    await db.query('BEGIN'); await db.query('LOCK TABLE partners IN ACCESS EXCLUSIVE MODE');
+    all = Promise.all([verify(), verify(), verify()]);
+    await until(async () => await blockedBy(db, pid) >= 3, 'all three confirmations to reach the sign-in lookup'); // none is released before all are parked
+    await db.query('COMMIT');
+    rs = await all;
+  } finally { await db.query('ROLLBACK').catch(() => {}); await all?.catch(() => {}); await db.end(); }
+  assert.deepEqual(rs.map(r => r.status).sort(), [303, 400, 400], 'exactly one of them gets a session');
+});
+
+test('admin: two status changes sent at the same moment cannot both apply', async () => {
+  const o = await buy({ email: 'flip@example.com' });
+  const as = b => call('POST', '/api/admin/order', { id: o.order, ...b }, { cookie: ADMIN_COOKIE() });
+  assert.equal((await as({ status: 'packed' })).status, 200);
+  // Hold the order row: both requests read the order as "packed" (a plain read is not blocked), then both wait at their write.
+  const db = new pg.Client({ connectionString: TEST_DB, options: `-c search_path=${dbName(tmp)}` }); await db.connect();
+  let rs, both;
+  try {
+    const pid = (await db.query('SELECT pg_backend_pid() AS pid')).rows[0].pid;
+    await db.query('BEGIN'); await db.query('SELECT 1 FROM orders WHERE id = $1 FOR UPDATE', [o.order]);
+    both = Promise.all([as({ status: 'shipped', tracking: 'TRK1' }), as({ status: 'paid' })]);
+    await until(async () => await blockedBy(db, pid) >= 2, 'both requests to reach their write');
+    await db.query('COMMIT');
+    rs = await both;
+  } finally { await db.query('ROLLBACK').catch(() => {}); await both?.catch(() => {}); await db.end(); }
+  assert.equal(rs.filter(r => r.status === 200).length, 1, JSON.stringify(rs.map(r => r.status)));
+  assert.ok(rs.filter(r => r.status !== 200).every(r => r.status === 409), 'the other is told the order changed');
+  const d = (await call('GET', '/api/admin/order?id=' + o.order, undefined, { cookie: ADMIN_COOKIE() })).j;
+  assert.equal(!!d.outbox.find(x => x.kind === 'shipped'), d.order.status === 'shipped', 'a shipping email is queued only for an order that did ship');
+});
+
+test('store: a letter is saved only while the order is paid, even while the order is being packed at that moment', async () => {
+  const schema = dbName('letter-lock-' + Date.now() + Math.random());
+  const store = await openStore({ url: TEST_DB, schema, retryDelays: [0] });
+  const mon = new pg.Client({ connectionString: TEST_DB }); await mon.connect();
+  let release, packing, saving;
+  const go = new Promise(r => release = r);
+  try {
+    const mk = async id => { await store.insertOrder({ id, access: 'a', now: Date.now(), product: 'collector', qty: 1, unit: 1, subtotal: 1, discount: 0, shipping: 0, total: 1, commission: 0, name: 'N', email: 'n@example.com', phone: '1', addr1: 'a', city: 'c', state: 's', pincode: '1', country: 'India' });
+      await store.q("UPDATE orders SET status = 'paid' WHERE id = $1", [id]); };
+    await mk('AP-LOCKAA'); await mk('AP-LOCKBB');
+    assert.equal(await store.saveLetter('AP-LOCKBB', 'personal', 'Dear reader', false), true, 'saved while paid');
+    // the author's change to "packed" is under way: it holds the order until it commits
+    let pid; const held = new Promise(r => { packing = store.tx(async t => { pid = (await t.q('SELECT pg_backend_pid() AS pid')).rows[0].pid; await t.q('SELECT 1 FROM orders WHERE id = $1 FOR UPDATE', ['AP-LOCKAA']); r(); await go; await t.q("UPDATE orders SET status = 'packed' WHERE id = $1", ['AP-LOCKAA']); }); });
+    await held;
+    let done = false; saving = store.saveLetter('AP-LOCKAA', 'personal', 'Too late', false).then(r => { done = true; return r; });
+    await until(async () => await blockedBy(mon, pid) >= 1, 'the save to be waiting on the packing change');
+    assert.equal(done, false, 'the save waits for the status change instead of slipping past it');
+    release(); await packing;
+    assert.equal(await saving, false, 'the order is packed by the time the save looks, so nothing is written');
+    assert.equal(await store.letter('AP-LOCKAA'), undefined);
+  } finally { release(); await Promise.allSettled([packing, saving]); await mon.end(); await store.close(); await dropSchema(schema); }
+});
+
+test('store: a connection that stops answering after it is established cannot hold up start-up either', { timeout: 40000 }, async () => {
+  // A stand-in for the database that behaves normally for the first connection (schema preparation) and then, on every later
+  // connection, forwards the login and goes silent as soon as the first query arrives.
+  const real = new URL(TEST_DB); let conns = 0; const socks = new Set();
+  const proxy = net.createServer(client => {
+    const n = ++conns, up = net.connect(Number(real.port || 5432), real.hostname); let dead = false;
+    socks.add(client); socks.add(up);
+    client.on('data', d => { if (n > 1 && !dead && (d[0] === 0x51 || d[0] === 0x50)) dead = true; if (!dead) up.write(d); }); // 'Q' simple query, 'P' parse
+    up.on('data', d => { if (!dead) client.write(d); });
+    for (const x of [client, up]) x.on('error', () => {});
+    client.on('close', () => up.destroy()); up.on('close', () => client.destroy());
+  });
+  await new Promise(r => proxy.listen(0, '127.0.0.1', r));
+  const viaProxy = new URL(TEST_DB); viaProxy.hostname = '127.0.0.1'; viaProxy.port = String(proxy.address().port);
+  const schema = dbName('silent-' + Date.now() + Math.random()), logs = [], t0 = Date.now();
+  try {
+    const store = await openStore({ url: viaProxy.toString(), schema, retryDelays: [0], queryMs: 600, log: (type, o) => logs.push({ type, ...o }) });
+    assert.equal(store, null, 'gives up (the shop stays off)'); assert.ok(Date.now() - t0 < 15000, 'in seconds, not never');
+    assert.ok(logs.some(l => l.type === 'store_unavailable' && l.reason === 'connect_failed'));
+  } finally { for (const x of socks) x.destroy(); await new Promise(r => proxy.close(r)); await dropSchema(schema).catch(() => {}); }
+});
+
+test('store: a database that holds the schema lock cannot hold up start-up for ever', async () => {
+  const schema = dbName('prep-lock-' + Date.now() + Math.random());
+  const blocker = new pg.Client({ connectionString: TEST_DB }); await blocker.connect();
+  await blocker.query('SELECT pg_advisory_lock(hashtext($1))', ['ap-schema|' + schema]);
+  const logs = [], t0 = Date.now();
+  try {
+    const store = await openStore({ url: TEST_DB, schema, retryDelays: [0], prepareMs: 400, log: (type, o) => logs.push({ type, ...o }) });
+    assert.equal(store, null, 'gives up (the shop stays off)'); assert.ok(Date.now() - t0 < 10000, 'in a few seconds, not never');
+    assert.ok(logs.some(l => l.type === 'store_unavailable' && l.reason === 'connect_failed'));
+  } finally { await blocker.end(); await dropSchema(schema).catch(() => {}); }
+});
+
+test('shop: if the first read of the saved settings fails, the shop starts off and the site still starts', async () => {
+  const logs = []; let closed = false;
+  const store = { settings: async () => { const e = new Error('connection terminated'); e.code = '57P01'; throw e; }, close: async () => { closed = true; }, setMode() {} };
+  const shop = await createShop({ cfg: loadShopConfig(ROOT), store, site: { book: {} }, IS_PROD: true, CANONICAL: { origin: ORIGIN }, SECURITY: {}, log: (type, o) => logs.push({ type, ...o }), env: (k, d = '') => d, ADMIN_EMAILS: new Set([ADMIN]) });
+  assert.equal(shop.state().store, false); assert.equal(shop.state().on, false); assert.equal(closed, true, 'the dead pool is closed');
+  assert.ok(logs.some(l => l.type === 'store_unavailable' && l.reason === 'settings_read_failed'));
+});
+
+test('shop: a change saved by another server process reaches this one within the refresh interval', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ap-shop-refresh-'));
+  const s2 = await startServer(env({ DATA_DIR: dir, SETTINGS_REFRESH_MS: 200 })), prev = srv; srv = s2;
+  const db = new pg.Client({ connectionString: TEST_DB, options: `-c search_path=${dbName(dir)}` });
+  try {
+    assert.equal((await call('GET', '/api/shop/config')).j.join, false);
+    await db.connect(); await db.query("INSERT INTO settings (key, value, updated_at) VALUES ('join', 'true', $1) ON CONFLICT (key) DO UPDATE SET value = 'true'", [Date.now()]);
+    let on = false; for (let i = 0; i < 40 && !on; i++) { await sleep(100); on = (await call('GET', '/api/shop/config')).j.join === true; }
+    assert.equal(on, true);
+  } finally { await db.end(); srv = prev; await s2.stop(); }
+});
+
+test('shop: an email whose send may already have been accepted is not sent again by itself after 20 hours; "Send now" releases it', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ap-shop-hold-'));
+  const s2 = await startServer(env({ DATA_DIR: dir, OUTBOX_RETRY_MS: 3600e3 })), prev = srv; srv = s2;
+  const db = new pg.Client({ connectionString: TEST_DB, options: `-c search_path=${dbName(dir)}` });
+  try {
+    mocks.state.resend.failTimes = 1000;
+    const o = await buy({ email: 'held@example.com' }); await sleep(700); // the first attempts fail and are pushed an hour out
+    await db.connect();
+    // as if the provider had accepted this one 21 hours ago and the record of it was lost
+    await db.query("UPDATE outbox SET last_status = -1, next_at = $1 WHERE order_id = $2 AND kind = 'paid_buyer'", [Date.now() - 21 * 3600e3 + 15 * 60e3, o.order]);
+    mocks.state.resend.failTimes = 0; await sleep(1200); // several passes (every 250 ms)
+    assert.equal(mocks.state.resend.sent.filter(m => m.body.to[0] === 'held@example.com').length, 0, 'not sent again by itself');
+    assert.equal(s2.logs.filter(l => l.type === 'outbox_needs_review' && l.order === o.order).length, 1, 'reported once');
+    const r = await call('POST', '/api/admin/outbox/retry', { id: o.order, kind: 'paid_buyer' }, { cookie: ADMIN_COOKIE() });
+    assert.equal(r.status, 200); assert.equal(mocks.state.resend.sent.filter(m => m.body.to[0] === 'held@example.com').length, 1, 'sent once the author asks');
+  } finally { await db.end(); srv = prev; await s2.stop(); }
 });

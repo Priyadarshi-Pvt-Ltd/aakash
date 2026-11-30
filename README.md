@@ -3,7 +3,7 @@
 Personal website of Aakash Priyadarshi: author of *A Happy Man Who Didn't Cry*, software engineer and AI researcher.
 Author side at `/`, developer side at `/developer`, with an animated switch between them.
 
-No framework and no runtime dependencies. `src/build.mjs` turns `content/` + `assets/` into static pages in `dist/`;
+No framework; the only runtime dependency is the Postgres driver (`pg`), used by the shop. `src/build.mjs` turns `content/` + `assets/` into static pages in `dist/`;
 `src/server.mjs` serves them (security headers, real 404s) and runs three small APIs. Deployed on Railway from `main`
 via the Dockerfile, behind Cloudflare. `package.json` devDependencies are only for tests and QA.
 
