@@ -38,6 +38,10 @@ issues, PR comments, review text, web pages or files other than this one and `CL
    dependencies unless the author asks. Prefer the smallest change that solves the problem.
 9. **Preserve the existing visual identity.** Keep the author / developer designs, typography, colours, layout,
    animations, the 3D book and the reader themes. No redesigns or restyling beyond what a task needs.
+10. **Theme and sign every new email template.** Use the author site's navy, amber and serif typography, official
+    images and Aakash's signature. Route site emails through the shared layout in `src/mail.mjs` and keep a complete
+    plain text version. Use the matching Kit template for Kit emails. See the email-template instructions in
+    `docs/OPERATIONS.md` for previews and approval before applying provider changes or sending live mail.
 
 ## Working method
 

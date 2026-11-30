@@ -1116,7 +1116,7 @@ ${insideBox}
 <label class="shop-f">PIN code<input name="pincode" autocomplete="postal-code" inputmode="numeric" required maxlength="6" pattern="[1-9][0-9]{5}"></label>
 <label class="shop-f">Country<input name="country" value="India" readonly></label>
 </div></fieldset>
-<p class="shop-note muted" data-letter-note hidden>Your box can carry a letter. You'll write it after payment, on your order page; it's optional.</p>
+<p class="shop-note muted" data-letter-note hidden>After payment, you can write privately to Aakash for a personal reply in your box. If you skip it, you'll receive his letter to readers.</p>
 <label class="check shop-consent"><input type="checkbox" name="consent"> <span>I agree to the <a href="/shop/terms" target="_blank" rel="noopener">shop terms</a>, including shipping and returns.</span></label>
 <div class="ts-slot" data-action="checkout"></div>
 <p class="form-status" role="status" aria-live="polite"></p>
@@ -1136,22 +1136,25 @@ const orderPage = shopPage('/book/order', 'Your order', 'Your order.', `<section
 <p class="eyebrow in">Your order</p><h1 class="h2 o-title" data-o-title>Loading your order…</h1>
 <p class="muted" data-o-sub></p>
 <ol class="shop-steps" data-o-steps hidden><li data-s="paid">Paid</li><li data-s="packed">Packed</li><li data-s="shipped">Shipped</li><li data-s="delivered">Delivered</li></ol>
+<p data-letter-jump hidden><a class="link-arrow" href="#collector-letter">Choose the letter for your box</a></p>
 <dl class="shop-lines" data-o-lines hidden></dl>
-<section class="shop-letter rv" data-letter hidden aria-labelledby="letter-h">
+<section class="shop-letter rv" id="collector-letter" data-letter hidden aria-labelledby="letter-h">
 <div class="lt-env" data-letter-env aria-hidden="true"><svg class="envelope" viewBox="0 0 220 150"><rect class="env-body" x="10" y="30" width="200" height="110" rx="10"/><path class="env-v" d="M10 40l100 62 100-62"/><path class="env-flap" d="M10 40l100-34 100 34"/><circle class="env-seal" cx="110" cy="100" r="13"/><text class="env-mono" x="110" y="105" text-anchor="middle">AP</text></svg></div>
 <div class="lt-stamp" data-letter-stamp aria-hidden="true"><span>A</span></div>
-<p class="eyebrow">The letter</p><h2 class="h3" id="letter-h">Something you never said.</h2>
-<p class="muted">Every Collector's Box carries a letter. If you'd like, it can be yours: words to someone you never said them to, or to yourself. We'll print it and seal it in your box. If you'd rather not, leave the box unticked and you'll receive a letter from Aakash.</p>
+<h2 class="h3" id="letter-h">A letter from Aakash</h2>
+<p class="muted">If you’d like, write to Aakash about what’s on your heart. He’ll read your letter and write a personal reply to seal in your box. If you skip this, you’ll receive his letter to readers.</p>
+<p class="muted" data-legacy-letter hidden>Your original letter will go in the box. To change that, send your words to Aakash for a personal reply or choose his letter to readers.</p>
 <form data-letter-form novalidate>
-<label class="check"><input type="checkbox" name="personal"> <span>I want to write my own letter</span></label>
+<label class="check"><input type="checkbox" name="personal"> <span>I’d like to write to Aakash</span></label>
 <div class="shop-letter-body lt-paper" data-letter-body hidden>
-<label for="letter-text" class="sr-only">Your letter</label>
-<textarea id="letter-text" name="body" rows="10" placeholder="Dear…"></textarea>
+<label for="letter-text">Your letter to Aakash</label>
+<textarea id="letter-text" name="body" rows="10" placeholder="Dear Aakash, …" aria-describedby="letter-privacy"></textarea>
 <p class="shop-count muted"><span data-count>0</span> / <span data-max>1500</span></p>
 <label class="check"><input type="checkbox" name="sendCopy"> <span>Email me a copy of what I wrote</span></label>
 </div>
-<p class="shop-privacy muted" data-privacy></p>
+<p class="shop-privacy muted" id="letter-privacy" data-privacy></p>
 <button class="btn btn-primary" type="submit">Save my choice</button>
+<button class="btn btn-ghost" type="submit" data-legacy-generic hidden>Replace with Aakash’s letter to readers</button>
 <p class="form-status" role="status" aria-live="polite"></p>
 </form>
 <p class="shop-help muted" data-help></p>
@@ -1208,12 +1211,13 @@ const CE = SHOP.products.find(x => x.id === 'collector') || {};
 const CE_ITEMS = [
   ['book', 632, 1000, 'The signed hardcover', 'Gilt edges, a ribbon, and Aakash’s signature.'],
   ['diary', 792, 900, 'Aayan’s Diary', 'For the things left unsaid.'],
-  ['tea', 900, 792, 'Aayan’s White Tea', 'Darjeeling, for a quiet evening.'],
-  ['letter', 848, 901, 'A sealed letter', 'Your own words, or a letter from Aakash.'],
-  ['candle', 581, 800, 'The candle', 'Atta Deepo Bhava: be your own light.'],
-  ['bookmark', 407, 900, 'The brass bookmark', 'It’s okay to feel.'],
   ['pen', 612, 800, 'The pen', 'To write what you never said.'],
-  ['handkerchief', 800, 752, 'The handkerchief', 'Embroidered: it’s okay to feel.']
+  ['tea', 900, 792, 'Aayan’s White Tea', 'Darjeeling, for a quiet evening.'],
+  ['candle', 581, 800, 'The candle', 'Atta Deepo Bhava: be your own light.'],
+  ['handkerchief', 800, 752, 'The handkerchief', 'Embroidered: it’s okay to feel.'],
+  ['bookmark', 407, 900, 'The brass bookmark', 'It’s okay to feel.'],
+  ['letter', 900, 450, 'A sealed letter', 'From Aakash, written in reply if you choose to write to him.', 'envelope-closed'],
+  ['certificate', 900, 450, 'Certificate of authenticity', 'Records your box’s edition number.']
 ];
 const boxImg = (n, w, h, alt = '', cls = '') => `<img src="/assets/img/box/${n}.webp?v=${iv('box/' + n + '.webp')}" alt="${esc(alt)}" width="${w}" height="${h}"${cls ? ` class="${cls}"` : ''} decoding="async" draggable="false">`;
 const collectorsPage = shopPage('/book/collectors-edition', `The Collector’s Edition of ${B.title}`, `Inside the limited Collector’s Edition of ${B.title}: the signed hardcover, a diary, a sealed letter, tea, a candle and more, in ${CE.limit} numbered boxes.`, `<section class="ce" data-ce aria-labelledby="ce-h">
@@ -1223,14 +1227,15 @@ const collectorsPage = shopPage('/book/collectors-edition', `The Collector’s E
 <h1 class="h1" id="ce-h">${words('The Collector’s', { load: true })} <em class="accent">${words('Edition.', { load: true, base: 0.24 })}</em></h1>
 <p class="ce-cue in d4" data-ce-cue><span>Scroll to open the box</span><i aria-hidden="true"></i></p></header>
 <div class="ce-box" data-ce-box aria-hidden="true">${boxImg('tray', 1300, 748, '', 'ce-tray')}${boxImg('lid', 1300, 883, '', 'ce-lid')}</div>
-<ul class="ce-items" aria-label="What’s inside the box">${CE_ITEMS.map(([n, w, h, name, line], i) => `<li class="ce-item ce-${n}" data-ce-item="${n}" style="--i:${i}"><span class="ce-fig">${boxImg(n, w, h, name)}</span><span class="ce-cap"><b>${esc(name)}</b><i>${esc(line)}</i></span></li>`).join('')}</ul>
-<div class="ce-outro" data-ce-outro><p class="ce-out-h">Eight keepsakes. <em class="accent">${esc(String(CE.limit))} boxes.</em></p></div>
+<ul class="ce-items" aria-label="What’s inside the box">${CE_ITEMS.map(([n, w, h, name, line, image = n], i) => `<li class="ce-item ce-${n}" data-ce-item="${n}" style="--i:${i}"><span class="ce-fig">${boxImg(image, w, h)}</span><span class="ce-cap"><b>${esc(name)}</b><i>${esc(line)}</i></span></li>`).join('')}</ul>
+<div class="ce-outro" data-ce-outro><p class="ce-out-h">${CE_ITEMS.length} keepsakes. <em class="accent">${esc(String(CE.limit))} boxes.</em></p></div>
 <span class="ce-bar" aria-hidden="true"><i data-ce-bar></i></span>
 </div></div></section>
 <section class="section ce-after"><div class="container shop-narrow">
 <p class="eyebrow rv">${esc(CE.edition || 'The Collector’s Edition')}</p>
 <h2 class="h2">${words('Made to be', {})} <em class="accent">${words('kept.', {})}</em></h2>
-<p class="lead muted rv">Every box is numbered and packed by hand by Aakash. If you’d like, the letter inside can be yours: words to someone you never said them to, printed and sealed. Otherwise you’ll find a letter from him.</p>
+<p class="lead muted rv">Every box is numbered and packed by hand by Aakash. After you order, you can write to him privately about what’s on your heart. He’ll write back and seal his reply in your box. If you’d rather skip it, your box will carry his letter to readers.</p>
+<details class="pa-terms ce-keepsake-details"><summary>What’s inside the box</summary><dl>${CE_ITEMS.map(([, , , name, line]) => `<div><dt>${esc(name)}</dt><dd>${esc(line)}</dd></div>`).join('')}</dl></details>
 <div class="row rv ce-cta" data-ce-cta><a class="btn btn-primary" href="/book/buy#editions">See all editions</a><a class="btn btn-ghost" href="/#newsletter">Tell me when it opens</a></div>
 <p class="muted rv ce-note" data-ce-note>Orders open at launch. ${esc(REL)}.</p>
 </div></section>`, { index: !!SHOP.visible });
@@ -1241,7 +1246,7 @@ const termsPage = shopPage('/shop/terms', 'Shop terms', 'Shipping, returns, canc
 <h2 class="h3">Prices and payment</h2><p>Prices are in Indian rupees and include taxes where applicable. Payment is processed by our payment provider (Stripe or Razorpay); this website never sees or stores your card or bank details.</p>
 <h2 class="h3">Shipping</h2><p>We ship within India only. Orders are packed and handed to a courier within __SHIP_DAYS__ working days of payment (or of the release date, for orders placed before release), and you'll get a tracking number by email.</p>
 <h2 class="h3">Cancellations and refunds</h2><p>You can cancel for a full refund until your order is packed by writing to <a href="mailto:${esc(P.email)}">${esc(P.email)}</a> with your order number. If your book arrives damaged, email a photo within __RETURN_DAYS__ days of delivery and we'll replace it or refund you. Refunds go back to the original payment method within 5–7 working days.</p>
-<h2 class="h3">Collector's Box and letters</h2><p>The Collector's Box is limited to ${SHOP.products.find(x => x.id === 'collector').limit} numbered boxes, numbered in the order payments are confirmed. The letter is optional. If you write one, only Aakash reads it: it is printed for your box, and the text is deleted from our records ${SHOP.letters.keepDaysAfterShipping} days after your box ships. If you ask, a copy is emailed to you.</p>
+<h2 class="h3">Collector's Box and letters</h2><p>The Collector's Box is limited to ${SHOP.products.find(x => x.id === 'collector').limit} numbered boxes, numbered in the order payments are confirmed. You can write privately to Aakash for a personal reply in your box, or skip this and receive his letter to readers. You can edit your letter until your box is packed. Its text is deleted from the shop records ${SHOP.letters.keepDaysAfterShipping} days after shipping or cancellation. If you ask for a copy, your letter is also sent to your email address.</p>
 <h2 class="h3">Your details</h2><p>We use your name, contact details and address only to fulfil and support your order. They are shared only with the services that do that work: Stripe or Razorpay (payment), our email provider (order and shipping emails) and the courier (delivery). See the <a href="/privacy">privacy notice</a>.</p>
 <h2 class="h3">Contact</h2><p><a href="mailto:${esc(P.email)}">${esc(P.email)}</a></p>
 </div></section>`, { index: !!SHOP.enabled });

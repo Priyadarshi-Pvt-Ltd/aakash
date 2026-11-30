@@ -193,6 +193,17 @@
   var ao = $('[data-adm-orders]');
   if (ao) {
     var filters = {}, dlg = $('[data-order-dialog]'), detail = $('[data-order-detail]');
+    var printLetter = function (id, body, signed) {
+      // Print only the selected letter. The reply draft stays in this dialog.
+      var w = window.open('', '_blank'); if (!w) return false;
+      w.opener = null;
+      w.document.write('<!doctype html><html lang="en"><meta charset="utf-8"><title>Letter ' + esc(id) + '</title>' +
+        '<body style="font:18px/1.65 Georgia,serif;color:#1e1d22;max-width:34em;margin:3em auto;padding:0 1em">' +
+        (signed ? '<p style="border-bottom:1px solid #a07a3f;padding-bottom:12px"><em>A Happy Man Who Didn’t Cry</em></p>' : '') +
+        '<div style="white-space:pre-wrap;overflow-wrap:anywhere">' + esc(body) + '</div>' +
+        (signed ? '<p>With gratitude,<br><em>Aakash Priyadarshi</em></p>' : '') + '</body></html>');
+      w.document.close(); w.focus(); w.print(); return true;
+    };
     var loadO = function () {
       var qs = Object.keys(filters).filter(function (k) { return filters[k]; }).map(function (k) { return k + '=' + encodeURIComponent(filters[k]); }).join('&');
       api('/api/admin/orders' + (qs ? '?' + qs : '')).then(function (r) {
@@ -210,12 +221,28 @@
       api('/api/admin/order?id=' + encodeURIComponent(id)).then(function (r) {
         if (!r.ok) return;
         var o = r.j.order, l = r.j.letter;
-        var letter = o.product !== 'collector' ? '' : '<h3 class="h3 adm-h">Letter</h3>' + (!l || l.mode !== 'personal' ? '<p>Generic letter from Aakash' + (l ? '' : ' (no choice made yet)') + '.</p>' : l.purged_at ? '<p class="muted">Deleted after shipping, as promised.</p>' : '<div class="adm-letter">' + esc(l.body) + '</div><div class="adm-row"><button class="btn btn-ghost" type="button" data-print-letter>Print letter</button></div>');
+        var isReply = l && l.mode === 'reply';
+        var needsReply = isReply && o.status === 'paid';
+        var letter = '';
+        if (o.product === 'collector') {
+          letter = '<h3 class="h3 adm-h">Letter for the box</h3>';
+          if (l && l.purged_at) letter += '<p class="muted">The reader’s letter has been deleted from the shop records.</p>';
+          else if (isReply) {
+            letter += '<p>Letter to Aakash from ' + esc(o.name) + '</p><div class="adm-letter">' + esc(l.body) + '</div>';
+            if (needsReply) letter += '<p class="muted">Write back by hand, or type your reply here to print on letterhead. Seal your reply in the box. Text entered here is cleared when you close or reopen the order.</p>' +
+              '<form class="adm-form" data-print-reply autocomplete="off"><label class="adm-label">Your personal reply<textarea class="adm-input" name="reply" rows="8" maxlength="6000" required></textarea></label><button class="btn btn-ghost" type="submit">Print personal reply</button><p class="form-status" role="status"></p></form>';
+          } else if (l && l.mode === 'personal') {
+            letter += '<p>This reader chose to include their own letter under the earlier offer.</p><div class="adm-letter">' + esc(l.body) + '</div><button class="btn btn-ghost" type="button" data-print-letter>Print reader’s letter</button>';
+          } else {
+            letter += '<p>Include your letter to readers.</p>' + (r.j.readerLetter ? '<button class="btn btn-ghost" type="button" data-print-letter>Print letter to readers</button>' : '');
+          }
+        }
         detail.innerHTML = '<div class="adm-dialog-head"><h2 class="h3">' + esc(o.id) + (o.edition_no ? ' · Box #' + esc(o.edition_no) : '') + '</h2><button class="btn btn-ghost" type="button" data-close>Close</button></div>' +
           '<p><span class="adm-pill s-' + esc(o.status) + '">' + esc(o.status) + '</span> ' + esc(o.productName) + ' × ' + esc(o.qty) + ' · ' + esc(inr(o.total_paise)) + (o.coupon ? ' · code ' + esc(o.coupon) + (o.partner ? ' (' + esc(o.partner) + ')' : '') : '') + '</p>' +
           '<div class="adm-addr"><p><strong>' + esc(o.name) + '</strong><br>' + esc(o.addr1) + (o.addr2 ? '<br>' + esc(o.addr2) : '') + '<br>' + esc(o.city) + ', ' + esc(o.state) + ' ' + esc(o.pincode) + '<br>' + esc(o.country) + '</p><p>' + esc(o.phone) + '<br>' + esc(o.email) + '</p><button class="btn btn-ghost" type="button" data-copy-addr>Copy address</button></div>' +
           letter +
           '<h3 class="h3 adm-h">Update</h3><form class="adm-form" data-status-form><label class="adm-label">Status<select class="adm-input" name="status"><option value="' + esc(o.status) + '">' + esc(o.status) + ' (now)</option>' + r.j.next.map(function (n) { return '<option>' + esc(n) + '</option>'; }).join('') + '</select></label>' +
+          (needsReply ? '<input type="hidden" name="replyVersion" value="' + esc(r.j.replyVersion) + '"><label class="check"><input type="checkbox" name="replyIncluded"> I included my personal reply in the box</label>' : '') +
           '<label class="adm-label">Courier<input class="adm-input" name="courier" value="' + esc(o.courier || '') + '" maxlength="60" placeholder="India Post, Delhivery…"></label><label class="adm-label">Tracking number<input class="adm-input" name="tracking" value="' + esc(o.tracking || '') + '" maxlength="80"></label>' +
           '<label class="adm-label">Private note<input class="adm-input" name="note" value="' + esc(o.note || '') + '" maxlength="500"></label><button class="btn btn-primary" type="submit">Save</button><p class="form-status" role="status" aria-live="polite"></p><p class="muted adm-note">Marking an order shipped emails the customer the tracking number.</p></form>' +
           '<h3 class="h3 adm-h">Emails</h3><ul class="adm-list" data-mails>' + (r.j.outbox || []).map(function (m) { return '<li>' + esc(m.kind.replace('_', ' ')) + ': ' + (m.sent_at ? 'sent ' + esc(when(m.sent_at)) : 'not sent yet (' + esc(m.attempts) + ' tries, retrying automatically) <button class="btn btn-ghost" type="button" data-retry-mail="' + esc(m.kind) + '">Send now</button>') + '</li>'; }).join('') + '</ul>' +
@@ -224,8 +251,14 @@
         detail.querySelector('[data-close]').onclick = function () { dlg.close(); };
         detail.querySelector('[data-copy-addr]').onclick = function (e) { copy(addr, e.target); };
         var pl = detail.querySelector('[data-print-letter]');
-        // A blank window we write into ourselves (noopener would return no handle); the opener link is cut before printing.
-        if (pl) pl.onclick = function () { var w = window.open('', '_blank'); if (!w) return; try { w.opener = null; } catch (e) {} w.document.write('<!doctype html><title>Letter ' + esc(o.id) + '</title><body style="font:18px/1.7 Georgia,serif;max-width:34em;margin:3em auto;white-space:pre-wrap">' + esc(l.body) + '</body>'); w.document.close(); w.focus(); w.print(); };
+        if (pl) pl.onclick = function () { var legacy = l && l.mode === 'personal'; printLetter(o.id, legacy ? l.body : r.j.readerLetter, !legacy); };
+        var replyForm = detail.querySelector('[data-print-reply]');
+        if (replyForm) replyForm.onsubmit = function (e) {
+          e.preventDefault();
+          var body = replyForm.elements.reply.value.trim(), st = replyForm.querySelector('.form-status');
+          if (!body) { say(st, 'error', 'Write your reply before printing.'); return; }
+          if (!printLetter(o.id, body, true)) say(st, 'error', 'Allow pop-ups for this page to print your reply.');
+        };
         // "Send now" refreshes only the email list, so unsaved edits in the form below are kept.
         var mailList = function (box) { return (box || []).map(function (m) { return '<li>' + esc(m.kind.replace('_', ' ')) + ': ' + (m.sent_at ? 'sent ' + esc(when(m.sent_at)) : 'not sent yet (' + esc(m.attempts) + ' tries, retrying automatically) <button class="btn btn-ghost" type="button" data-retry-mail="' + esc(m.kind) + '">Send now</button>') + '</li>'; }).join(''); };
         var mails = detail.querySelector('[data-mails]');
@@ -245,6 +278,7 @@
     $('[data-orders]').addEventListener('click', function (e) { var tr = e.target.closest('tr[data-id]'); if (tr) openOrder(tr.getAttribute('data-id')); });
     $('[data-orders]').addEventListener('keydown', function (e) { var tr = e.target.closest('tr[data-id]'); if (tr && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); openOrder(tr.getAttribute('data-id')); } });
     dlg.addEventListener('click', function (e) { if (e.target === dlg) dlg.close(); });
+    dlg.addEventListener('close', function () { detail.replaceChildren(); });
     loadO();
   }
 
