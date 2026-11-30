@@ -523,13 +523,40 @@ test('sign-in: editing the address while a code is being sent does not carry the
     await page.fill('#adm-email', email);
     await page.click('[data-auth-go="code"]');
     await page.click('[data-adm-code] .auth-btn');
-    await Promise.race([reached, new Promise((_, no) => setTimeout(() => no(new Error('no request to /api/auth/code within 15 s')), 15e3))]);
+    let timer; try { await Promise.race([reached, new Promise((_, no) => { timer = setTimeout(() => no(new Error('no request to /api/auth/code within 15 s')), 15e3); })]); } finally { clearTimeout(timer); }
     await page.fill('#adm-code-email', 'someone-else@example.com'); // changed while the code was on its way
     release();
     await page.waitForFunction(() => !document.querySelector('[data-adm-code] .auth-btn').disabled);
     assert.equal(await page.locator('[data-adm-setpw]').isVisible(), false, 'stays on the code form');
     assert.notEqual(await page.inputValue('#adm-set-email'), 'someone-else@example.com');
     assert.match(await page.textContent('[data-adm-code] .form-status'), /new address/, 'no stale "code sent" message beside the new address');
+    assert.deepEqual(errors, []);
+  } finally { await ctx?.close(); await s2.stop(); }
+});
+
+test('sign-in: leaving the code form while a code is being sent leaves no "sent" message for the next address', async () => {
+  const email = 'reopen-admin@example.com';
+  const s2 = await startServer({ ADMIN_EMAILS: email, AUTH_SECRET: SECRET, RESEND_API_KEY: 'r', RESEND_API_BASE: mocks.base + '/resend' });
+  let ctx = null; const errors = [];
+  try {
+    ctx = await browser.newContext(); const page = await ctx.newPage();
+    page.on('pageerror', e => { if (!/Transition was aborted because of invalid state/.test(String(e))) errors.push(String(e)); });
+    await page.route(/challenges\.cloudflare\.com|cloudflareinsights\.com/, r => r.abort());
+    let release; const held = new Promise(r => { release = r; }); let seen; const reached = new Promise(r => { seen = r; });
+    let done; const finished = new Promise(r => { done = r; });
+    await page.route('**/api/auth/code', async route => { seen(); await held; await route.continue(); done(); });
+    await page.goto(s2.url + '/login');
+    await page.fill('#adm-email', email);
+    await page.click('[data-auth-go="code"]');
+    await page.click('[data-adm-code] .auth-btn');
+    let timer; try { await Promise.race([reached, new Promise((_, no) => { timer = setTimeout(() => no(new Error('no request to /api/auth/code within 15 s')), 15e3); })]); } finally { clearTimeout(timer); }
+    await page.click('[data-adm-code] [data-auth-go="login"]'); // back to sign-in before the reply
+    release(); await finished;
+    await page.waitForFunction(() => !document.querySelector('[data-adm-code] .auth-btn').disabled);
+    await page.fill('#adm-email', 'other@example.com');
+    await page.click('[data-auth-go="code"]');
+    assert.equal(await page.inputValue('#adm-code-email'), 'other@example.com');
+    assert.equal((await page.textContent('[data-adm-code] .form-status')).trim(), '', 'no message from the earlier request');
     assert.deepEqual(errors, []);
   } finally { await ctx?.close(); await s2.stop(); }
 });

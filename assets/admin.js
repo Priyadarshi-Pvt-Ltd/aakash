@@ -28,6 +28,7 @@
       [login, codeForm, setForm].forEach(function (f) { f.hidden = f !== VIEWS[v][0]; });
       title.innerHTML = VIEWS[v][1]; lede.textContent = VIEWS[v][2];
       var f = VIEWS[v][0]; if (email) f.email.value = email;
+      var fs = f.querySelector('.form-status'); if (fs) { fs.dataset.state = ''; fs.textContent = ''; } // no message left over from an earlier visit
       (f.email.value ? (f.code || f.password || f.email) : f.email).focus();
     };
     doc.addEventListener('click', function (e) { var b = e.target.closest && e.target.closest('[data-auth-go]'); if (b) { e.preventDefault(); show(b.getAttribute('data-auth-go')); } });
