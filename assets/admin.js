@@ -67,8 +67,9 @@
       cts.get().then(function (tok) { return send(codeForm, '/api/auth/code', { email: email, turnstile: tok }, 'Sending…'); })
         .then(function (res) {
           codeBusy = false; cts.reset();
-          // Move on to the code step only if the person is still on this form (not if they went back meanwhile).
-          if (res && res.ok && !codeForm.hidden) { setForm.email.value = email; var msg = res.j.message; show('have-code'); var st = setForm.querySelector('.form-status'); st.dataset.state = 'success'; st.textContent = msg; }
+          // Move on to the code step only if the person is still on this form, with the address the code was sent to
+          // (not if they went back, or changed the address, while it was being sent).
+          if (res && res.ok && !codeForm.hidden && codeForm.email.value.trim() === email) { setForm.email.value = email; var msg = res.j.message; show('have-code'); var st = setForm.querySelector('.form-status'); st.dataset.state = 'success'; st.textContent = msg; }
         });
     });
     var setBusy = false;

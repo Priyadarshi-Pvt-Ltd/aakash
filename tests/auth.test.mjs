@@ -181,3 +181,20 @@ test('limits: login attempts per address and per IP, code emails per address; a 
   assert.equal(sent(), 3);
   await askCode(LIMA); assert.equal(sent(), 3, 'a fourth code within the hour is not sent');
 });
+
+test('fail closed: if the password versions can’t be read at start-up, no session is trusted, and public pages still work', async () => {
+  // A schema whose "accounts" can't be read (reading it fails), as if the database broke right after connecting.
+  const key = tmp + '-broken', schema = dbName(key);
+  const c = new pg.Client({ connectionString: TEST_DB }); await c.connect();
+  try { await c.query(`CREATE SCHEMA IF NOT EXISTS ${schema}`); await c.query(`CREATE OR REPLACE VIEW ${schema}.accounts AS SELECT 'x'::text AS email, ''::text AS pass_hash, (1 / 0)::bigint AS pass_changed_at, 0::bigint AS created_at`); }
+  finally { await c.end(); }
+  let s = null;
+  try {
+    s = await startServer({ NODE_ENV: 'production', EXTRA_HOSTS: '127.0.0.1:{PORT}', ALLOWED_ORIGINS: ORIGIN, ADMIN_EMAILS: ADMIN, AUTH_SECRET, DATA_DIR: key });
+    assert.ok(s.logs.some(l => JSON.stringify(l).includes('auth_versions_unavailable')), 'logged');
+    const valid = '__Host-ap_admin=' + sealAs('session', { e: ADMIN, x: Date.now() + 60e3, k: 's' });
+    const a = await fetch(s.url + '/admin', { headers: { Cookie: valid }, redirect: 'manual' });
+    assert.equal(a.status, 303); assert.equal(a.headers.get('location'), '/login', 'a valid-looking session is not trusted');
+    assert.equal((await fetch(s.url + '/', { redirect: 'manual' })).status, 200, 'public pages are unaffected');
+  } finally { await s?.stop(); await dropSchema(schema); }
+});

@@ -508,3 +508,27 @@ test('sign-in: set a password with the emailed code, then sign in with it, in a 
     assert.deepEqual(errors, []);
   } finally { await ctx?.close(); await s2.stop(); }
 });
+
+test('sign-in: editing the address while a code is being sent does not carry the edited address into the code step', async () => {
+  const email = 'bound-admin@example.com';
+  const s2 = await startServer({ ADMIN_EMAILS: email, AUTH_SECRET: SECRET, RESEND_API_KEY: 'r', RESEND_API_BASE: mocks.base + '/resend' });
+  let ctx = null; const errors = [];
+  try {
+    ctx = await browser.newContext(); const page = await ctx.newPage();
+    page.on('pageerror', e => { if (!/Transition was aborted because of invalid state/.test(String(e))) errors.push(String(e)); });
+    await page.route(/challenges\.cloudflare\.com|cloudflareinsights\.com/, r => r.abort());
+    let release; const held = new Promise(r => { release = r; }); let seen; const reached = new Promise(r => { seen = r; });
+    await page.route('**/api/auth/code', async route => { seen(); await held; await route.continue(); });
+    await page.goto(s2.url + '/login');
+    await page.fill('#adm-email', email);
+    await page.click('[data-auth-go="code"]');
+    await page.click('[data-adm-code] .auth-btn');
+    await reached;
+    await page.fill('#adm-code-email', 'someone-else@example.com'); // changed while the code was on its way
+    release();
+    await page.waitForFunction(() => !document.querySelector('[data-adm-code] .auth-btn').disabled);
+    assert.equal(await page.locator('[data-adm-setpw]').isVisible(), false, 'stays on the code form');
+    assert.notEqual(await page.inputValue('#adm-set-email'), 'someone-else@example.com');
+    assert.deepEqual(errors, []);
+  } finally { await ctx?.close(); await s2.stop(); }
+});
