@@ -146,12 +146,13 @@ Public identifiers in the repository (Turnstile site key, Kit form and tag ids) 
 
 ## 5a. Sign-in (`/login`) and the private admin area (`/admin`)
 
-- `/login` is the site's one sign-in page. Signed-out visits to `/admin/*` go there; signed-in visits to `/login` go to `/admin`.
+- `/login` is the site's sign-in page for admins and partners. Signed-out visits to `/admin/*` go there. Signed-in admins
+  go to `/admin` and signed-in partners go to `/partner`. The sign-in page links to `/partners` when joining or applications are open.
 - **Sign-in is an email address and a password** (admins in `ADMIN_EMAILS`, and active partners). Signing in sends no
   email, which keeps Resend's free monthly allowance for orders. Passwords are kept only as scrypt hashes in the
   `accounts` table (at least 10 characters); the sign-in form is protected by Turnstile (action `login`).
-- **Email is used only to prove an address**: a 6-digit code to set a password the first time ("First time, or forgot
-  it?"), to reset it, or to join the partner programme (`/partners`). Codes are stored only as an HMAC (`auth_codes`),
+- **Email is used only to prove an address**: a 6-digit code for **Set or reset your password**, or to join the partner
+  programme (`/partners`). Codes are stored only as an HMAC (`auth_codes`),
   last 10 minutes, allow 5 tries, work once, and the newest code replaces the last. The code form uses Turnstile action
   `reset`; joining uses `join`.
 - Setting or resetting a password signs out every other session for that address (sessions made before the change are

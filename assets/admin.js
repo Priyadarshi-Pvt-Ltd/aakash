@@ -18,20 +18,30 @@
     var lts = mount(login), cts = mount(codeForm);
     var title = doc.querySelector('[data-auth-title]'), lede = doc.querySelector('[data-auth-lede]');
     var VIEWS = {
-      login: [login, 'Welcome <em>back.</em>', 'Sign in with your email and password.'],
-      code: [codeForm, 'Set your <em>password.</em>', 'First time here, or forgot it? We’ll email you a 6-digit code to prove the address is yours.'],
-      'have-code': [setForm, 'Choose a <em>password.</em>', 'Enter the code from the email and your new password. You’ll be signed in straight away.']
+      login: [login, 'Partner sign in', 'Use the email address you joined with.'],
+      code: [codeForm, 'Get a code', 'Enter the email linked to your account to get a 6-digit code for setting or resetting your password.'],
+      'have-code': [setForm, 'Set your password', 'Enter the code from your email and choose a password. The code expires after 10 minutes.']
     };
     // One address across the three forms: whatever is typed in the form being left is carried into the next one.
     var show = function (v) {
       var email = ([login, codeForm, setForm].filter(function (f) { return !f.hidden; })[0] || login).email.value.trim();
       [login, codeForm, setForm].forEach(function (f) { f.hidden = f !== VIEWS[v][0]; });
-      title.innerHTML = VIEWS[v][1]; lede.textContent = VIEWS[v][2];
+      title.textContent = VIEWS[v][1]; lede.textContent = VIEWS[v][2];
       var f = VIEWS[v][0]; if (email) f.email.value = email;
       var fs = f.querySelector('.form-status'); if (fs) { fs.dataset.state = ''; fs.textContent = ''; } // no message left over from an earlier visit
       (f.email.value ? (f.code || f.password || f.email) : f.email).focus();
     };
     doc.addEventListener('click', function (e) { var b = e.target.closest && e.target.closest('[data-auth-go]'); if (b) { e.preventDefault(); show(b.getAttribute('data-auth-go')); } });
+    doc.querySelectorAll('[data-auth-reveal]').forEach(function (button) {
+      var password = doc.getElementById(button.getAttribute('aria-controls'));
+      button.hidden = false;
+      button.addEventListener('click', function () {
+        var reveal = password.type === 'password';
+        password.type = reveal ? 'text' : 'password';
+        button.textContent = reveal ? 'Hide' : 'Show';
+        button.setAttribute('aria-label', reveal ? 'Hide password' : 'Show password');
+      });
+    });
     var send = function (form, url, body, btnText) {
       var st = form.querySelector('.form-status'), btn = form.querySelector('button[type=submit]'), label = btn.textContent;
       btn.disabled = true; btn.textContent = btnText; st.dataset.state = ''; st.textContent = '';

@@ -993,51 +993,62 @@ const adminPage = (route, title, body, { signedIn = true } = {}) => page({
   body: `<header class="adm-bar"><div class="container adm-bar-in"><a class="adm-brand" href="/admin">Aakash Priyadarshi <span>Admin</span></a>${signedIn ? `<nav class="adm-nav" aria-label="Admin"><a href="/admin">Home</a><a href="/admin/orders">Orders</a><a href="/admin/partners">Partners</a><a href="/admin/settings">Settings</a><a href="/admin/signature">Email signature</a><form method="post" action="/api/auth/logout"><button type="submit" class="btn btn-ghost adm-out">Sign out</button></form></nav>` : '<a class="adm-back" href="/">Back to the website</a>'}</div></header>
 <div class="adm-main">${body}</div>${script('admin.js')}`
 });
-/* Sign-in pages (/login): one quiet, lamp-lit card in the site's own type and colours, no admin chrome. */
+/* The public sign-in page uses the same author identity as the book site. */
 const authPage = (route, title, body) => page({
   route, title, desc: 'Sign in to aakashpriyadarshi.com.', noindex: true, bare: true,
   body: `<div class="auth">
-<div class="auth-glow" aria-hidden="true"></div>
-<a class="auth-home" href="/"><span aria-hidden="true">←</span> aakashpriyadarshi.com</a>
+<a class="auth-home" href="/"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m11 5-7 7 7 7M5 12h15"/></svg> Back to the website</a>
+<div class="auth-shell">
+<aside class="auth-story">
+<div class="auth-story-copy">
+<a class="auth-brand" href="/"><img src="${brandAsset('author-portrait-seal.webp')}" width="64" height="64" alt=""><span>${esc(P.name)}</span></a>
+<div class="auth-story-intro"><h2>Share the book.</h2><p>Recommend <em>${esc(B.title)}</em> to your audience and track referrals, Collector’s Edition sales and commission in your partner dashboard.</p></div>
+</div>
+<div class="auth-art" style="--auth-art:url('${brandAsset('shop-unspoken-closed.webp')}')" aria-hidden="true"></div>
+</aside>
 <section class="auth-card">
-<a class="auth-mark" href="/" aria-label="Aakash Priyadarshi, home">AP</a>
 ${body}
 </section>
-<p class="auth-foot">Engineer by day, storyteller by night.</p>
+</div>
 </div>${script('admin.js')}`
 });
-const adminLogin = authPage('/login', 'Sign in', `<p class="eyebrow">Sign in</p>
-<h1 class="auth-title" data-auth-title>Welcome <em>back.</em></h1>
-<p class="auth-lede" data-auth-lede>Sign in with your email and password.</p>
+const adminLogin = authPage('/login', 'Sign in', `<h1 class="auth-title" data-auth-title>Partner sign in</h1>
+<p class="auth-lede" data-auth-lede>Use the email address you joined with.</p>
 <form class="auth-form" data-adm-login method="post" action="/login" novalidate>
 <label class="auth-label" for="adm-email">Email address</label>
-<input class="auth-input" id="adm-email" name="email" type="email" autocomplete="username" inputmode="email" required maxlength="254" placeholder="you@example.com">
-<div class="auth-label-row"><label class="auth-label" for="adm-pw">Password</label><button type="button" class="auth-link" data-auth-go="code">First time, or forgot it?</button></div>
-<input class="auth-input" id="adm-pw" name="password" type="password" autocomplete="current-password" required maxlength="800">
+<input class="auth-input" id="adm-email" name="email" type="email" autocomplete="username" inputmode="email" required maxlength="254">
+<label class="auth-label" for="adm-pw">Password</label>
+<div class="auth-password"><input class="auth-input" id="adm-pw" name="password" type="password" autocomplete="current-password" required maxlength="800"><button type="button" class="auth-reveal" aria-controls="adm-pw" aria-label="Show password" data-auth-reveal hidden>Show</button></div>
 <div class="ts-slot" data-action="login"></div>
 <button class="btn btn-primary auth-btn" type="submit" disabled>Sign in</button>
 <p class="form-status" role="status" aria-live="polite"></p>
+<p class="auth-alt"><button type="button" class="auth-link" data-auth-go="code">Set or reset your password</button></p>
 </form>
 <form class="auth-form" data-adm-code method="post" action="/login" novalidate hidden>
 <label class="auth-label" for="adm-code-email">Email address</label>
-<input class="auth-input" id="adm-code-email" name="email" type="email" autocomplete="email" inputmode="email" required maxlength="254" placeholder="you@example.com">
+<input class="auth-input" id="adm-code-email" name="email" type="email" autocomplete="email" inputmode="email" required maxlength="254">
 <div class="ts-slot" data-action="reset"></div>
 <button class="btn btn-primary auth-btn" type="submit" disabled>Email me a code</button>
 <p class="form-status" role="status" aria-live="polite"></p>
-<p class="auth-alt"><button type="button" class="auth-link" data-auth-go="have-code">I already have a code</button> · <button type="button" class="auth-link" data-auth-go="login">Back to sign in</button></p>
+<p class="auth-alt"><button type="button" class="auth-link" data-auth-go="have-code">I already have a code</button><button type="button" class="auth-link" data-auth-go="login">Back to sign in</button></p>
 </form>
 <form class="auth-form" data-adm-setpw method="post" action="/login" novalidate hidden>
 <label class="auth-label" for="adm-set-email">Email address</label>
 <input class="auth-input" id="adm-set-email" name="email" type="email" autocomplete="username" inputmode="email" required maxlength="254">
-<label class="auth-label" for="adm-set-code">6-digit code from the email</label>
+<label class="auth-label" for="adm-set-code">6-digit email code</label>
 <input class="auth-input" id="adm-set-code" name="code" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6}" maxlength="6" required>
-<label class="auth-label" for="adm-set-pw">New password <span class="muted">(at least 10 characters)</span></label>
-<input class="auth-input" id="adm-set-pw" name="password" type="password" autocomplete="new-password" minlength="10" maxlength="800" required>
+<label class="auth-label" for="adm-set-pw">New password</label>
+<div class="auth-password"><input class="auth-input" id="adm-set-pw" name="password" type="password" autocomplete="new-password" aria-describedby="adm-set-hint" minlength="10" maxlength="800" required><button type="button" class="auth-reveal" aria-controls="adm-set-pw" aria-label="Show password" data-auth-reveal hidden>Show</button></div>
+<p class="auth-hint" id="adm-set-hint">Use at least 10 characters.</p>
 <button class="btn btn-primary auth-btn" type="submit" disabled>Set password and sign in</button>
 <p class="form-status" role="status" aria-live="polite"></p>
-<p class="auth-alt"><button type="button" class="auth-link" data-auth-go="code">Send a new code</button> · <button type="button" class="auth-link" data-auth-go="login">Back to sign in</button></p>
+<p class="auth-alt"><button type="button" class="auth-link" data-auth-go="code">Send a new code</button><button type="button" class="auth-link" data-auth-go="login">Back to sign in</button></p>
 </form>
-<p class="auth-hint">Email is only used to send a code to set your password the first time, or to reset it.</p>${SHOP.visible && SHOP.partners.open ? '\n<p class="auth-join">New here? <a href="/partners">Join the partner programme</a> to get your own code and link.</p>' : ''}
+<section class="auth-join" data-auth-join hidden aria-labelledby="auth-join-title">
+<h2 id="auth-join-title">New to the programme?</h2>
+<p>Get a referral link and discount code for your audience.</p>
+<a class="auth-join-link" href="/partners">__PARTNER_ENTRY_LABEL__<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m13 5 7 7-7 7M4 12h15"/></svg></a>
+</section>
 <noscript><p class="auth-hint">JavaScript is needed to sign in.</p></noscript>`);
 const adminHome = adminPage('/admin', 'Admin', `<section class="container">
 <p class="eyebrow">Private</p><h1 class="h2">Admin</h1>

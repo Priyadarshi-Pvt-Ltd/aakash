@@ -559,6 +559,7 @@ test('partner programme: anyone can join, but only after confirming their email 
   try {
     { const ph = (await call('GET', '/partners')).text; assert.match(ph, /data-join/); assert.match(ph, /data-join-code/); assert.match(ph, /data-apply/, 'both forms are built; the page shows the one that is open now'); }
     assert.equal((await call('GET', '/api/shop/config')).j.join, true); assert.equal((await call('GET', '/api/shop/config')).j.apply, false);
+    assert.match((await call('GET', '/login')).text, /data-auth-join aria-labelledby="auth-join-title"[\s\S]*href="\/partners">Join as a partner/);
     // a long name in another script is kept with the code and used when the account is made
     const longName = '愛'.repeat(80);
     assert.equal((await call('POST', '/api/auth/join', { name: longName, email: 'cjk@example.com', handle: '読'.repeat(80), agree: true, turnstile: 'join:tok' })).status, 200);
@@ -592,6 +593,11 @@ test('partner programme: anyone can join, but only after confirming their email 
     // switched off from the admin: nobody new can join, and an unused code can't make an account
     await j({ email: 'late@example.com' }); const lateCode = codeOf('late@example.com');
     assert.equal((await call('POST', '/api/admin/settings', { join: false }, { cookie: ADMIN_COOKIE() })).j.join, false);
+    const applicationLogin = (await call('GET', '/login')).text;
+    assert.match(applicationLogin, /data-auth-join aria-labelledby="auth-join-title"[\s\S]*href="\/partners">Apply to join/);
+    await call('POST', '/api/admin/settings', { visible: false }, { cookie: ADMIN_COOKIE() });
+    assert.match((await call('GET', '/login')).text, /data-auth-join hidden/, 'closed signup has no visible link');
+    await call('POST', '/api/admin/settings', { visible: true }, { cookie: ADMIN_COOKIE() });
     assert.equal((await j({ email: 'new@example.com' })).status, 503);
     assert.equal((await call('POST', '/api/auth/password', { email: 'late@example.com', code: lateCode, password: PW })).status, 503);
     assert.equal((await call('GET', '/api/partner/me', undefined, { cookie })).status, 200, 'existing partners keep working');
