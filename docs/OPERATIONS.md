@@ -117,6 +117,7 @@ Values live in Railway → service `website` → Variables. Never commit them or
 | `PORT` | set by Railway | Listen port (8080) |
 | `ADMIN_EMAILS` | for the admin area | Comma-separated addresses that may sign in at `/login` (case-insensitive). Empty: sign-in is off |
 | `AUTH_SECRET` | for the admin area | At least 32 random characters; signs session cookies and the HMAC of emailed codes. Changing it signs everyone out (passwords stay) |
+| `PARTNER_PAYOUT_KEY` | for partner payout details | 32 random bytes encoded as 64 hexadecimal characters. Separate from `AUTH_SECRET`. Keep a secure recovery copy. Without it, payout setup is unavailable |
 | `DATABASE_URL` | for the shop | Connection string of the Railway Postgres database (orders, letters, partners, settings). Unset: the shop stays off. In Railway, reference the database service's private URL (`${{Postgres.DATABASE_URL}}`) |
 | `DATABASE_SCHEMA`, `DATABASE_CONNECT_DELAYS_MS` | tests only | Use a separate schema inside the database; override the start-up retry waits |
 | `STRIPE_SECRET_KEY` | for live Stripe payments | Live Stripe secret key (`sk_live_…`, or a restricted `rk_live_…` with Checkout Sessions write access). Used when `STRIPE_MODE` is `live`, or when no sandbox key is set. Server-side only |
@@ -189,6 +190,12 @@ Public identifiers in the repository (Turnstile site key, Kit form and tag ids) 
 > - **Partner commission:** no commission is recorded on a partner's own order (same mailbox, or signed in as that
 >   partner). That cannot catch a second address, so look at the buyer before paying: commission is only owed after
 >   delivery, and every payout is made by hand.
+> - **Partner payout details**: set `PARTNER_PAYOUT_KEY` in Railway to enable the form at `/partner`. The author can
+>   view the selected partner's details under `/admin/partners` → *Record a payout* → *View payment details*. Check
+>   the recipient in your bank or UPI app before sending. Settle against the gross commission in the payout ledger.
+>   If withholding applies, keep the gross, tax, net transfer and reference in your accounting records.
+>   Keep the encryption key securely alongside your recovery plan for the database. If the key is lost and cannot
+>   be restored, ask partners to save their payout details again with the replacement key.
 > - **Collector's Edition page:** item pictures are transparent WebP files in `assets/img/box/`; positions are in
 >   `assets/shop.js` (`WIDE` / `TALL`). With reduced motion or no JavaScript the same items show as a plain grid.
 

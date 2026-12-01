@@ -11,14 +11,14 @@ import { startMocks, startServer, build, ROOT, dbName, dropSchema } from './help
 import { keyRegistry } from '../src/keys.mjs';
 
 const AUTH_SECRET = 'test-auth-secret-0123456789abcdefghijklmnop', ORIGIN = 'https://aakashpriyadarshi.com', ADMIN = 'author@aakashpriyadarshi.com';
-const K = { kit: 'kit_good_key', resend: 're_good_key', ts: 'ts_good_secret', stest: 'sk_test_good0123', slive: 'sk_live_revoked0123', hook: 'whsec_keys_hook', rzpId: 'rzp_test_keyid', rzpSecret: 'rzp_secret_value' };
+const K = { kit: 'kit_good_key', resend: 're_good_key', ts: 'ts_good_secret', stest: 'sk_test_good0123', slive: 'sk_live_revoked0123', hook: 'whsec_keys_hook', rzpId: 'rzp_test_keyid', rzpSecret: 'rzp_secret_value', payout: crypto.randomBytes(32).toString('hex') };
 let mocks, tmp, ipn = 0;
 const servers = [];
 const env = extra => ({
   NODE_ENV: 'production', TRUST_PROXY: 'railway', EXTRA_HOSTS: '127.0.0.1:{PORT}', ALLOWED_ORIGINS: ORIGIN, ADMIN_EMAILS: ADMIN, AUTH_SECRET, DATA_DIR: tmp,
   KIT_API_KEY: K.kit, KIT_API_BASE: mocks.base + '/kit', RESEND_API_KEY: K.resend, RESEND_API_BASE: mocks.base + '/resend',
   TURNSTILE_SECRET: K.ts, TURNSTILE_VERIFY_URL: mocks.base + '/turnstile', TURNSTILE_HOSTNAMES: '127.0.0.1',
-  STRIPE_TEST_SECRET_KEY: K.stest, STRIPE_TEST_WEBHOOK_SECRET: K.hook, STRIPE_SECRET_KEY: K.slive, STRIPE_API_BASE: mocks.base + '/stripe', ...extra });
+  STRIPE_TEST_SECRET_KEY: K.stest, STRIPE_TEST_WEBHOOK_SECRET: K.hook, STRIPE_SECRET_KEY: K.slive, STRIPE_API_BASE: mocks.base + '/stripe', PARTNER_PAYOUT_KEY: K.payout, ...extra });
 const start = async extra => { const s = await startServer(env(extra)); servers.push(s); return s; };
 before(async () => { build(); tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'ap-keys-')); mocks = await startMocks(); });
 after(async () => { for (const s of servers) await s.stop(); await mocks?.close(); await dropSchema(dbName(tmp)); fs.rmSync(tmp, { recursive: true, force: true }); });
@@ -52,6 +52,7 @@ test('keys: each set key is checked against its service: HTTP 200 for a working 
   for (const id of ['kit', 'resend', 'turnstile', 'stripe-test']) { assert.equal(k[id].state, 'ok', id + ': ' + k[id].detail); assert.equal(k[id].http, 200, id); }
   assert.equal(k['stripe-live'].state, 'failed'); assert.equal(k['stripe-live'].http, 401, 'a revoked key shows Stripe’s answer');
   assert.equal(k.database.state, 'ok'); assert.equal(k.auth.state, 'ok');
+  assert.equal(k['partner-payout'].state, 'ok'); assert.equal(k['partner-payout'].http, null);
   assert.equal(k.razorpay.state, 'not_set'); assert.equal(k['razorpay-hook'].state, 'not_set');
   assert.equal(k['stripe-test-hook'].state, 'set'); assert.equal(k['stripe-live-hook'].state, 'not_set');
   // read-only: no email, no payment page, no subscriber change

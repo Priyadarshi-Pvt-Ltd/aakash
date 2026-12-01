@@ -21,6 +21,7 @@ const blockedBy = async (mon, pid) => { await mon.query('SELECT pg_stat_clear_sn
 async function until(fn, what, ms = 8000) { const t0 = Date.now(); while (!(await fn())) { if (Date.now() - t0 > ms) assert.fail('timed out waiting for ' + what); await sleep(25); } }
 
 const AUTH_SECRET = 'test-auth-secret-0123456789abcdefghijklmnop', KEY_SECRET = 'rzp_test_secret', HOOK_SECRET = 'rzp_hook_secret';
+const PAYOUT_KEY = crypto.randomBytes(32).toString('hex');
 const ORIGIN = 'https://aakashpriyadarshi.com', ADMIN = 'author@aakashpriyadarshi.com';
 let mocks, srv, ipn = 0, tmp, cfgFile, heldBox;
 const nextIp = () => `198.51.100.${(ipn++ % 250) + 1}`;
@@ -36,7 +37,7 @@ const env = extra => ({
   NODE_ENV: 'production', TRUST_PROXY: 'railway', EXTRA_HOSTS: '127.0.0.1:{PORT}', ALLOWED_ORIGINS: ORIGIN,
   RESEND_API_KEY: 'test-resend', RESEND_API_BASE: mocks.base + '/resend',
   TURNSTILE_SECRET: 'test-secret', TURNSTILE_VERIFY_URL: mocks.base + '/turnstile', TURNSTILE_HOSTNAMES: '127.0.0.1',
-  ADMIN_EMAILS: ADMIN, AUTH_SECRET, DATA_DIR: tmp, SHOP_CONFIG: cfgFile,
+  ADMIN_EMAILS: ADMIN, AUTH_SECRET, PARTNER_PAYOUT_KEY: PAYOUT_KEY, DATA_DIR: tmp, SHOP_CONFIG: cfgFile,
   RAZORPAY_KEY_ID: 'rzp_test_key', RAZORPAY_KEY_SECRET: KEY_SECRET, RAZORPAY_WEBHOOK_SECRET: HOOK_SECRET, RAZORPAY_API_BASE: mocks.base + '/razorpay',
   OUTBOX_RETRY_MS: 100, OUTBOX_INTERVAL_MS: 250, ...extra
 });
@@ -290,6 +291,52 @@ test('partners: added by the admin, sign in at /login, get codes and links, and 
   await call('POST', '/api/admin/partner/update', { id: pid, active: false }, { cookie: ADMIN_COOKIE() });
   assert.equal((await call('GET', '/api/partner/me', undefined, { cookie })).status, 401, 'a paused partner is signed out');
   assert.match((await call('POST', '/api/shop/quote', { product: 'hardcover', coupon: 'MEERA10' })).j.couponError, /isn’t valid/);
+});
+
+test('partner payout details are validated, encrypted, and revealed only to an admin', async () => {
+  const emails = ['bank-partner@example.com', 'upi-partner@example.com'];
+  for (const email of emails) assert.equal((await call('POST', '/api/admin/partner', { name: 'Payout Partner', email, invite: false }, { cookie: ADMIN_COOKIE() })).status, 200);
+  const payPath = '/api/partner/payout-details', adminCookie = ADMIN_COOKIE();
+  const owner = sessionFor(emails[0]), other = sessionFor(emails[1]);
+  const list = '/api/admin/partners';
+  const ids = (await call('GET', list, undefined, { cookie: adminCookie })).j.partners;
+  const [id, otherId] = emails.map(email => ids.find(p => p.email === email).id);
+  const reveal = `/api/admin/partner/payout-details?id=${id}`;
+  const bank = { method: 'bank', holder: 'Test Recipient', account: '001234567891', ifsc: 'TEST0123456' };
+  assert.equal((await call('POST', payPath, bank)).status, 401);
+  assert.equal((await call('POST', payPath, bank, { cookie: owner, origin: 'https://example.com' })).status, 403);
+  assert.equal((await call('POST', payPath, { ...bank, ifsc: 'bad' }, { cookie: owner })).status, 400);
+  assert.equal((await call('POST', payPath, { method: 'upi_number', upi: '1234' }, { cookie: owner })).status, 400);
+  assert.equal((await call('POST', payPath, { method: 'upi_id', upi: 'no-handle' }, { cookie: owner })).status, 400);
+  assert.equal((await call('GET', reveal, undefined, { cookie: adminCookie })).j.details, null);
+  const saved = await call('POST', payPath, { ...bank, ifsc: bank.ifsc.toLowerCase(), partner_id: otherId }, { cookie: owner });
+  assert.equal(saved.status, 200);
+  assert.deepEqual(saved.j, { payoutLabel: 'Bank account ending in 7891' });
+  for (const response of [saved, await call('GET', '/api/partner/me', undefined, { cookie: owner }), await call('GET', list, undefined, { cookie: adminCookie })]) {
+    for (const field of ['holder', 'account', 'ifsc']) assert.ok(!response.text.includes(bank[field]));
+  }
+  assert.equal((await call('GET', reveal, undefined, { cookie: other })).status, 401);
+  assert.equal((await call('GET', '/api/partner/me', undefined, { cookie: other })).j.payoutLabel, null);
+  const read = await call('GET', reveal, undefined, { cookie: adminCookie });
+  assert.deepEqual(read.j.details, bank);
+  assert.equal(read.headers.get('cache-control'), 'no-store');
+  const db = new pg.Client({ connectionString: TEST_DB, options: `-c search_path=${dbName(tmp)}` });
+  await db.connect();
+  try {
+    const row = (await db.query('SELECT encrypted_details FROM partner_payout_details WHERE partner_id = $1', [id])).rows[0];
+    const raw = Buffer.from(row.encrypted_details, 'base64url').toString('utf8');
+    for (const field of ['holder', 'account', 'ifsc']) assert.ok(!raw.includes(bank[field]));
+    await db.query('INSERT INTO partner_payout_details VALUES ($1, $2)', [otherId, row.encrypted_details]);
+    assert.equal((await call('GET', `/api/admin/partner/payout-details?id=${otherId}`, undefined, { cookie: adminCookie })).status, 409, 'ciphertext is bound to its partner');
+  } finally { await db.end(); }
+  for (const details of [{ method: 'upi_id', upi: 'partner.private@bank' }, { method: 'upi_number', upi: '9876543210' }]) {
+    const updated = await call('POST', payPath, details, { cookie: owner });
+    assert.equal(updated.status, 200);
+    assert.ok(!updated.text.includes(details.upi));
+    assert.deepEqual((await call('GET', reveal, undefined, { cookie: adminCookie })).j.details, details);
+  }
+  assert.deepEqual((await call('GET', '/api/partner/me', undefined, { cookie: owner })).j.payouts, [], 'saving a destination does not record a payout');
+  assert.equal(mocks.state.resend.sent.length, 0);
 });
 
 test('partners: applications need Turnstile, reach the author, and can be declined', async () => {

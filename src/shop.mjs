@@ -28,6 +28,10 @@ const randomId = () => 'AP-' + Array.from(crypto.randomBytes(6), b => 'ABCDEFGHJ
 const safeEq = (a, b) => { const x = Buffer.from(String(a)), y = Buffer.from(String(b)); return x.length === y.length && crypto.timingSafeEqual(x, y); };
 const phoneNorm = v => { const d = String(v).replace(/[\s\-()]/g, '').replace(/^(\+91|0091|91(?=\d{10}$)|0(?=\d{10}$))/, ''); return /^[6-9]\d{9}$/.test(d) ? '+91' + d : ''; };
 const csvCell = v => { let s = v === null || v === undefined ? '' : String(v); if (/^[=+\-@\t\r]/.test(s)) s = "'" + s; return /[",\n\r]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s; };
+const idOf = v => { const n = Number(v); return Number.isSafeInteger(n) && n > 0 ? n : 0; }; // 0 matches nothing
+const payoutAad = id => Buffer.from(`partner-payout-v1:${id}`);
+const payoutLabel = d => d.method === 'bank' ? `Bank account ending in ${d.account.slice(-4)}`
+  : d.method === 'upi_number' ? `UPI Number ending in ${d.upi.slice(-4)}` : `UPI ID ••••@${d.upi.split('@')[1]}`;
 
 // Two addresses that reach the same mailbox: case, +tags, and the dots Gmail ignores.
 export function sameMailbox(a, b) {
@@ -37,6 +41,8 @@ export function sameMailbox(a, b) {
 export async function createShop(ctx) {
   const { cfg, site, IS_PROD, CANONICAL, SECURITY, log, json, readJson, str, bool, num, fail, originOk, limited, clientIp, sendMail, turnstileOk, BOT_MSG, escHtml, sha, call, sendPrivate, sendNotFound, MAIL_TO } = ctx;
   let { store } = ctx;
+  const payoutKeyHex = ctx.env('PARTNER_PAYOUT_KEY');
+  const payoutKey = /^[a-f0-9]{64}$/i.test(payoutKeyHex) ? Buffer.from(payoutKeyHex, 'hex') : null;
   // The first read of the saved settings is part of start-up, not of the first request: if the database has gone away since it was
   // opened, the shop starts off (and says so) instead of the whole site failing to start.
   let boot = {};
@@ -610,11 +616,57 @@ export async function createShop(ctx) {
     return true;
   }
   /* ---------- partner (influencer) API ---------- */
+  function sealPayoutDetails(id, details) {
+    const iv = crypto.randomBytes(12);
+    const cipher = crypto.createCipheriv('aes-256-gcm', payoutKey, iv);
+    cipher.setAAD(payoutAad(id));
+    const body = Buffer.concat([cipher.update(JSON.stringify(details), 'utf8'), cipher.final()]);
+    return Buffer.concat([iv, cipher.getAuthTag(), body]).toString('base64url');
+  }
+  async function readPayoutDetails(id) {
+    const saved = await store.payoutDetails(id);
+    if (!saved) return { details: null };
+    try {
+      const bytes = Buffer.from(saved, 'base64url');
+      const decipher = crypto.createDecipheriv('aes-256-gcm', payoutKey, bytes.subarray(0, 12));
+      decipher.setAAD(payoutAad(id));
+      decipher.setAuthTag(bytes.subarray(12, 28));
+      const plain = Buffer.concat([decipher.update(bytes.subarray(28)), decipher.final()]);
+      return { details: JSON.parse(plain.toString('utf8')) };
+    } catch { return { unreadable: true }; }
+  }
+  async function partnerPayout(req, res) {
+    if (!originOk(req)) return json(res, 403, { error: 'Forbidden' });
+    const who = await whoOf(req);
+    if (!who || who.role !== 'partner') return json(res, 401, { error: 'Please sign in.' });
+    if (!payoutKey) return json(res, 503, { error: 'Payout details are temporarily unavailable.' });
+    let b;
+    try { b = await readJson(req, 2048); } catch (e) { return json(res, e.status || 400, { error: 'Invalid request.' }); }
+    const field = key => typeof b[key] === 'string' ? b[key].trim() : '';
+    const method = field('method');
+    let details;
+    if (method === 'bank') {
+      const holder = field('holder'), account = field('account'), ifsc = field('ifsc').toUpperCase();
+      if (!holder || holder.length > 120 || /[\p{Cc}\p{Cf}]/u.test(holder) || !/^\d{6,35}$/.test(account) || !/^[A-Z]{4}0[A-Z0-9]{6}$/.test(ifsc)) {
+        return json(res, 400, { error: 'Enter the account holder’s name, account number and 11-character IFSC.' });
+      }
+      details = { method, holder, account, ifsc };
+    } else if (method === 'upi_id' || method === 'upi_number') {
+      const upi = field('upi');
+      const shape = method === 'upi_id' ? /^[a-z0-9._-]+@[a-z0-9]+$/i : /^\d{8,10}$/;
+      if (upi.length > 100 || !shape.test(upi)) return json(res, 400, { error: method === 'upi_id' ? 'Enter a UPI ID like name@bank.' : 'Enter the 8–10 digit UPI Number registered in your UPI app.' });
+      details = { method, upi };
+    } else return json(res, 400, { error: 'Choose a payout method.' });
+    const pt = await store.partnerByEmail(who.email);
+    await store.savePayoutDetails(pt.id, sealPayoutDetails(pt.id, details));
+    return json(res, 200, { payoutLabel: payoutLabel(details) });
+  }
   async function partnerView(pt) {
-    const [codes, stats, orders, payouts] = await Promise.all([store.couponsOf(pt.id), store.partnerStats(pt.id), store.partnerOrders(pt.id), store.payouts(pt.id)]);
+    const [codes, stats, orders, payouts, payout] = await Promise.all([store.couponsOf(pt.id), store.partnerStats(pt.id), store.partnerOrders(pt.id), store.payouts(pt.id), payoutKey ? readPayoutDetails(pt.id) : {}]);
     return { name: pt.name, handle: pt.handle, email: pt.email, discountPct: pt.discount_pct, commissionPct: pt.commission_pct, maxCodes: pt.max_codes,
       codes: await Promise.all(codes.map(async c => ({ code: c.code, pct: c.pct, active: !!c.active, link: `${CANONICAL.origin}/r/${c.code}`, uses: await store.couponUses(c.code, Date.now() - HOLD) }))),
-      stats, orders: orders.map(o => ({ ...o, product: (cfg.byId[o.product] || {}).name || o.product })), payouts, shopOn: shopOn() };
+      stats, orders: orders.map(o => ({ ...o, product: (cfg.byId[o.product] || {}).name || o.product })), payouts, shopOn: shopOn(),
+      payoutDetailsEnabled: !!payoutKey, payoutLabel: payout.unreadable ? 'Please save your payout details again.' : payout.details ? payoutLabel(payout.details) : null };
   }
   async function partnerMe(req, res) {
     const who = await whoOf(req);
@@ -700,6 +752,14 @@ export async function createShop(ctx) {
         return res.end(body);
       }
       if (p === 'settings') return json(res, 200, settingsView());
+      if (p === 'partner/payout-details') {
+        if (!payoutKey) return json(res, 503, { error: 'Payout details are temporarily unavailable.' });
+        const pt = await store.partner(idOf(url.searchParams.get('id')));
+        if (!pt) return json(res, 404, { error: 'Partner not found.' });
+        const payout = await readPayoutDetails(pt.id);
+        if (payout.unreadable) return json(res, 409, { error: 'Ask the partner to save their payout details again.' });
+        return json(res, 200, { name: pt.name, details: payout.details });
+      }
       if (p === 'partners') {
         const list = await store.partners();
         const partners = await Promise.all(list.map(async pt => { const [stats, codes] = await Promise.all([store.partnerStats(pt.id), store.couponsOf(pt.id)]); return { ...pt, stats, codes }; }));
@@ -710,7 +770,6 @@ export async function createShop(ctx) {
     if (req.method !== 'POST') { res.writeHead(405, SECURITY); return res.end(); }
     if (!originOk(req)) return json(res, 403, { error: 'Forbidden' });
     let b; try { b = await readJson(req, 8192); } catch (e) { return json(res, e.status || 400, { error: 'Invalid request.' }); }
-    const idOf = v => { const n = Number(v); return Number.isSafeInteger(n) && n > 0 ? n : 0; }; // 0 matches nothing; a stray value never reaches the database as text
     const pct = (v, max) => { const n = Math.trunc(Number(v)); if (!Number.isFinite(n) || n < 0 || n > max) throw fail('bad_pct'); return n; };
     try {
       if (p === 'order') {
@@ -846,6 +905,7 @@ export async function createShop(ctx) {
       else if (p === '/api/shop/confirm') await confirm(req, res);
       else if (p === '/api/shop/letter') await letterSave(req, res);
       else if (p === '/api/partner/code') await partnerCode(req, res);
+      else if (p === '/api/partner/payout-details') await partnerPayout(req, res);
       else if (p === '/api/partners/apply') await apply(req, res);
       else json(res, 404, { error: 'Not found' });
       return true;
