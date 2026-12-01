@@ -33,6 +33,15 @@ Visitor ──► Cloudflare (DNS, proxy, WAF/bot features, edge rate-limit rule
   used (`journey.js` on /journey, `quotes-stack.js` on /quotes, `arch.js` on project pages with a demonstration).
   Motion (`assets/vendor/motion-14.14.0.min.js`, MIT, pinned, SHA-256 checked by a test) is loaded lazily by those
   modules and never when `prefers-reduced-motion` is set. Every enhanced page is complete without JavaScript.
+- **Keys in Railway (`src/keys.mjs`):** the one list of every key and secret the site reads from Railway. `/admin/settings`
+  → *Keys in Railway* shows, for each, whether it is set and (button *Check keys*) the HTTP status its service returns to
+  one harmless read-only request made with it: 200 means the key works. Secrets with no service to ask (webhook secrets,
+  `AUTH_SECRET`, `PREFS_SECRET`) show as set or not set. Values are never shown or logged.
+
+  **Rule for every new key:** any pull request that makes the site read a new key, token or secret from Railway also
+  adds it to `src/keys.mjs` in the same PR, with a read-only check whenever the service has one (a list or "who am I"
+  request; never one that sends, charges, creates or changes anything), and adds a test for it in `tests/keys.test.mjs`.
+  A test fails if a key the code reads is missing from the list.
 - **Visual identity:** the author / developer dual design, typography, palette, 3D book, reader themes. Preserve it;
   changes to the look need the author's request.
 
@@ -120,6 +129,7 @@ Values live in Railway → service `website` → Variables. Never commit them or
 | `RAZORPAY_KEY_ID` | for the shop (Razorpay) | Razorpay key id (`rzp_test_…` for test mode, `rzp_live_…` for live). The only Razorpay value the browser sees |
 | `RAZORPAY_KEY_SECRET` | for the shop (Razorpay) | Razorpay key secret. Server-side only: creates orders and verifies payment signatures |
 | `RAZORPAY_WEBHOOK_SECRET` | for the shop (Razorpay) | Secret of the Razorpay webhook (`https://aakashpriyadarshi.com/api/shop/webhook`, events `payment.captured` and `order.paid`). Settles payments if a buyer closes the tab before the browser confirms |
+| (all keys above) | | Listed with a live check on `/admin/settings` → *Keys in Railway* (`src/keys.mjs`). A new key must be added there too (see Architecture) |
 | `PREFS_SECRET` | optional | Signs preference links; defaults to a key derived from `KIT_API_KEY` |
 | `KIT_FORM_ID` | optional | Double opt-in form (default `10250837`) |
 | `KIT_TAGS` | optional | JSON map interest → tag id, overrides the built-in ids |

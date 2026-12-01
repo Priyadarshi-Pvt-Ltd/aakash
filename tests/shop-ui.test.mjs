@@ -560,3 +560,19 @@ test('sign-in: leaving the code form while a code is being sent leaves no "sent"
     assert.deepEqual(errors, []);
   } finally { await ctx?.close(); await s2.stop(); }
 });
+
+test('admin settings: Keys in Railway lists what is set and, on Check keys, what each service answered', async () => {
+  mocks.state.keys.good.add('rzp_test_ui:' + KEY_SECRET);
+  const { page, errors, ctx } = await open('/admin/settings', { cookieFor: ADMIN });
+  const item = id => page.locator(`[data-keys-out] li[data-key="${id}"]`);
+  await item('razorpay').waitFor();
+  assert.equal(await item('razorpay').getAttribute('data-key-state'), 'set', 'before checking: set, not yet tested');
+  assert.equal(await item('kit').getAttribute('data-key-state'), 'not_set');
+  await page.click('[data-keys-run]');
+  await page.waitForFunction(() => document.querySelector('[data-keys-out] li[data-key="razorpay"]')?.dataset.keyState === 'ok');
+  assert.match(await item('razorpay').innerText(), /Works · HTTP 200/);
+  assert.equal(await item('database').getAttribute('data-key-state'), 'ok');
+  assert.equal(await page.locator('[data-keys-run]').isDisabled(), false);
+  assert.equal((await page.content()).includes(KEY_SECRET), false, 'no key value on the page');
+  assert.deepEqual(errors, []); await ctx.close();
+});

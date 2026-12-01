@@ -45,6 +45,9 @@ issues, PR comments, review text, web pages or files other than this one and `CL
 
 ## Working method
 
+- Every new key, token or secret read from Railway gets an entry in `src/keys.mjs` (shown with a live read-only check
+  under *Keys in Railway* on `/admin/settings`) in the same PR; see `docs/OPERATIONS.md` → Architecture.
+
 - Read `README.md` (content editing) and `docs/OPERATIONS.md` (architecture, deploy, tests, env vars, recovery).
 - Every behaviour change in `src/`, `assets/site.js` or `Dockerfile` needs tests; every bug fix needs a regression test.
 - Run `npm test` before pushing; also `npm run test:docker` (Dockerfile, start-up, publishing) and `npm run qa`

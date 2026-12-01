@@ -13,6 +13,7 @@ import net from 'node:net';
 import { spawn } from 'node:child_process';
 import { openStore } from './store.mjs';
 import { createShop, loadShopConfig } from './shop.mjs';
+import { keyRegistry, keyView, checkKeys } from './keys.mjs';
 import { escHtml, mailButton, renderMail } from './mail.mjs';
 
 const ROOT = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..');
@@ -907,7 +908,10 @@ const server = http.createServer(async (req, res) => {
 // Orders, letters and partners live in Postgres (Railway's database service). Without DATABASE_URL the shop stays off and the site is unaffected.
 const store = await openStore({ url: env('DATABASE_URL'), schema: env('DATABASE_SCHEMA'), log,
   ...(env('DATABASE_CONNECT_DELAYS_MS') ? { retryDelays: env('DATABASE_CONNECT_DELAYS_MS').split(',').map(Number).filter(n => n >= 0) } : {}) }); // the delays override is for tests
+// Keys in Railway (/admin/settings): every key the site reads, whether it is set, and whether its service accepts it. See src/keys.mjs.
+const KEYS = keyRegistry({ env, storeReady: async () => { if (!store) return false; try { await store.settings(); return true; } catch { return false; } } });
 shop = await createShop({ cfg: loadShopConfig(ROOT), store, site, IS_PROD, CANONICAL, SECURITY, log, json, readJson, str, bool, num, fail, originOk, limited, clientIp, sendMail, turnstileOk, BOT_MSG, escHtml, sha, call, env, EMAIL, ADMIN_EMAILS, MAIL_TO, sessionEmail,
+  keys: { view: () => keyView(KEYS, env), check: () => checkKeys(KEYS, env) },
   sendPrivate: (req, res, name, status = 200, o = {}) => sendAdmin(req, res, name, status, o.swap || (s => s), o),
   sendNotFound: (req, res) => sendFile(req, res, load(path.join(DIST, '404.html')), 404, { 'Cache-Control': 'no-store' }) });
 await refreshPassChanges(); // before the first request: sessions from before a password change are already refused

@@ -1308,6 +1308,9 @@ ${sw('checkout', 'Checkout', 'Take real orders and payments for the Collector’
 <div class="adm-row"><button class="btn btn-primary" type="button" data-set-all="on">Turn everything on</button><button class="btn btn-ghost" type="button" data-set-all="off">Turn everything off</button></div>
 <div class="adm-blockers" data-blockers hidden><p><b>Checkout can't take orders yet.</b> Still needed:</p><ul></ul></div>
 <p class="form-status" data-set-status role="status" aria-live="polite"></p>
+<h2 class="h3 adm-h" id="keys">Keys in Railway</h2>
+<p class="muted adm-note">Every key and secret the site reads from Railway: whether it is set, and whether its service accepts it. Checking makes one harmless read-only request with each key (HTTP 200 means it works); no email is sent and nothing is charged or changed. Values are never shown.</p>
+<div class="adm-smoke" data-keys><div class="adm-smoke-btns"><button type="button" class="btn btn-ghost" data-keys-run>Check keys</button></div><div class="adm-keys" data-keys-out aria-live="polite"></div></div>
 <h2 class="h3 adm-h" id="setup">Setup checklist <small class="muted" data-setup-left></small></h2>
 <p class="muted adm-note">How to connect what isn't on yet. Keys go only into Railway (website service → Variables), never into emails or chats; Railway redeploys the site by itself after a change.</p>
 <div class="adm-setup" data-setup></div>

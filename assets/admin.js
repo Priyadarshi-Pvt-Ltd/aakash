@@ -361,6 +361,26 @@
           '<ol>' + x.steps.map(function (s) { return '<li>' + esc(s) + '</li>'; }).join('') + '</ol></details>';
       }).join('');
     };
+    // Keys in Railway: what is set (from the settings), and on request the live answer from each service.
+    var KEY_STATE = { ok: ['✓', 'Works'], failed: ['✗', 'Not working'], set: ['•', 'Set'], not_set: ['–', 'Not set'] };
+    var keysBusy = false, keysChecked = false;
+    var renderKeys = function (keys) {
+      var out = $('[data-keys-out]'); if (!out || !keys) return;
+      out.innerHTML = '<ul class="adm-keys-list">' + keys.map(function (k) {
+        var st = k.state || (k.set ? 'set' : 'not_set'), m = KEY_STATE[st] || KEY_STATE.set;
+        var detail = k.detail || (k.set ? (k.checkable ? 'Set. Press Check keys to test it.' : 'Set. ' + (k.note || '')) : 'Not set in Railway.');
+        return '<li data-key="' + esc(k.id) + '" data-key-state="' + esc(st) + '"><span class="adm-key-mark" aria-hidden="true">' + m[0] + '</span> <b>' + esc(k.label) + '</b> <em>' + esc(m[1]) + (k.http ? ' · HTTP ' + esc(String(k.http)) : '') + '</em>' +
+          '<div class="adm-key-vars">' + k.vars.map(function (n) { return '<code>' + esc(n) + '</code>' + (k.have && !k.have[n] ? ' (not set)' : ''); }).join(', ') + '</div><div class="muted">' + esc(detail) + '</div></li>';
+      }).join('') + '</ul>';
+    };
+    document.addEventListener('click', function (e) {
+      var b = e.target.closest && e.target.closest('[data-keys-run]'); if (!b || keysBusy) return;
+      keysBusy = true; b.disabled = true; var label = b.textContent; b.textContent = 'Checking…';
+      api('/api/admin/keys/check', {}).then(function (r) {
+        if (!r.ok) { var st = document.createElement('p'); st.className = 'form-status'; st.dataset.state = 'error'; st.setAttribute('role', 'alert'); st.textContent = r.j && r.j.error || 'The check could not run.'; $('[data-keys-out]').prepend(st); return; }
+        keysChecked = true; renderKeys(r.j.keys);
+      }).catch(function () {}).then(function () { keysBusy = false; b.disabled = false; b.textContent = label; });
+    });
     // Payment smoke test: one button per connected provider; each result lists its steps with a tick or a cross.
     var smokeBusy = false; // a run is in progress: buttons stay disabled even if the settings re-render them
     var renderSmoke = function (d) {
@@ -391,7 +411,7 @@
         if (k === 'checkout' && live && d.mode === 'test') st.textContent = 'Live in TEST mode: ' + (d.providerName || 'payment') + ' test keys, no real money moves.';
         st.dataset.on = live ? '1' : '0';
       });
-      renderSetup(d); renderSmoke(d);
+      renderSetup(d); renderSmoke(d); if (!keysChecked) renderKeys(d.keys);
       var bl = $('[data-blockers]'); bl.hidden = !d.blockers.length;
       bl.querySelector('ul').innerHTML = d.blockers.map(function (b) { return '<li>' + esc(b) + '</li>'; }).join('');
       if (!built) {
