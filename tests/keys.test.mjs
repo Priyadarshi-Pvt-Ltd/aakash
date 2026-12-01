@@ -6,6 +6,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import http from 'node:http';
 import { startMocks, startServer, build, ROOT, dbName, dropSchema } from './helpers.mjs';
 import { keyRegistry } from '../src/keys.mjs';
 
@@ -76,6 +77,10 @@ test('keys: a live key in the sandbox slot is flagged without being sent; only a
   assert.equal(byId(r)['stripe-test'].state, 'failed'); assert.match(byId(r)['stripe-test'].detail, /live key/);
   assert.ok(!mocks.state.calls.some(c => c.svc === 'stripe'), 'the live key never went to Stripe from the sandbox check');
   assert.equal((await call(s, 'POST', '/api/admin/keys/check', {}, null)).status, 401);
+  const s2 = await start({ STRIPE_TEST_SECRET_KEY: '', STRIPE_SECRET_KEY: 'sk_test_in_live_slot' });
+  const live = byId(await call(s2, 'POST', '/api/admin/keys/check', {}))['stripe-live'];
+  assert.equal(live.state, 'failed'); assert.match(live.detail, /sandbox key/);
+  assert.ok(!mocks.state.calls.some(c => c.svc === 'stripe'), 'a sandbox key in the live slot is not reported as a working live key');
 });
 
 test('keys: every key or secret the code reads from Railway is on the Keys list (the rule in docs/OPERATIONS.md)', () => {
@@ -86,4 +91,24 @@ test('keys: every key or secret the code reads from Railway is on the Keys list 
   const missing = secretLike.filter(n => !listed.has(n));
   assert.deepEqual(missing, [], 'add these to src/keys.mjs with a read-only check: ' + missing.join(', '));
   assert.match(fs.readFileSync(path.join(ROOT, 'docs/OPERATIONS.md'), 'utf8'), /Keys in Railway/, 'the rule is documented');
+});
+
+test('keys: a redirect is never followed, so a key or secret is never sent on to another address', async () => {
+  const seen = [];
+  const sink = http.createServer((req, res) => { let b = ''; req.on('data', d => { b += d; }); req.on('end', () => { seen.push({ h: req.headers, b }); res.end('{}'); }); });
+  await new Promise(r => sink.listen(0, '127.0.0.1', r));
+  const to = `http://127.0.0.1:${sink.address().port}`;
+  const hop = http.createServer((req, res) => { res.writeHead(307, { Location: to + req.url }); res.end(); });
+  await new Promise(r => hop.listen(0, '127.0.0.1', r));
+  const from = `http://127.0.0.1:${hop.address().port}`;
+  try {
+    const s = await start({ KIT_API_BASE: from, TURNSTILE_VERIFY_URL: from + '/siteverify', TURNSTILE_SECRET: '' });
+    seen.length = 0; // start-up calls are not part of this check
+    const s2env = await start({ KIT_API_BASE: mocks.base + '/kit', TURNSTILE_VERIFY_URL: from + '/siteverify' });
+    seen.length = 0;
+    const k = byId(await call(s, 'POST', '/api/admin/keys/check', {}));
+    const k2 = byId(await call(s2env, 'POST', '/api/admin/keys/check', {}));
+    assert.equal(k.kit.state, 'failed'); assert.equal(k2.turnstile.state, 'failed');
+    assert.deepEqual(seen.filter(x => x.h['x-kit-api-key'] || x.b.includes(K.ts)), [], 'nothing with a key reached the other address');
+  } finally { await new Promise(r => hop.close(r)); await new Promise(r => sink.close(r)); }
 });

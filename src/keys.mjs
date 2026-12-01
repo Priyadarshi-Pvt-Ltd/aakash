@@ -14,7 +14,7 @@ const safeBase = u => /^https:\/\/[^/]/i.test(u) || /^http:\/\/(127\.0\.0\.1|loc
 // One request, bounded in time. Returns only the HTTP status and the parsed JSON (never shown as is).
 async function probe(url, init) {
   try {
-    const r = await fetch(url, { ...init, signal: AbortSignal.timeout(TIMEOUT) });
+    const r = await fetch(url, { ...init, redirect: 'error', signal: AbortSignal.timeout(TIMEOUT) }); // never follow a redirect with a key
     let data = null; try { data = await r.json(); } catch {}
     return { http: r.status, data };
   } catch (e) { return { http: 0, data: null, error: e.name === 'TimeoutError' ? 'timed out' : 'could not connect' }; }
@@ -28,7 +28,7 @@ export function keyRegistry({ env, storeReady }) {
   const stripe = (key, live) => async () => {
     const k = v(key), api = base('STRIPE_API_BASE', 'https://api.stripe.com');
     if (!api) return { ok: false, http: null, detail: 'STRIPE_API_BASE is not an https:// address.' };
-    if (live !== null && /^(sk|rk)_live_/.test(k) !== live) return { ok: false, http: null, detail: live ? 'This is a sandbox key; the live slot needs sk_live_ or rk_live_.' : 'This is a live key; the sandbox slot needs sk_test_ or rk_test_.' };
+    if (/^(sk|rk)_live_/.test(k) !== live) return { ok: false, http: null, detail: live ? 'This is a sandbox key; the live slot needs sk_live_ or rk_live_.' : 'This is a live key; the sandbox slot needs sk_test_ or rk_test_.' };
     const p = await probe(api + '/v1/checkout/sessions?limit=1', { headers: { Authorization: 'Bearer ' + k } });
     return { ok: p.http === 200, http: p.http || null, detail: p.http === 200 ? 'Stripe accepts the key (it can read Checkout Sessions).' : p.http === 401 ? 'Stripe rejects the key: it is wrong or was deleted.' : p.http === 403 ? 'Stripe accepts the key, but it lacks Checkout Sessions access.' : 'Stripe ' + reach(p) + '.' };
   };
@@ -54,7 +54,7 @@ export function keyRegistry({ env, storeReady }) {
         const ok = p.http === 200 && codes.includes('invalid-input-response') && !codes.includes('invalid-input-secret');
         return { ok, http: p.http || null, detail: ok ? 'Cloudflare accepts the secret.' : codes.includes('invalid-input-secret') ? 'Cloudflare rejects the secret.' : 'Cloudflare ' + reach(p) + '.' }; } },
     { id: 'stripe-test', label: 'Stripe sandbox key', vars: ['STRIPE_TEST_SECRET_KEY'], check: stripe('STRIPE_TEST_SECRET_KEY', false) },
-    { id: 'stripe-live', label: 'Stripe live key', vars: ['STRIPE_SECRET_KEY'], check: stripe('STRIPE_SECRET_KEY', null) },
+    { id: 'stripe-live', label: 'Stripe live key', vars: ['STRIPE_SECRET_KEY'], check: stripe('STRIPE_SECRET_KEY', true) },
     { id: 'razorpay', label: 'Razorpay keys', vars: ['RAZORPAY_KEY_ID', 'RAZORPAY_KEY_SECRET'],
       check: async () => { const api = base('RAZORPAY_API_BASE', 'https://api.razorpay.com');
         if (!api) return { ok: false, http: null, detail: 'RAZORPAY_API_BASE is not an https:// address.' };

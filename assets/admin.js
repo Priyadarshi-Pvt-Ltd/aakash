@@ -373,13 +373,18 @@
           '<div class="adm-key-vars">' + k.vars.map(function (n) { return '<code>' + esc(n) + '</code>' + (k.have && !k.have[n] ? ' (not set)' : ''); }).join(', ') + '</div><div class="muted">' + esc(detail) + '</div></li>';
       }).join('') + '</ul>';
     };
+    // A failed check replaces any earlier results, so an old "Works" is never left on screen.
+    var keysFailed = function (msg) {
+      keysChecked = false;
+      $('[data-keys-out]').innerHTML = '<p class="form-status" data-state="error" role="alert" data-keys-error>' + esc(msg || 'The check could not run. Please try again.') + '</p>';
+    };
     document.addEventListener('click', function (e) {
       var b = e.target.closest && e.target.closest('[data-keys-run]'); if (!b || keysBusy) return;
       keysBusy = true; b.disabled = true; var label = b.textContent; b.textContent = 'Checking…';
       api('/api/admin/keys/check', {}).then(function (r) {
-        if (!r.ok) { var st = document.createElement('p'); st.className = 'form-status'; st.dataset.state = 'error'; st.setAttribute('role', 'alert'); st.textContent = r.j && r.j.error || 'The check could not run.'; $('[data-keys-out]').prepend(st); return; }
+        if (!r.ok) return keysFailed(r.j && r.j.error);
         keysChecked = true; renderKeys(r.j.keys);
-      }).catch(function () {}).then(function () { keysBusy = false; b.disabled = false; b.textContent = label; });
+      }).catch(function () { keysFailed(); }).then(function () { keysBusy = false; b.disabled = false; b.textContent = label; });
     });
     // Payment smoke test: one button per connected provider; each result lists its steps with a tick or a cross.
     var smokeBusy = false; // a run is in progress: buttons stay disabled even if the settings re-render them

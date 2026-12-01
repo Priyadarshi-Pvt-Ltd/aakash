@@ -573,6 +573,13 @@ test('admin settings: Keys in Railway lists what is set and, on Check keys, what
   assert.match(await item('razorpay').innerText(), /Works · HTTP 200/);
   assert.equal(await item('database').getAttribute('data-key-state'), 'ok');
   assert.equal(await page.locator('[data-keys-run]').isDisabled(), false);
+  // A failed request clears the earlier results, says so, and leaves the button usable.
+  await page.route('**/api/admin/keys/check', r => r.abort());
+  await page.click('[data-keys-run]');
+  await page.locator('[data-keys-error]').waitFor();
+  assert.equal(await page.locator('[data-keys-out] li').count(), 0, 'no earlier "Works" left on screen');
+  assert.equal(await page.locator('[data-keys-run]').isDisabled(), false);
+  await page.unroute('**/api/admin/keys/check');
   assert.equal((await page.content()).includes(KEY_SECRET), false, 'no key value on the page');
   assert.deepEqual(errors, []); await ctx.close();
 });
