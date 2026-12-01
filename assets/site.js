@@ -62,6 +62,27 @@
     header.querySelectorAll('.nav-links a').forEach(function (a) { a.addEventListener('click', function () { if (header.classList.contains('open')) menuBtn.click(); }); });
   }
 
+  // Public HTML is shared. Resolve the dashboard link with the visitor's own session.
+  var accountLink = doc.querySelector('.nav-signin');
+  if (accountLink) {
+    var accountLabel = accountLink.querySelector('span'), sessionCheck;
+    function refreshAccountLink() {
+      if (sessionCheck) sessionCheck.abort();
+      var check = sessionCheck = new AbortController();
+      fetch('/api/auth/session', { cache: 'no-store', signal: check.signal }).then(function (response) {
+        if (response.ok) return response.json();
+      }).then(function (session) {
+        if (!session || check.signal.aborted) return;
+        var home = session.home;
+        accountLink.href = home === '/admin' || home === '/partner' ? home : '/login';
+        accountLabel.textContent = home === '/admin' ? 'Admin dashboard' : home === '/partner' ? 'Partner dashboard' : 'Sign in';
+      }).catch(function () {});
+    }
+    refreshAccountLink();
+    window.addEventListener('pageshow', function (e) { if (e.persisted) refreshAccountLink(); });
+    doc.addEventListener('visibilitychange', function () { if (!doc.hidden) refreshAccountLink(); });
+  }
+
   /* ---------- animated identity switch between / and /developer ---------- */
   var LABEL = { author: 'Author.', developer: '</developer>' };
   var skipVT = false;

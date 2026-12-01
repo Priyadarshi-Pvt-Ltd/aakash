@@ -256,6 +256,7 @@ test('partners: added by the admin, sign in at /login, get codes and links, and 
   assert.equal((await call('GET', '/admin', undefined, { cookie })).headers.get('location'), '/login', 'partners never reach admin pages');
   assert.equal((await call('GET', '/api/admin/orders', undefined, { cookie })).status, 401);
   assert.equal((await call('GET', '/login', undefined, { cookie })).headers.get('location'), '/partner');
+  assert.deepEqual((await call('GET', '/api/auth/session', undefined, { cookie })).j, { home: '/partner' });
   // codes: own codes within the limit, unique, partner's discount
   const mk = code => call('POST', '/api/partner/code', { code }, { cookie });
   assert.equal((await mk('bad code')).status, 400); assert.equal((await mk('MEERA10')).status, 409);
@@ -289,6 +290,7 @@ test('partners: added by the admin, sign in at /login, get codes and links, and 
   assert.equal((await call('GET', '/api/partner/me', undefined, { cookie })).j.stats.balance, 0);
   await call('POST', '/api/admin/partner/update', { id: pid, active: false }, { cookie: ADMIN_COOKIE() });
   assert.equal((await call('GET', '/api/partner/me', undefined, { cookie })).status, 401, 'a paused partner is signed out');
+  assert.deepEqual((await call('GET', '/api/auth/session', undefined, { cookie })).j, { home: null });
   assert.match((await call('POST', '/api/shop/quote', { product: 'hardcover', coupon: 'MEERA10' })).j.couponError, /isn’t valid/);
 });
 

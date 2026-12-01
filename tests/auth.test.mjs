@@ -62,6 +62,10 @@ test('sign-in page: email and password, a Turnstile check, private and not index
   for (const p of ['/login/verify?t=abc', '/admin/auth?t=abc']) { const x = await page(p); assert.equal(x.status, 303, p); assert.equal(x.headers.get('location'), '/login'); }
   for (const p of ['/.admin/index.html', '/.admin/confirm.html']) assert.equal((await page(p)).status, 404, p);
   assert.equal((await post('/api/auth/request', { email: ADMIN })).status, 404, 'the link endpoint is gone');
+  const session = await page('/api/auth/session');
+  assert.equal(session.status, 200);
+  assert.equal(session.headers.get('cache-control'), 'no-store');
+  assert.deepEqual(await session.json(), { home: null });
 });
 
 test('codes: emailed only to an address that can sign in, with the same answer for anyone else; Turnstile is required', async () => {
@@ -85,6 +89,9 @@ test('password: set with the emailed code (checked, counted, single-use), then s
   assert.equal(ok.status, 200, JSON.stringify(ok.j)); assert.equal(ok.j.home, '/admin');
   assert.match(ok.setCookie, /^__Host-ap_admin=[^;]+; Path=\/; HttpOnly; SameSite=Lax; Max-Age=1209600; Secure$/);
   assert.equal(await signedIn(ok.cookie), true);
+  const session = await page('/api/auth/session', ok.cookie);
+  assert.equal(session.headers.get('cache-control'), 'no-store');
+  assert.deepEqual(await session.json(), { home: '/admin' });
   assert.equal((await setPw(SETA, code, PW2)).status, 400, 'a code works once');
   assert.equal((await page('/login', ok.cookie)).headers.get('location'), '/admin', 'already signed in: straight to the tools');
   // sign in
