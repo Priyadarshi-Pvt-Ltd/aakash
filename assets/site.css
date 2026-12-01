@@ -891,7 +891,8 @@ a.adm-tile:hover{border-color:var(--accent)}.adm-soon{opacity:.55}
 .adm-list{margin:0;padding-left:18px;color:var(--muted);font-size:14px}
 .adm-panel{margin:28px 0 0;border:1px solid var(--line);border-radius:14px;padding:16px 20px}.adm-panel summary{cursor:pointer;font-weight:600}.adm-panel[open] summary{margin-bottom:16px}
 .adm-app{padding:16px;border:1px solid var(--line);border-radius:12px;margin-bottom:12px;color:var(--fg)}.adm-app p{margin:0 0 6px}
-.shop-letter-body[hidden],.shop-preview[hidden],.shop-contents[hidden],.shop-qty[hidden],.adm-inline[hidden],.adm-stats:empty{display:none}
+.shop-letter-body[hidden],.shop-preview[hidden],.shop-contents[hidden],.shop-qty[hidden],.adm-inline[hidden],.adm-form[hidden],.adm-label[hidden],.adm-stats:empty{display:none}
+[data-payout-destination]{white-space:pre-line;overflow-wrap:anywhere}
 .shop-grid{grid-template-columns:repeat(3,minmax(0,1fr))}
 .shop-card-hero{grid-column:1/-1;order:-1;display:grid;grid-template-columns:minmax(0,1.1fr) minmax(0,1fr);column-gap:48px;align-items:start;padding:36px}
 .shop-card-hero>.eyebrow,.shop-card-hero>.shop-name,.shop-card-hero>.shop-blurb,.shop-card-hero>.shop-foot{grid-column:1}

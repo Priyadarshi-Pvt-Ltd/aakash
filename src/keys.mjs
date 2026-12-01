@@ -65,6 +65,8 @@ export function keyRegistry({ env, storeReady }) {
     { id: 'razorpay-hook', label: 'Razorpay webhook secret', vars: ['RAZORPAY_WEBHOOK_SECRET'], ...noApi('Checked when Razorpay sends its first webhook (the test order).') },
     { id: 'auth', label: 'Sign-in secret', vars: ['AUTH_SECRET'], ...noApi('Used only inside the site to sign sessions; it must be at least 32 characters.'),
       local: () => v('AUTH_SECRET').length >= 32 ? { ok: true, detail: 'Set and long enough.' } : { ok: false, detail: 'Shorter than 32 characters: sign-in stays off.' } },
+    { id: 'partner-payout', label: 'Partner payout details key', vars: ['PARTNER_PAYOUT_KEY'], ...noApi('Encrypts partner payout details in Postgres.'),
+      local: () => /^[a-f0-9]{64}$/i.test(v('PARTNER_PAYOUT_KEY')) ? { ok: true, detail: 'Valid key format.' } : { ok: false, detail: 'Expected 64 hexadecimal characters. Payout setup stays off.' } },
     { id: 'prefs', label: 'Newsletter link secret', vars: ['PREFS_SECRET'], ...noApi('Used only inside the site to sign newsletter links (it falls back to the Kit key when not set).') }
   ];
 }

@@ -248,7 +248,36 @@
       animateIn(pr);
       $('[data-p-payouts]').innerHTML = d.payouts.length ? '<ul class="adm-list">' + d.payouts.map(function (p) { return '<li>' + esc(day(p.at)) + ': ' + esc(inr(p.amount_paise)) + (p.note ? ' · ' + esc(p.note) : '') + '</li>'; }).join('') + '</ul>' : 'None yet.';
     };
-    var loadP = function () { api('/api/partner/me').then(function (r) { if (r.ok) render(r.j); }); };
+    var destination = $('[data-p-destination]'), payoutLabel = $('[data-p-payout-label]');
+    var payoutFields = function () {
+      destination.querySelectorAll('[data-p-field]').forEach(function (field) {
+        field.hidden = field.dataset.pField !== destination.elements.method.value;
+        field.querySelector('input').disabled = field.hidden;
+      });
+    };
+    destination.elements.method.addEventListener('change', payoutFields);
+    destination.addEventListener('submit', function (e) {
+      e.preventDefault();
+      var button = destination.querySelector('button'), st = destination.querySelector('.form-status');
+      button.disabled = true; say(st, '', 'Saving…');
+      api('/api/partner/payout-details', Object.fromEntries(new FormData(destination))).then(function (r) {
+        button.disabled = false;
+        if (!r.ok) return say(st, 'error', r.j.error || 'Could not save payout details.');
+        destination.reset(); payoutFields();
+        payoutLabel.textContent = r.j.payoutLabel;
+        say(st, 'success', 'Payout details saved.');
+      }).catch(function () {
+        button.disabled = false;
+        say(st, 'error', 'Could not save payout details. Try again.');
+      });
+    });
+    var loadP = function () { api('/api/partner/me').then(function (r) {
+      if (r.ok) {
+        render(r.j);
+        destination.hidden = !r.j.payoutDetailsEnabled;
+        payoutLabel.textContent = r.j.payoutDetailsEnabled ? r.j.payoutLabel || 'No payout details saved.' : 'Payout setup is temporarily unavailable.';
+      } else payoutLabel.textContent = 'Could not load your payout details. Refresh the page to try again.';
+    }).catch(function () { payoutLabel.textContent = 'Could not load your payout details. Refresh the page to try again.'; }); };
     pr.addEventListener('click', function (e) { var b = e.target.closest('[data-copy-text]'); if (b) copy(b.getAttribute('data-copy-text'), b); });
     var nc = $('[data-p-newcode]');
     nc.addEventListener('submit', function (e) {
@@ -465,6 +494,26 @@
   var ap = $('[data-adm-partners]');
   if (ap) {
     var pform = $('[data-partner-form]'), data = null;
+    var partnerSelect = $('[data-partner-select]'), showDestination = $('[data-show-destination]');
+    var payoutDialog = $('[data-payout-dialog]'), payoutDestination = $('[data-payout-destination]');
+    var destinationRequest = 0;
+    showDestination.addEventListener('click', function () {
+      var request = ++destinationRequest;
+      payoutDestination.textContent = 'Loading…';
+      payoutDialog.showModal();
+      api('/api/admin/partner/payout-details?id=' + encodeURIComponent(partnerSelect.value)).then(function (r) {
+        if (!payoutDialog.open || request !== destinationRequest) return;
+        if (!r.ok) { payoutDestination.textContent = r.j.error || 'Could not load payment details.'; return; }
+        var d = r.j.details;
+        var details = !d ? 'No payout details saved.' : d.method === 'bank'
+          ? 'Account holder: ' + d.holder + '\nAccount number: ' + d.account + '\nIFSC: ' + d.ifsc
+          : (d.method === 'upi_id' ? 'UPI ID: ' : 'UPI Number: ') + d.upi;
+        payoutDestination.textContent = r.j.name + '\n' + details;
+      }).catch(function () {
+        if (payoutDialog.open && request === destinationRequest) payoutDestination.textContent = 'Could not load payment details. Try again.';
+      });
+    });
+    payoutDialog.addEventListener('close', function () { payoutDestination.textContent = ''; });
     var loadA = function () {
       api('/api/admin/partners').then(function (r) {
         if (!r.ok) return; data = r.j;
@@ -475,7 +524,8 @@
             '<td>' + esc(p.discount_pct) + '%</td><td>' + esc(p.commission_pct) + '%</td><td>' + esc(s.clicks) + '</td><td>' + esc(s.orders) + '</td><td>' + esc(inr(s.sales)) + '</td><td>' + esc(inr(s.balance)) + '</td>' +
             '<td><button class="btn btn-ghost" type="button" data-toggle-partner="' + esc(p.id) + '" data-active="' + (p.active ? 1 : 0) + '">' + (p.active ? 'Pause' : 'Resume') + '</button></td></tr>';
         }).join('') : '<tr><td colspan="9" class="muted">No partners yet.</td></tr>';
-        $('[data-partner-select]').innerHTML = r.j.partners.map(function (p) { return '<option value="' + esc(p.id) + '">' + esc(p.name) + ' (payable ' + esc(inr(p.stats.balance)) + ')</option>'; }).join('');
+        partnerSelect.innerHTML = r.j.partners.map(function (p) { return '<option value="' + esc(p.id) + '">' + esc(p.name) + ' (payable ' + esc(inr(p.stats.balance)) + ')</option>'; }).join('');
+        showDestination.disabled = !partnerSelect.value;
         $('[data-coupons] tbody').innerHTML = r.j.coupons.length ? r.j.coupons.map(function (c) {
           return '<tr class="' + (c.active ? '' : 'off') + '"><td><strong>' + esc(c.code) + '</strong></td><td>' + esc(c.partner_id ? names[c.partner_id] || '' : 'General') + '</td><td>' + esc(c.pct) + '%</td><td>' + esc(c.max_uses || '—') + '</td><td>' + esc(c.expires_at ? day(c.expires_at) : '—') + '</td>' +
             '<td><button class="btn btn-ghost" type="button" data-toggle-coupon="' + esc(c.code) + '" data-active="' + (c.active ? 1 : 0) + '">' + (c.active ? 'Pause' : 'Resume') + '</button></td></tr>';

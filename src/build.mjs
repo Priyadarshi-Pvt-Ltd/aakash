@@ -646,7 +646,7 @@ ${site.press.length ? `<div class="panel stack rv"><p class="eyebrow">Coverage</
 </div></section>`
 });
 
-const PRIVACY_UPDATED = '2026-11-28';
+const PRIVACY_UPDATED = '2026-12-01';
 const h2p = t => `<h2 class="h3" style="color:var(--fg);margin:40px 0 12px">${t}</h2>`;
 const privacyPage = page({
   route: '/privacy', title: 'Privacy policy — Aakash Priyadarshi', desc: 'What this website collects through its forms and analytics, which services process it, how long it is kept, and how to unsubscribe or ask for deletion.',
@@ -714,6 +714,9 @@ ${h2p('9. Service providers')}
 <li>Google (the mailbox that receives forwarded messages): <a href="https://policies.google.com/privacy">privacy policy</a></li>
 </ul>
 <p>I do not sell or share your information with anyone else, and I do not use it for advertising.</p>
+
+${h2p('10. Partner payout details')}
+<p>If you join the partner programme, you can save your Indian bank account holder name, account number and IFSC, or a UPI ID or UPI Number. The site encrypts these details in the database. You see a masked summary in your dashboard. I can look up the full details to pay your commission through my bank or UPI app. To replace them, save new details in your dashboard. To request removal, contact me from the email address on your partner account.</p>
 </article>`
 });
 
@@ -1212,7 +1215,7 @@ const applyPage = shopPage('/partners', 'Partner with Aakash', `Share the Collec
 <li>Your followers get ${SHOP.partners.defaultDiscountPct}% off Collector’s Boxes with your code or link.</li>
 <li>You earn ${SHOP.partners.defaultCommissionPct}% of each sale made through them, once the order is delivered. Cancelled or refunded orders earn nothing.</li>
 <li>Your own orders get the discount but no commission.</li>
-<li>Aakash pays commission out himself and will contact you for payout details. He may pause any account that misuses the programme.</li>
+<li>Aakash pays commission manually. You can save your Indian bank or UPI details in your partner dashboard when payout setup is available. He may pause any account that misuses the programme.</li>
 <li>Be honest with your audience: say that you earn from the link.</li></ul></details>
 <label class="check shop-consent"><input type="checkbox" name="agree" required> <span>I agree to the programme terms.</span></label>
 <div class="ts-slot" data-action="join"></div>
@@ -1305,6 +1308,18 @@ const partnerDash = page({ route: '/partner', title: 'Partner dashboard', desc: 
 <div class="adm-table-wrap"><table class="adm-table" data-p-orders><thead><tr><th>Date</th><th>Order</th><th>Edition</th><th>Status</th><th>Sale</th><th>Your commission</th></tr></thead><tbody></tbody></table></div>
 <p class="muted adm-note">Commission becomes payable once an order is delivered. Customer names and addresses are never shared.</p>
 <h2 class="h3 adm-h">Payouts</h2><div data-p-payouts class="muted">None yet.</div>
+<details class="adm-panel"><summary>Payout details</summary>
+<p class="muted adm-note" data-p-payout-label aria-live="polite">Loading your payout details…</p>
+<form class="adm-form" method="post" action="/api/partner/payout-details" autocomplete="off" data-p-destination hidden>
+<p class="muted adm-note">Aakash uses these details to pay your commission. They are encrypted in storage. Use an Indian bank account or the payout address shown in your UPI app.</p>
+<label class="adm-label">Payment method<select class="adm-input" name="method" required><option value="">Choose a method</option><option value="bank">Bank transfer</option><option value="upi_id">UPI ID</option><option value="upi_number">UPI Number</option></select></label>
+<label class="adm-label" data-p-field="bank" hidden>Account holder<input class="adm-input" name="holder" maxlength="120" required disabled></label>
+<label class="adm-label" data-p-field="bank" hidden>Account number<input class="adm-input" name="account" inputmode="numeric" maxlength="35" required disabled></label>
+<label class="adm-label" data-p-field="bank" hidden>IFSC<input class="adm-input" name="ifsc" maxlength="11" autocapitalize="characters" spellcheck="false" required disabled></label>
+<label class="adm-label" data-p-field="upi_id" hidden>UPI ID<input class="adm-input" name="upi" maxlength="100" placeholder="name@bank" autocapitalize="none" spellcheck="false" required disabled></label>
+<label class="adm-label" data-p-field="upi_number" hidden>UPI Number<input class="adm-input" name="upi" inputmode="numeric" maxlength="10" placeholder="8–10 digits" required disabled></label>
+<button class="btn btn-primary" type="submit">Save payout details</button><p class="form-status" role="status"></p>
+</form></details>
 </section></div>${script('admin.js')}` });
 const sw = (name, title, hint) => `<label class="adm-switch"><input type="checkbox" role="switch" name="${name}" data-set="${name}"><span class="adm-sw-ui" aria-hidden="true"></span><span class="adm-sw-t"><b>${title}</b><small>${hint}</small><em data-state="${name}"></em></span></label>`;
 const adminSettings = adminPage('/admin/settings', 'Settings', `<section class="container adm-narrow2" data-adm-settings>
@@ -1365,11 +1380,15 @@ const adminPartners = adminPage('/admin/partners', 'Partners', `<section class="
 <div class="adm-table-wrap"><table class="adm-table" data-partners><thead><tr><th>Partner</th><th>Codes</th><th>Discount</th><th>Commission</th><th>Clicks</th><th>Orders</th><th>Sales</th><th>Payable</th><th></th></tr></thead><tbody></tbody></table></div>
 <details class="adm-panel"><summary>Record a payout</summary>
 <form class="adm-form" data-payout-form novalidate>
-<label class="adm-label">Partner<select class="adm-input" name="partner_id" data-partner-select></select></label>
+<label class="adm-label"><span id="payout-partner-label">Partner</span><select class="adm-input" name="partner_id" aria-labelledby="payout-partner-label" data-partner-select></select></label>
+<button class="btn btn-ghost" type="button" data-show-destination disabled>View payment details</button>
 <label class="adm-label">Amount (₹)<input class="adm-input" name="amount" type="number" min="1" step="0.01"></label>
 <label class="adm-label">Note<input class="adm-input" name="note" maxlength="200" placeholder="UPI ref, date…"></label>
 <button class="btn btn-primary" type="submit">Record payout</button><p class="form-status" role="status" aria-live="polite"></p>
 </form></details>
+<dialog class="adm-dialog" aria-labelledby="payout-destination-title" data-payout-dialog><div class="adm-dialog-in"><div class="adm-dialog-head">
+<h2 class="h3" id="payout-destination-title">Payment details</h2><form method="dialog"><button class="btn btn-ghost" type="submit">Close</button></form>
+</div><p class="muted" data-payout-destination aria-live="polite"></p></div></dialog>
 <details class="adm-panel"><summary>Make a general code</summary>
 <form class="adm-form" data-coupon-form novalidate>
 <label class="adm-label">Code<input class="adm-input" name="code" maxlength="16" placeholder="LAUNCH15"></label>
