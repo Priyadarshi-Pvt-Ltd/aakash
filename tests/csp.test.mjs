@@ -4,6 +4,8 @@
 // unchanged, to the local server. CSP is NOT bypassed: any violation fails the test.
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
+import http from 'node:http';
+import { once } from 'node:events';
 import { chromium } from 'playwright';
 import { startMocks, startServer, build } from './helpers.mjs';
 
@@ -14,7 +16,7 @@ before(async () => {
   build();
   mocks = await startMocks();
   srv = await startServer({
-    NODE_ENV: 'production', TRUST_PROXY: 'none',
+    NODE_ENV: 'production', TRUST_PROXY: 'none', EXTRA_HOSTS: '127.0.0.1:{PORT}',
     KIT_API_KEY: 'k', KIT_API_BASE: mocks.base + '/kit', RESEND_API_KEY: 'r', RESEND_API_BASE: mocks.base + '/resend',
     TURNSTILE_SECRET: 'test-secret-not-used', TURNSTILE_VERIFY_URL: mocks.base + '/turnstile',
   });
@@ -61,6 +63,21 @@ test('CSP: production headers are sent and enforced (not bypassed)', async () =>
   await ctx.close();
 });
 
+test('a different site can embed the two public email images', async () => {
+  // A real request lets Chromium enforce the embedding policy before handing the response to the page.
+  const mail = http.createServer((req, res) => {
+    res.writeHead(200, { 'Content-Type': 'text/html' });
+    res.end(['email-signature.jpg', 'book-cover.jpg', 'author-portrait.jpg'].map(name => `<img src="${srv.url}/assets/img/${name}">`).join(''));
+  });
+  const page = await browser.newPage();
+  try {
+    await once(mail.listen(0, 'localhost'), 'listening');
+    await page.goto(`http://localhost:${mail.address().port}/`, { waitUntil: 'load' });
+    const loaded = await page.locator('img').evaluateAll(images => images.map(img => img.naturalWidth > 0));
+    assert.deepEqual(loaded, [true, true, false]);
+  } finally { mail.close(); await page.close(); }
+});
+
 test('CSP: enforcement is real: an injected inline script is blocked and reported', async () => {
   const { page, ctx, violations } = await open('/');
   await page.evaluate(() => { const s = document.createElement('script'); s.textContent = 'window.__ran = 1'; document.body.append(s); });
@@ -100,7 +117,11 @@ test('CSP: interactive features work under the production policy (3D book, mode 
 });
 
 test('production: non-canonical hosts redirect to the canonical origin', async () => {
-  const r = await fetch(srv.url + '/book', { redirect: 'manual', headers: { host: 'evil.example' } });
-  assert.equal(r.status, 301);
-  assert.equal(r.headers.get('location'), ORIGIN + '/book');
+  // Use a raw request so the Host on the wire is the one being tested.
+  const r = await new Promise((resolve, reject) => {
+    http.get(srv.url + '/book', { headers: { Host: 'evil.example' } }, resolve).on('error', reject);
+  });
+  r.resume();
+  assert.equal(r.statusCode, 301);
+  assert.equal(r.headers.location, ORIGIN + '/book');
 });

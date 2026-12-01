@@ -98,6 +98,8 @@ const SECURITY = {
   'Permissions-Policy': 'camera=(), microphone=(), geolocation=(), payment=(self "https://api.razorpay.com"), usb=(), interest-cohort=()',
   ...(IS_PROD ? { 'Strict-Transport-Security': 'max-age=31536000; includeSubDomains' } : {})
 };
+// Gmail and other mail clients embed these public JPEGs from a different site.
+const EMAIL_IMAGES = new Set(['/assets/img/email-signature.jpg', '/assets/img/book-cover.jpg']);
 
 /* ---------- static files (cached in memory, pre-compressed), confined to DIST ---------- */
 const cache = new Map();
@@ -877,6 +879,10 @@ const server = http.createServer(async (req, res) => {
       if (shop && await shop.handle(req, res, url)) return;
       if (p === '/api/preferences' && (req.method === 'GET' || req.method === 'HEAD')) return preferencesLegacy(req, res, url);
       if (p === '/api/preferences/status' && (req.method === 'GET' || req.method === 'HEAD')) return preferencesStatus(req, res, url);
+      if (p === '/api/auth/session' && req.method === 'GET') {
+        const email = await activeSession(req);
+        return json(res, 200, { home: email ? homeOf(email) : null });
+      }
       if (p === '/api/preferences' && req.method === 'POST') return await preferencesConfirm(req, res);
       if (req.method !== 'POST') { res.writeHead(405, { Allow: 'POST', ...SECURITY }); return res.end(); }
       if (p === '/api/subscribe') return await subscribe(req, res);
@@ -900,7 +906,9 @@ const server = http.createServer(async (req, res) => {
     const entry = file && load(file);
     if (entry) {
       const isAsset = p.startsWith('/assets/');
-      return sendFile(req, res, entry, 200, { 'Cache-Control': isAsset ? (url.search ? 'public, max-age=31536000, immutable' : 'public, max-age=86400') : 'public, max-age=0, must-revalidate' });
+      const headers = { 'Cache-Control': isAsset ? (url.search ? 'public, max-age=31536000, immutable' : 'public, max-age=86400') : 'public, max-age=0, must-revalidate' };
+      if (EMAIL_IMAGES.has(p)) headers['Cross-Origin-Resource-Policy'] = 'cross-origin';
+      return sendFile(req, res, entry, 200, headers);
     }
     return sendFile(req, res, load(path.join(DIST, '404.html')), 404, { 'Cache-Control': 'no-store' });
   } catch (e) {

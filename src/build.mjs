@@ -1383,9 +1383,11 @@ const adminPartners = adminPage('/admin/partners', 'Partners', `<section class="
 <h2 class="h3 adm-h">Applications</h2>
 <div data-applications class="muted">None yet.</div>
 </section>`);
+// A signature-specific version avoids reusing an image cached with the site's old embedding policy.
+const signaturePhoto = f => `${URL0}/assets/img/${f}?v=mail-${iv(f)}`;
 const sigDefaults = {
   name: P.name, email: P.email, website: URL0.replace(/^https?:\/\//, ''), bookTitle: B.title, bookUrl: URL0 + '/book', release: REL,
-  photos: { author: URL0 + '/assets/img/email-signature.jpg', book: URL0 + '/assets/img/book-cover.jpg' },
+  photos: { author: signaturePhoto('email-signature.jpg'), book: signaturePhoto('book-cover.jpg') },
   links: { instagram: P.links.instagram, linkedin: P.links.linkedin, facebook: P.links.facebook || '', github: P.links.github }
 };
 const adminSignature = adminPage('/admin/signature', 'Email signature', `<section class="container">
@@ -1426,7 +1428,6 @@ const adminSignature = adminPage('/admin/signature', 'Email signature', `<sectio
 <div class="adm-preview" data-sig-preview></div>
 <div class="adm-row"><button type="button" class="btn btn-primary" data-copy="rich">Copy signature</button><button type="button" class="btn btn-ghost" data-copy="html">Copy HTML code</button><button type="button" class="btn btn-ghost" data-reset>Reset</button></div>
 <p class="form-status" role="status" aria-live="polite" data-sig-status></p>
-<p class="faint adm-note">The picture loads from your website, so it shows in Gmail even though you only paste text. Images may not appear in this preview in some viewers.</p>
 </div></div>
 <script type="application/json" id="sig-defaults">${JSON.stringify(sigDefaults).replace(/</g, '\\u003c')}</script>
 </section>`);

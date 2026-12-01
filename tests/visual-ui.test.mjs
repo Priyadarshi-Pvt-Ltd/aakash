@@ -504,17 +504,53 @@ test('journey: the once-a-second fallback check stops when every chapter is reve
 });
 
 
-test('admin signature maker: live preview, presets, safe output, and copying a signature Gmail can paste', async () => {
+async function signInAdmin(ctx) {
   const key = crypto.createHmac('sha256', ADMIN_SECRET).update('admin-session-v1').digest();
   const body = Buffer.from(JSON.stringify({ e: 'author@aakashpriyadarshi.com', x: Date.now() + 3600e3, k: 's' })).toString('base64url');
-  const ctx = await browser.newContext({ viewport: { width: 1280, height: 900 }, permissions: ['clipboard-read', 'clipboard-write'] });
   await ctx.addCookies([{ name: 'ap_admin', value: body + '.' + crypto.createHmac('sha256', key).update(body).digest('base64url'), url: srv.url }]);
+}
+
+test('public navigation reflects the admin session after returning to the page', async () => {
+  const { page, ctx, errors } = await open('/', { width: 1301, reduce: true });
+  try {
+    const link = page.locator('.nav-signin');
+    assert.equal(await link.getAttribute('href'), '/login');
+    await signInAdmin(ctx);
+    await page.evaluate(() => window.dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true })));
+    await page.getByRole('link', { name: 'Admin dashboard' }).waitFor();
+    assert.equal(await link.getAttribute('href'), '/admin');
+    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
+    await link.click();
+    await page.waitForURL(srv.url + '/admin');
+    await page.getByText(/Signed in as/).waitFor();
+    await page.goto(srv.url + '/book');
+    await page.getByRole('link', { name: 'Admin dashboard' }).waitFor();
+    await ctx.clearCookies();
+    await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+    await page.getByRole('link', { name: 'Sign in' }).waitFor();
+    assert.equal(await link.getAttribute('href'), '/login');
+    assert.deepEqual(errors, []);
+  } finally { await ctx.close(); }
+});
+
+test('admin signature maker: live preview, presets, safe output, and copying a signature Gmail can paste', async () => {
+  const ctx = await browser.newContext({ viewport: { width: 1280, height: 900 }, permissions: ['clipboard-read', 'clipboard-write'] });
+  await signInAdmin(ctx);
   const page = await ctx.newPage(); const errors = []; page.on('pageerror', e => errors.push(String(e)));
   await page.goto(srv.url + '/admin/signature');
   const pv = page.locator('[data-sig-preview]');
   await pv.locator('table').waitFor();
   assert.match(await pv.innerText(), /Aakash Priyadarshi[\s\S]*Author of A Happy Man Who Didn't Cry[\s\S]*Instagram/);
-  assert.equal(await pv.locator('img').getAttribute('src'), 'https://aakashpriyadarshi.com/assets/img/email-signature.jpg');
+  const photo = await pv.locator('img').getAttribute('src');
+  assert.match(photo, /^https:\/\/aakashpriyadarshi\.com\/assets\/img\/email-signature\.jpg\?v=mail-[a-f0-9]{8}$/);
+  await page.click('[data-copy=rich]');
+  await page.waitForFunction(() => /Copied/.test(document.querySelector('[data-sig-status]').textContent));
+  const copiedPhoto = await page.evaluate(async () => {
+    const [item] = await navigator.clipboard.read();
+    const html = await (await item.getType('text/html')).text();
+    return new DOMParser().parseFromString(html, 'text/html').querySelector('img').getAttribute('src');
+  });
+  assert.equal(copiedPhoto, photo);
   await page.fill('input[name=name]', 'Aakash <img src=x onerror=alert(1)>');
   assert.equal(await pv.locator('img').count(), 1, 'typed HTML is shown as text, never run');
   assert.match(await pv.innerText(), /Aakash <img src=x onerror=alert\(1\)>/);
