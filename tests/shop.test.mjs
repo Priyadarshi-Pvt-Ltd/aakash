@@ -53,6 +53,8 @@ beforeEach(() => mocks.reset());
 const seal = (purpose, data) => { const key = crypto.createHmac('sha256', AUTH_SECRET).update('admin-' + purpose + '-v1').digest(); const body = Buffer.from(JSON.stringify(data)).toString('base64url'); return body + '.' + crypto.createHmac('sha256', key).update(body).digest('base64url'); };
 const sessionFor = email => '__Host-ap_admin=' + seal('session', { e: email, x: Date.now() + 3600e3, k: 's' });
 const ADMIN_COOKIE = () => sessionFor(ADMIN);
+const codeOf = email => ((mocks.state.resend.sent.filter(m => m.body.to[0] === email).at(-1) || { body: { text: '' } }).body.text.match(/\b(\d{6})\b/) || [])[1];
+const cookieOf = r => (r.headers.get('set-cookie') || '').split(';')[0];
 async function call(method, p, body, { cookie, origin = ORIGIN, ip = nextIp(), headers = {} } = {}) {
   const h = { 'X-Real-IP': ip, ...headers }; if (origin) h.Origin = origin; if (cookie) h.Cookie = cookie; if (body !== undefined) h['Content-Type'] = 'application/json';
   const r = await fetch(srv.url + p, { method, headers: h, body: body === undefined ? undefined : JSON.stringify(body), redirect: 'manual' });
@@ -239,15 +241,17 @@ test('partners: added by the admin, sign in at /login, get codes and links, and 
   assert.equal(add.status, 200);
   assert.ok(mocks.state.resend.sent.find(m => m.body.to[0] === 'meera@example.com' && /partner/.test(m.body.subject)), 'invitation sent');
   assert.equal((await call('POST', '/api/admin/partner', { name: 'Dup', email: 'meera@example.com' }, { cookie: ADMIN_COOKIE() })).status, 409);
-  // signing in: the same /login flow now accepts partners
-  const req = await call('POST', '/api/auth/request', { email: 'meera@example.com', turnstile: 'login:tok' });
+  assert.match(mocks.state.resend.sent.find(m => m.body.to[0] === 'meera@example.com').body.text, /set a password/i, 'the invitation explains the first sign-in');
+  // the same /login flow accepts partners: a code by email the first time, then a password
+  const req = await call('POST', '/api/auth/code', { email: 'meera@example.com', turnstile: 'reset:tok' });
   assert.equal(req.status, 200);
-  const link = mocks.state.resend.sent.find(m => m.body.subject === 'Your sign-in link');
-  assert.ok(link, 'partners get sign-in links'); assert.doesNotMatch(link.body.text, /admin area/);
-  const t = new URL(link.body.text.match(/https:\/\/\S+\/login\/verify\?t=\S+/)[0]).searchParams.get('t');
-  const v = await fetch(srv.url + '/api/auth/verify', { method: 'POST', redirect: 'manual', headers: { 'Content-Type': 'application/x-www-form-urlencoded', Origin: ORIGIN, 'X-Real-IP': nextIp() }, body: new URLSearchParams({ t }).toString() });
-  assert.equal(v.status, 303); assert.equal(v.headers.get('location'), '/partner');
-  const cookie = v.headers.get('set-cookie').split(';')[0];
+  const cm = mocks.state.resend.sent.find(m => m.body.subject === 'Your code to set your password');
+  assert.ok(cm, 'partners get codes'); assert.doesNotMatch(cm.body.text, /admin area/);
+  const v = await call('POST', '/api/auth/password', { email: 'meera@example.com', code: codeOf('meera@example.com'), password: 'meera has a long password' });
+  assert.equal(v.status, 200); assert.equal(v.j.home, '/partner');
+  const cookie = cookieOf(v);
+  const again = await call('POST', '/api/auth/login', { email: 'meera@example.com', password: 'meera has a long password', turnstile: 'login:tok' });
+  assert.equal(again.status, 200); assert.equal(again.j.home, '/partner');
   assert.equal((await call('GET', '/partner', undefined, { cookie })).status, 200);
   assert.equal((await call('GET', '/admin', undefined, { cookie })).headers.get('location'), '/login', 'partners never reach admin pages');
   assert.equal((await call('GET', '/api/admin/orders', undefined, { cookie })).status, 401);
@@ -384,11 +388,11 @@ test('shop: one-use codes are held during checkout; codes that would make an ord
   assert.match(q.couponError, /can’t be used/); assert.equal(q.discount, 0);
 });
 
-test('shop: a partner whose sign-in email fails gets the same answer as anyone else', async () => {
+test('shop: a partner whose code email fails gets the same answer as anyone else', async () => {
   await call('POST', '/api/admin/partner', { name: 'Quiet One', email: 'quiet@example.com', invite: false }, { cookie: ADMIN_COOKIE() });
   mocks.state.resend.failTimes = 100;
-  const r = await call('POST', '/api/auth/request', { email: 'quiet@example.com', turnstile: 'login:tok' });
-  const other = await call('POST', '/api/auth/request', { email: 'nobody@example.com', turnstile: 'login:tok' });
+  const r = await call('POST', '/api/auth/code', { email: 'quiet@example.com', turnstile: 'reset:tok' });
+  const other = await call('POST', '/api/auth/code', { email: 'nobody@example.com', turnstile: 'reset:tok' });
   assert.equal(r.status, 200); assert.equal(r.j.message, other.j.message);
 });
 
@@ -547,38 +551,37 @@ test('showcase: the shop pages are public while checkout is off; the Collector�
   } finally { await s2.stop(); }
 });
 
-test('partner programme: anyone can join, but only after confirming their email; own orders earn no commission', async () => {
+test('partner programme: anyone can join, but only after confirming their email with a code; own orders earn no commission', async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ap-shop-join-')), f = path.join(dir, 'shop.json');
   const c = shopCfg(); c.partners.open = true; fs.writeFileSync(f, JSON.stringify(c));
   const s2 = await startServer(env({ SHOP_CONFIG: f, DATA_DIR: dir })), prev = srv; srv = s2;
+  const PW = 'tara has a long password';
   try {
-    { const ph = (await call('GET', '/partners')).text; assert.match(ph, /data-join/); assert.match(ph, /data-apply/, 'both forms are built; the page shows the one that is open now'); }
+    { const ph = (await call('GET', '/partners')).text; assert.match(ph, /data-join/); assert.match(ph, /data-join-code/); assert.match(ph, /data-apply/, 'both forms are built; the page shows the one that is open now'); }
     assert.equal((await call('GET', '/api/shop/config')).j.join, true); assert.equal((await call('GET', '/api/shop/config')).j.apply, false);
-    // a long name in another script still gets a link that works
+    // a long name in another script is kept with the code and used when the account is made
     const longName = '愛'.repeat(80);
     assert.equal((await call('POST', '/api/auth/join', { name: longName, email: 'cjk@example.com', handle: '読'.repeat(80), agree: true, turnstile: 'join:tok' })).status, 200);
-    const lm = mocks.state.resend.sent.find(m => m.body.to[0] === 'cjk@example.com');
-    const ltok = new URL(lm.body.text.match(/https:\/\/\S+\/login\/verify\?t=\S+/)[0]).searchParams.get('t');
-    assert.equal((await call('GET', '/login/verify?t=' + encodeURIComponent(ltok))).status, 200, 'the confirm page accepts the long token');
+    const cj = await call('POST', '/api/auth/password', { email: 'cjk@example.com', code: codeOf('cjk@example.com'), password: PW });
+    assert.equal(cj.status, 200); assert.equal((await call('GET', '/api/partner/me', undefined, { cookie: cookieOf(cj) })).j.name, longName);
     mocks.reset();
     const j = b => call('POST', '/api/auth/join', { name: 'Tara Joshi', email: 'tara@example.com', handle: '@tarareads', agree: true, turnstile: 'join:tok', ...b });
     assert.equal((await j({ turnstile: 'login:tok' })).status, 403); assert.equal((await j({ agree: false })).status, 400); assert.equal((await j({ name: '' })).status, 400);
     assert.equal((await j()).status, 200);
-    // nothing exists until the emailed link is confirmed
-    assert.equal((await call('GET', '/api/admin/partners', undefined, { cookie: ADMIN_COOKIE() })).j.partners.length, 0);
-    const mail = mocks.state.resend.sent.find(m => m.body.subject === 'Confirm your email to join'); assert.deepEqual(mail.body.to, ['tara@example.com']);
-    const t = new URL(mail.body.text.match(/https:\/\/\S+\/login\/verify\?t=\S+/)[0]).searchParams.get('t');
-    assert.equal((await call('GET', '/login/verify?t=' + encodeURIComponent(t))).status, 200);
-    const v = await fetch(s2.url + '/api/auth/verify', { method: 'POST', redirect: 'manual', headers: { 'Content-Type': 'application/x-www-form-urlencoded', Origin: ORIGIN, 'X-Real-IP': nextIp() }, body: new URLSearchParams({ t }).toString() });
-    assert.equal(v.status, 303); assert.equal(v.headers.get('location'), '/partner');
-    const cookie = v.headers.get('set-cookie').split(';')[0];
+    // nothing exists until the emailed code is entered
+    assert.equal((await call('GET', '/api/admin/partners', undefined, { cookie: ADMIN_COOKIE() })).j.partners.filter(p => p.email === 'tara@example.com').length, 0);
+    const mail = mocks.state.resend.sent.find(m => m.body.subject === 'Your code to join'); assert.deepEqual(mail.body.to, ['tara@example.com']);
+    assert.equal((await call('POST', '/api/auth/password', { email: 'tara@example.com', code: codeOf('tara@example.com'), password: 'short' })).status, 400, 'a real password');
+    const v = await call('POST', '/api/auth/password', { email: 'tara@example.com', code: codeOf('tara@example.com'), password: PW });
+    assert.equal(v.status, 200); assert.equal(v.j.home, '/partner');
+    const cookie = cookieOf(v);
     const me = (await call('GET', '/api/partner/me', undefined, { cookie })).j;
     assert.equal(me.name, 'Tara Joshi'); assert.equal(me.discountPct, 10); assert.equal(me.commissionPct, 10);
     assert.equal((await call('POST', '/api/partner/code', { code: 'tara10' }, { cookie })).status, 200);
     assert.equal((await call('GET', '/api/admin/orders', undefined, { cookie })).status, 401, 'a partner is never an admin');
-    // joining again with the same address just sends a sign-in link
+    // joining again with the same address sends a code to set a new password, nothing more
     mocks.reset(); await j();
-    assert.ok(mocks.state.resend.sent.find(m => m.body.subject === 'Your sign-in link'));
+    assert.ok(mocks.state.resend.sent.find(m => m.body.subject === 'Your code to set your password'));
     // her own order: discount yes, commission no; someone else's order: commission yes
     const own = await buy({ email: 'tara@example.com', coupon: 'TARA10' }); assert.equal(own.view.price.discount, 6990);
     assert.equal((await call('GET', '/api/partner/me', undefined, { cookie })).j.stats.commission, 0);
@@ -586,21 +589,34 @@ test('partner programme: anyone can join, but only after confirming their email;
     assert.equal((await call('GET', '/api/partner/me', undefined, { cookie })).j.stats.commission, 0);
     await buy({ email: 'reader@example.com', coupon: 'TARA10' });
     assert.equal((await call('GET', '/api/partner/me', undefined, { cookie })).j.stats.commission, Math.floor((69900 - 6990) * 0.10));
-    // switched off from the admin: nobody new can join, and an unconfirmed link no longer works
-    await j({ email: 'late@example.com' });
-    const lt = new URL(mocks.state.resend.sent.find(m => m.body.to[0] === 'late@example.com').body.text.match(/https:\/\/\S+\/login\/verify\?t=\S+/)[0]).searchParams.get('t');
+    // switched off from the admin: nobody new can join, and an unused code can't make an account
+    await j({ email: 'late@example.com' }); const lateCode = codeOf('late@example.com');
     assert.equal((await call('POST', '/api/admin/settings', { join: false }, { cookie: ADMIN_COOKIE() })).j.join, false);
     assert.equal((await j({ email: 'new@example.com' })).status, 503);
-    const lv = await fetch(s2.url + '/api/auth/verify', { method: 'POST', redirect: 'manual', headers: { 'Content-Type': 'application/x-www-form-urlencoded', Origin: ORIGIN, 'X-Real-IP': nextIp() }, body: new URLSearchParams({ t: lt }).toString() });
-    assert.equal(lv.status, 400);
+    assert.equal((await call('POST', '/api/auth/password', { email: 'late@example.com', code: lateCode, password: PW })).status, 503);
     assert.equal((await call('GET', '/api/partner/me', undefined, { cookie })).status, 200, 'existing partners keep working');
-    // the refused link was not used up: once joining is open again it still works, once
+    // the refused code was not used up: once joining is open again it still works, once
     assert.equal((await call('POST', '/api/admin/settings', { join: true }, { cookie: ADMIN_COOKIE() })).j.join, true);
-    const verify = () => fetch(s2.url + '/api/auth/verify', { method: 'POST', redirect: 'manual', headers: { 'Content-Type': 'application/x-www-form-urlencoded', Origin: ORIGIN, 'X-Real-IP': nextIp() }, body: new URLSearchParams({ t: lt }).toString() });
-    assert.equal((await verify()).status, 303); assert.equal((await verify()).status, 400);
-    // requests arriving together cannot get past the five-an-hour limit for one address
+    assert.equal((await call('POST', '/api/auth/password', { email: 'late@example.com', code: lateCode, password: PW })).status, 200);
+    assert.equal((await call('POST', '/api/auth/password', { email: 'late@example.com', code: lateCode, password: PW })).status, 400);
+    // requests arriving together cannot get past the three-an-hour limit for one address
     mocks.reset(); await Promise.all(Array.from({ length: 9 }, () => j({ email: 'burst@example.com' })));
-    assert.equal(mocks.state.resend.sent.filter(m => m.body.to[0] === 'burst@example.com').length, 5);
+    assert.equal(mocks.state.resend.sent.filter(m => m.body.to[0] === 'burst@example.com').length, 3);
+  } finally { srv = prev; await s2.stop(); }
+});
+test('sign-ups and password resets have separate daily email budgets: joins can never use up resets', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ap-shop-budget-')), f = path.join(dir, 'shop.json');
+  const c = shopCfg(); c.partners.open = true; fs.writeFileSync(f, JSON.stringify(c));
+  const s2 = await startServer(env({ SHOP_CONFIG: f, DATA_DIR: dir, AUTH_CODE_MAIL_PER_DAY: '1' })), prev = srv; srv = s2;
+  try {
+    await call('POST', '/api/admin/partner', { name: 'Has Account', email: 'has-account@example.com', invite: false }, { cookie: ADMIN_COOKIE() });
+    const join = email => call('POST', '/api/auth/join', { name: 'New Person', email, agree: true, turnstile: 'join:tok' });
+    assert.equal((await join('first-joiner@example.com')).status, 200);
+    assert.equal((await join('second-joiner@example.com')).status, 200);
+    const to = e => mocks.state.resend.sent.filter(m => m.body.to[0] === e).length;
+    assert.equal(to('first-joiner@example.com'), 1); assert.equal(to('second-joiner@example.com'), 0, 'the join budget (1 a day here) is used up');
+    assert.equal((await call('POST', '/api/auth/code', { email: 'has-account@example.com', turnstile: 'reset:tok' })).status, 200);
+    assert.equal(to('has-account@example.com'), 1, 'a partner can still reset a password');
   } finally { srv = prev; await s2.stop(); }
 });
 
@@ -664,24 +680,24 @@ test('partners: codes requested at the same moment cannot go past the partner’
   assert.ok(co.status === 200 || co.status === 400, 'a NUL character in a field is dropped or refused, never a 500: ' + co.status);
 });
 
-test('sign-in: one link confirmed several times at the same moment starts one session', async () => {
+test('sign-in: one code used several times at the same moment sets one password and starts one session', async () => {
   const email = 'twin-link@example.com';
   assert.equal((await call('POST', '/api/admin/partner', { name: 'Twin Link', email, invite: false }, { cookie: ADMIN_COOKIE() })).status, 200);
-  assert.equal((await call('POST', '/api/auth/request', { email, turnstile: 'login:tok' })).status, 200);
-  const t = new URL(mocks.state.resend.sent.find(m => m.body.to[0] === email).body.text.match(/https:\/\/\S+\/login\/verify\?t=\S+/)[0]).searchParams.get('t');
-  const verify = () => fetch(srv.url + '/api/auth/verify', { method: 'POST', redirect: 'manual', headers: { 'Content-Type': 'application/x-www-form-urlencoded', Origin: ORIGIN, 'X-Real-IP': nextIp() }, body: new URLSearchParams({ t }).toString() });
-  // Hold the partners table so every request is parked at the "may this address sign in?" lookup, all having already seen the link unused.
+  assert.equal((await call('POST', '/api/auth/code', { email, turnstile: 'reset:tok' })).status, 200);
+  const code = codeOf(email);
+  const verify = n => call('POST', '/api/auth/password', { email, code, password: 'twin password number ' + n });
+  // Hold the partners table so every request is parked at the "may this address sign in?" lookup, all having already checked the code.
   const db = new pg.Client({ connectionString: TEST_DB, options: `-c search_path=${dbName(tmp)}` }); await db.connect();
   let rs, all;
   try {
     const pid = (await db.query('SELECT pg_backend_pid() AS pid')).rows[0].pid;
     await db.query('BEGIN'); await db.query('LOCK TABLE partners IN ACCESS EXCLUSIVE MODE');
-    all = Promise.all([verify(), verify(), verify()]);
+    all = Promise.all([verify(1), verify(2), verify(3)]);
     await until(async () => await blockedBy(db, pid) >= 3, 'all three confirmations to reach the sign-in lookup'); // none is released before all are parked
     await db.query('COMMIT');
     rs = await all;
   } finally { await db.query('ROLLBACK').catch(() => {}); await all?.catch(() => {}); await db.end(); }
-  assert.deepEqual(rs.map(r => r.status).sort(), [303, 400, 400], 'exactly one of them gets a session');
+  assert.deepEqual(rs.map(r => r.status).sort(), [200, 400, 400], 'exactly one of them sets a password and gets a session');
 });
 
 test('admin: two status changes sent at the same moment cannot both apply', async () => {

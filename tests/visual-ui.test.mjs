@@ -545,11 +545,23 @@ test('sign-in page: one centred card in the site theme, fits a phone, and the fo
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true, 'no sideways scroll');
     assert.equal(await page.evaluate(() => getComputedStyle(document.querySelector('.auth-title')).fontFamily.split(',')[0].replace(/"/g, '')), 'Fraunces');
     assert.equal(await page.evaluate(() => getComputedStyle(document.querySelector('.auth-btn')).backgroundColor), 'rgb(242, 179, 91)');
-    await page.fill('#adm-email', 'not an email'); await page.click('.auth-btn');
-    await page.waitForFunction(() => document.querySelector('.form-status').dataset.state === 'error');
-    await page.fill('#adm-email', 'someone@example.com'); await page.click('.auth-btn');
-    await page.waitForFunction(() => /link|sign-in|set up|right now/i.test(document.querySelector('.form-status').textContent), null, { timeout: 8000 });
-    assert.equal(await page.locator('.auth-btn').textContent(), 'Email me a sign-in link', 'button label restored');
+    await page.fill('#adm-email', 'not an email'); await page.click('[data-adm-login] .auth-btn');
+    await page.waitForFunction(() => document.querySelector('[data-adm-login] .form-status').dataset.state === 'error');
+    await page.fill('#adm-email', 'someone@example.com'); await page.fill('#adm-pw', 'a wrong password');
+    await page.click('[data-adm-login] .auth-btn');
+    await page.waitForFunction(() => /match|set up|right now|attempts/i.test(document.querySelector('[data-adm-login] .form-status').textContent), null, { timeout: 8000 });
+    assert.equal(await page.locator('[data-adm-login] .auth-btn').textContent(), 'Sign in', 'button label restored');
+    // "First time, or forgot your password?" opens the code form with the email carried over, and back again
+    await page.click('[data-auth-go="code"]');
+    assert.equal(await page.locator('[data-adm-code]').isVisible(), true); assert.equal(await page.locator('[data-adm-login]').isVisible(), false);
+    assert.equal(await page.inputValue('#adm-code-email'), 'someone@example.com');
+    assert.match(await page.locator('[data-auth-title]').innerText(), /Set your password/);
+    await page.click('[data-adm-code] [data-auth-go="have-code"]');
+    assert.equal(await page.locator('[data-adm-setpw]').isVisible(), true); assert.equal(await page.inputValue('#adm-set-email'), 'someone@example.com');
+    await page.fill('#adm-set-code', '12'); await page.click('[data-adm-setpw] .auth-btn');
+    assert.match(await page.locator('[data-adm-setpw] .form-status').innerText(), /6-digit code/);
+    await page.click('[data-adm-setpw] [data-auth-go="login"]');
+    assert.equal(await page.locator('[data-adm-login]').isVisible(), true);
     if (viewport.width === 1280) await page.screenshot({ path: '/tmp/login-desktop.png' }); else await page.screenshot({ path: '/tmp/login-mobile.png' });
     assert.deepEqual(errors, []); await ctx.close();
   }

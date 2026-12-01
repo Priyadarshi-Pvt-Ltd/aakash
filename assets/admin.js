@@ -9,25 +9,84 @@
     del: function (k) { try { window.localStorage.removeItem(k); } catch (e) {} }
   };
 
-  /* ---------- sign-in: ask for a one-time link ---------- */
+  /* ---------- sign-in: email and password; a code by email only to set or reset the password ---------- */
   var login = doc.querySelector('[data-adm-login]');
   if (login) {
-    var status = login.querySelector('.form-status'), btn = login.querySelector('button'), label = btn.textContent;
-    var ts = window.apTsMount ? window.apTsMount(login) : { get: function () { return Promise.resolve(''); }, reset: function () {} };
+    var codeForm = doc.querySelector('[data-adm-code]'), setForm = doc.querySelector('[data-adm-setpw]');
+    var EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
+    var mount = function (f) { return window.apTsMount ? window.apTsMount(f) : { get: function () { return Promise.resolve(''); }, reset: function () {} }; };
+    var lts = mount(login), cts = mount(codeForm);
+    var title = doc.querySelector('[data-auth-title]'), lede = doc.querySelector('[data-auth-lede]');
+    var VIEWS = {
+      login: [login, 'Welcome <em>back.</em>', 'Sign in with your email and password.'],
+      code: [codeForm, 'Set your <em>password.</em>', 'First time here, or forgot it? We’ll email you a 6-digit code to prove the address is yours.'],
+      'have-code': [setForm, 'Choose a <em>password.</em>', 'Enter the code from the email and your new password. You’ll be signed in straight away.']
+    };
+    // One address across the three forms: whatever is typed in the form being left is carried into the next one.
+    var show = function (v) {
+      var email = ([login, codeForm, setForm].filter(function (f) { return !f.hidden; })[0] || login).email.value.trim();
+      [login, codeForm, setForm].forEach(function (f) { f.hidden = f !== VIEWS[v][0]; });
+      title.innerHTML = VIEWS[v][1]; lede.textContent = VIEWS[v][2];
+      var f = VIEWS[v][0]; if (email) f.email.value = email;
+      var fs = f.querySelector('.form-status'); if (fs) { fs.dataset.state = ''; fs.textContent = ''; } // no message left over from an earlier visit
+      (f.email.value ? (f.code || f.password || f.email) : f.email).focus();
+    };
+    doc.addEventListener('click', function (e) { var b = e.target.closest && e.target.closest('[data-auth-go]'); if (b) { e.preventDefault(); show(b.getAttribute('data-auth-go')); } });
+    var send = function (form, url, body, btnText) {
+      var st = form.querySelector('.form-status'), btn = form.querySelector('button[type=submit]'), label = btn.textContent;
+      btn.disabled = true; btn.textContent = btnText; st.dataset.state = ''; st.textContent = '';
+      return fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body), credentials: 'same-origin' })
+        .then(function (r) { return r.json().catch(function () { return {}; }).then(function (j) { return { ok: r.ok, j: j }; }); })
+        .catch(function () { return { ok: false, j: { error: 'Could not reach the server. Please try again.' } }; })
+        .then(function (res) {
+          btn.disabled = false; btn.textContent = label;
+          if (res.ok && res.j.home) { st.dataset.state = 'success'; st.textContent = 'Signed in. Opening…'; location.assign(res.j.home); return res; }
+          st.dataset.state = res.ok ? 'success' : 'error';
+          st.textContent = (res.j && (res.j.message || res.j.error)) || (res.ok ? 'Done.' : 'Something went wrong. Please try again.');
+          return res;
+        });
+    };
+    var bad = function (form, msg) { var st = form.querySelector('.form-status'); st.dataset.state = 'error'; st.textContent = msg; };
+    // One request at a time per form, including while the Turnstile token is still coming.
+    var loginBusy = false, codeBusy = false;
     login.addEventListener('submit', function (e) {
       e.preventDefault();
-      var email = login.email.value.trim();
-      if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email)) { status.dataset.state = 'error'; status.textContent = 'Please enter a valid email address.'; return; }
-      btn.disabled = true; btn.textContent = 'Sending…'; status.dataset.state = ''; status.textContent = '';
-      ts.get().then(function (tok) { return fetch('/api/auth/request', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email: email, turnstile: tok }), credentials: 'same-origin' }); })
-        .then(function (r) { return r.json().catch(function () { return {}; }).then(function (j) { return { ok: r.ok, j: j }; }); })
-        .then(function (res) {
-          status.dataset.state = res.ok ? 'success' : 'error';
-          status.textContent = (res.j && (res.j.message || res.j.error)) || (res.ok ? 'Check your inbox.' : 'Something went wrong. Please try again.');
-        })
-        .catch(function () { status.dataset.state = 'error'; status.textContent = 'Could not reach the server. Please try again.'; })
-        .then(function () { btn.disabled = false; btn.textContent = label; ts.reset(); }); // tokens are single-use
+      if (loginBusy) return;
+      var email = login.email.value.trim(), pw = login.password.value;
+      if (!EMAIL_RE.test(email)) return bad(login, 'Please enter a valid email address.');
+      if (!pw) return bad(login, 'Please enter your password.');
+      loginBusy = true; login.querySelector('button[type=submit]').disabled = true;
+      lts.get().then(function (tok) { return send(login, '/api/auth/login', { email: email, password: pw, turnstile: tok }, 'Signing in…'); })
+        .then(function () { loginBusy = false; lts.reset(); });
     });
+    codeForm.addEventListener('submit', function (e) {
+      e.preventDefault();
+      if (codeBusy) return;
+      var email = codeForm.email.value.trim();
+      if (!EMAIL_RE.test(email)) return bad(codeForm, 'Please enter a valid email address.');
+      codeBusy = true; codeForm.querySelector('button[type=submit]').disabled = true;
+      cts.get().then(function (tok) { return send(codeForm, '/api/auth/code', { email: email, turnstile: tok }, 'Sending…'); })
+        .then(function (res) {
+          codeBusy = false; cts.reset();
+          // Move on to the code step only if the person is still on this form, with the address the code was sent to
+          // (not if they went back, or changed the address, while it was being sent).
+          if (res && res.ok && !codeForm.hidden && codeForm.email.value.trim() === email) { setForm.email.value = email; var msg = res.j.message; show('have-code'); var st = setForm.querySelector('.form-status'); st.dataset.state = 'success'; st.textContent = msg; }
+          else if (res && res.ok && !codeForm.hidden) { var cs = codeForm.querySelector('.form-status'); cs.dataset.state = 'error'; cs.textContent = 'The address changed while the code was being sent. Send a code to the new address.'; }
+        });
+    });
+    var setBusy = false;
+    setForm.addEventListener('submit', function (e) {
+      e.preventDefault();
+      if (setBusy) return;
+      var email = setForm.email.value.trim(), code = setForm.code.value.replace(/\s/g, ''), pw = setForm.password.value;
+      if (!EMAIL_RE.test(email)) return bad(setForm, 'Please enter a valid email address.');
+      if (!/^\d{6}$/.test(code)) return bad(setForm, 'Please enter the 6-digit code from the email.');
+      if (pw.length < 10) return bad(setForm, 'Please choose a password of at least 10 characters.');
+      setBusy = true;
+      send(setForm, '/api/auth/password', { email: email, code: code, password: pw }, 'Saving…').then(function () { setBusy = false; });
+    });
+    // The buttons start disabled in the HTML (so nothing can be sent before this script is ready); enable them now.
+    [login, codeForm, setForm].forEach(function (f) { f.querySelector('button[type=submit]').disabled = false; });
   }
 
   /* ---------- email signature maker ---------- */
@@ -302,6 +361,31 @@
           '<ol>' + x.steps.map(function (s) { return '<li>' + esc(s) + '</li>'; }).join('') + '</ol></details>';
       }).join('');
     };
+    // Keys in Railway: what is set (from the settings), and on request the live answer from each service.
+    var KEY_STATE = { ok: ['✓', 'Works'], failed: ['✗', 'Not working'], set: ['•', 'Set'], not_set: ['–', 'Not set'] };
+    var keysBusy = false, keysChecked = false;
+    var renderKeys = function (keys) {
+      var out = $('[data-keys-out]'); if (!out || !keys) return;
+      out.innerHTML = '<ul class="adm-keys-list">' + keys.map(function (k) {
+        var st = k.state || (k.set ? 'set' : 'not_set'), m = KEY_STATE[st] || KEY_STATE.set;
+        var detail = k.detail || (k.set ? (k.checkable ? 'Set. Press Check keys to test it.' : 'Set. ' + (k.note || '')) : 'Not set in Railway.');
+        return '<li data-key="' + esc(k.id) + '" data-key-state="' + esc(st) + '"><span class="adm-key-mark" aria-hidden="true">' + m[0] + '</span> <b>' + esc(k.label) + '</b> <em>' + esc(m[1]) + (k.http ? ' · HTTP ' + esc(String(k.http)) : '') + '</em>' +
+          '<div class="adm-key-vars">' + k.vars.map(function (n) { return '<code>' + esc(n) + '</code>' + (k.have && !k.have[n] ? ' (not set)' : ''); }).join(', ') + '</div><div class="muted">' + esc(detail) + '</div></li>';
+      }).join('') + '</ul>';
+    };
+    // A failed check replaces any earlier results, so an old "Works" is never left on screen.
+    var keysFailed = function (msg) {
+      keysChecked = false;
+      $('[data-keys-out]').innerHTML = '<p class="form-status" data-state="error" role="alert" data-keys-error>' + esc(msg || 'The check could not run. Please try again.') + '</p>';
+    };
+    document.addEventListener('click', function (e) {
+      var b = e.target.closest && e.target.closest('[data-keys-run]'); if (!b || keysBusy) return;
+      keysBusy = true; b.disabled = true; var label = b.textContent; b.textContent = 'Checking…';
+      api('/api/admin/keys/check', {}).then(function (r) {
+        if (!r.ok) return keysFailed(r.j && r.j.error);
+        keysChecked = true; renderKeys(r.j.keys);
+      }).catch(function () { keysFailed(); }).then(function () { keysBusy = false; b.disabled = false; b.textContent = label; });
+    });
     // Payment smoke test: one button per connected provider; each result lists its steps with a tick or a cross.
     var smokeBusy = false; // a run is in progress: buttons stay disabled even if the settings re-render them
     var renderSmoke = function (d) {
@@ -332,7 +416,7 @@
         if (k === 'checkout' && live && d.mode === 'test') st.textContent = 'Live in TEST mode: ' + (d.providerName || 'payment') + ' test keys, no real money moves.';
         st.dataset.on = live ? '1' : '0';
       });
-      renderSetup(d); renderSmoke(d);
+      renderSetup(d); renderSmoke(d); if (!keysChecked) renderKeys(d.keys);
       var bl = $('[data-blockers]'); bl.hidden = !d.blockers.length;
       bl.querySelector('ul').innerHTML = d.blockers.map(function (b) { return '<li>' + esc(b) + '</li>'; }).join('');
       if (!built) {

@@ -596,7 +596,7 @@ export async function createShop(ctx) {
     return json(res, 200, { ok: true, message: 'Thank you. Aakash reads every application and will reply by email.' });
   }
 
-  // Self-serve sign-up: the server calls this once the person has proved the email is theirs (sign-in link).
+  // Self-serve sign-up: the server calls this once the person has proved the email is theirs (the emailed code).
   async function join(email, name, handle) {
     if (!joinOpen()) return false;
     if (await store.partnerByEmail(email)) return isPartner(email);
@@ -674,7 +674,7 @@ export async function createShop(ctx) {
     { id: 'live', title: 'Going live', done: payReady && MODE === 'live' && shopOn(), steps: ['For Stripe, create the Collector’s Box catalog product with the same ID in the live account, check the live key and live webhook secret are set, then add STRIPE_MODE = live in Railway (the sandbox keys can stay).',
       'Then turn on Checkout above. Real orders start straight away.'] }
   ];
-  const settingsView = () => ({ smokeTargets: smokeTargets(), provider: PROVIDER, providerName: PROVIDER_NAME, setup: setup(), visible: !!cfg.visible, checkout: !!cfg.enabled, join: !!P.open, shipDays: cfg.shipDays ?? null, returnDays: cfg.returnDays ?? null,
+  const settingsView = () => ({ keys: ctx.keys ? ctx.keys.view() : [], smokeTargets: smokeTargets(), provider: PROVIDER, providerName: PROVIDER_NAME, setup: setup(), visible: !!cfg.visible, checkout: !!cfg.enabled, join: !!P.open, shipDays: cfg.shipDays ?? null, returnDays: cfg.returnDays ?? null,
     products: DIRECT.map(p => ({ id: p.id, name: p.name, price: p.price ?? null, shipping: p.shipping ?? null, contentsConfirmed: p.contents ? !!p.contentsConfirmed : null, contents: p.contents || null })),
     blockers: blockers(), selling: shopOn(), joinWorking: joinOpen(), storage: !!store, mode: MODE, previewPay });
   async function admin(req, res, url) {
@@ -756,8 +756,8 @@ export async function createShop(ctx) {
         }); } catch (e) { if (e.code === '23505') return json(res, 409, { error: 'That email or code already exists.' }); throw e; } // two requests at once: the other one won
         const invite = b.invite !== false;
         if (invite) await sendMail({ to: [email], subject: 'You’re a partner for A Happy Man Who Didn’t Cry', idem: sha('invite|' + id),
-          text: `Hi ${name},\n\nAakash has added you as a partner. Sign in with this email address to get your referral link and discount code, and to see how they're doing:\n\n${CANONICAL.origin}/login\n\nThere's no password: you'll get a one-time sign-in link by email.`,
-          html: `<p>Hi ${escHtml(name)},</p><p>Aakash has added you as a partner. Sign in with this email address to get your referral link and discount code, and to see how they're doing.</p>${mailButton(CANONICAL.origin + '/login', 'Sign in')}<p>You'll get a one-time sign-in link by email.</p>` });
+          text: `Hi ${name},\n\nAakash has added you as a partner. Set a password for this email address to get your referral link and discount code, and to see how they're doing:\n\n${CANONICAL.origin}/login\n\nChoose "First time, or forgot your password?" there: you'll get a 6-digit code by email, then choose your password. After that you sign in with your email and password.`,
+          html: `<p>Hi ${escHtml(name)},</p><p>Aakash has added you as a partner. Set a password for this email address to get your referral link and discount code, and to see how they're doing.</p>${mailButton(CANONICAL.origin + '/login', 'Set your password')}<p>Choose “First time, or forgot your password?”: you'll get a 6-digit code by email, then choose your password. After that you sign in with your email and password.</p>` });
         log('admin_partner', { partner: id, invite });
         return json(res, 200, { ok: true, id });
       }
@@ -796,6 +796,13 @@ export async function createShop(ctx) {
         await applySettings();
         log('admin_settings', { visible: cfg.visible, checkout: cfg.enabled, join: P.open, on: shopOn() });
         return json(res, 200, settingsView());
+      }
+      if (p === 'keys/check') {
+        if (!ctx.keys) return json(res, 404, { error: 'Not available.' });
+        if (limited('keys', 30, 60 * 60e3)) return json(res, 429, { error: 'That’s enough checks for this hour. Try again later.' });
+        const r = await ctx.keys.check();
+        log('keys_checked', { states: Object.fromEntries(r.keys.map(k => [k.id, k.http ? `${k.state}:${k.http}` : k.state])) });
+        return json(res, 200, r);
       }
       if (p === 'payments/smoke') {
         if (limited('smoke', 20, 60 * 60e3)) return json(res, 429, { error: 'That’s enough tests for this hour. Try again later.' });

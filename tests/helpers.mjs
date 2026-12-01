@@ -25,7 +25,8 @@ export async function startMocks() {
     calls: [],                 // { svc, method, path, body, headers }
     kit: { subscribers: new Map(), staleList: new Map(), byIdGate: null, byIdGateSkip: 0, failNext: [], authFail: false, tagFail: false, lookupFail: false, fieldFail: false, listPages: null, delayMs: 0, inflightList: 0, maxInflightList: 0 },
     resend: { verified: true, failTimes: 0, sent: [], delayMs: 0, gate: null, started: 0, onStart: null },
-    turnstile: { success: true, action: null, hostname: '127.0.0.1', status: 200 },
+    turnstile: { success: true, action: null, hostname: '127.0.0.1', status: 200, secret: null },
+    keys: { good: new Set(), resendRestricted: false }, // key checks: keys the mocked services accept
     razorpay: { orders: [], fail: 0, payments: new Map() }, // payments: id → { order_id, amount, status }, registered by tests
     stripe: { sessions: new Map(), fail: 0, onExpire: null, garbleGet: false } // Checkout Sessions by id; tests set payment_status to 'paid'
   };
@@ -39,10 +40,19 @@ export async function startMocks() {
       const form = new URLSearchParams(raw);
       state.calls.push({ svc: 'turnstile', method: req.method, path: p, body: Object.fromEntries(form) });
       if (state.turnstile.status !== 200) return send(state.turnstile.status, {});
+      if (state.turnstile.secret && form.get('secret') !== state.turnstile.secret) return send(200, { success: false, 'error-codes': ['invalid-input-secret'] });
       if (form.get('response') === 'XXXX.DUMMY.TOKEN.XXXX') return send(200, { success: false, 'error-codes': ['invalid-input-response'] });
       if (!state.turnstile.success) return send(200, { success: false, 'error-codes': ['invalid-input-response'] });
       return send(200, { success: true, action: state.turnstile.action ?? form.get('response').split(':')[0], hostname: state.turnstile.hostname });
     }
+    // Key checks: read-only list endpoints that answer 200 only for a key in state.keys.good
+    const bearer = String(req.headers.authorization || '').replace(/^Bearer /, ''), basic = String(req.headers.authorization || '').startsWith('Basic ') ? Buffer.from(req.headers.authorization.slice(6), 'base64').toString() : '';
+    if (p === '/stripe/v1/checkout/sessions' && req.method === 'GET') { state.calls.push({ svc: 'stripe', method: 'GET', path: p }); return state.keys.good.has(bearer) ? send(200, { object: 'list', data: [] }) : send(401, { error: { message: 'Invalid API Key provided: ' + bearer } }); }
+    if (p === '/razorpay/v1/orders' && req.method === 'GET') { state.calls.push({ svc: 'razorpay', method: 'GET', path: p }); return state.keys.good.has(basic) ? send(200, { entity: 'collection', items: [] }) : send(401, { error: { description: 'Authentication failed' } }); }
+    if (p === '/kit/account' && req.method === 'GET') { state.calls.push({ svc: 'kit', method: 'GET', path: '/account' }); return state.keys.good.has(req.headers['x-kit-api-key']) ? send(200, { user: {}, account: {} }) : send(401, { errors: ['The access token is invalid'] }); }
+    if (p === '/resend/domains' && req.method === 'GET' && state.keys.good.size) { state.calls.push({ svc: 'resend', method: 'GET', path: '/domains' });
+      if (!state.keys.good.has(bearer)) return send(401, { name: 'validation_error', message: 'API key is invalid' });
+      if (state.keys.resendRestricted) return send(401, { name: 'restricted_api_key', message: 'This API key is restricted to only send emails' }); }
     // Razorpay orders API
     if (p === '/razorpay/v1/orders' && req.method === 'POST') {
       state.calls.push({ svc: 'razorpay', method: req.method, path: p, body, headers: req.headers });
@@ -104,7 +114,7 @@ export async function startMocks() {
       if (rp === '/emails') {
         if (state.resend.delayMs) await new Promise(r => setTimeout(r, state.resend.delayMs));
         if (state.resend.gate) { state.resend.started++; if (state.resend.onStart) state.resend.onStart(); await state.resend.gate; } // tests hold deliveries open explicitly
-        if (state.resend.failTimes > 0) { state.resend.failTimes--; return send(500, { message: 'boom' }); }
+        if (state.resend.failTimes > 0) { state.resend.failTimes--; return send(state.resend.failStatus || 500, { message: 'boom' }); }
         state.resend.sent.push({ body, idem: req.headers['idempotency-key'] });
         return send(200, { id: 'email_' + state.resend.sent.length });
       }
@@ -163,7 +173,7 @@ export async function startMocks() {
   });
   await new Promise(r => server.listen(0, '127.0.0.1', r));
   const base = `http://127.0.0.1:${server.address().port}`;
-  return { state, base, close: () => new Promise(r => server.close(r)), reset() { state.calls.length = 0; state.kit.subscribers.clear(); state.kit.staleList.clear(); Object.assign(state.kit, { byIdGate: null, byIdGateSkip: 0, failNext: [], authFail: false, tagFail: false, lookupFail: false, fieldFail: false, listPages: null, delayMs: 0, inflightList: 0, maxInflightList: 0 }); Object.assign(state.resend, { verified: true, failTimes: 0, sent: [], delayMs: 0, gate: null, started: 0, onStart: null }); Object.assign(state.turnstile, { success: true, action: null, hostname: '127.0.0.1', status: 200 }); state.razorpay.orders.length = 0; state.razorpay.fail = 0; state.razorpay.payments.clear(); state.stripe.sessions.clear(); state.stripe.fail = 0; state.stripe.onExpire = null; state.stripe.garbleGet = false; } };
+  return { state, base, close: () => new Promise(r => server.close(r)), reset() { state.calls.length = 0; state.kit.subscribers.clear(); state.kit.staleList.clear(); Object.assign(state.kit, { byIdGate: null, byIdGateSkip: 0, failNext: [], authFail: false, tagFail: false, lookupFail: false, fieldFail: false, listPages: null, delayMs: 0, inflightList: 0, maxInflightList: 0 }); Object.assign(state.resend, { verified: true, failTimes: 0, failStatus: 500, sent: [], delayMs: 0, gate: null, started: 0, onStart: null }); Object.assign(state.turnstile, { success: true, action: null, hostname: '127.0.0.1', status: 200, secret: null }); state.keys.good.clear(); state.keys.resendRestricted = false; state.razorpay.orders.length = 0; state.razorpay.fail = 0; state.razorpay.payments.clear(); state.stripe.sessions.clear(); state.stripe.fail = 0; state.stripe.onExpire = null; state.stripe.garbleGet = false; } };
 }
 
 // Start src/server.mjs on a free port. Returns { url, port, logs, stop }.

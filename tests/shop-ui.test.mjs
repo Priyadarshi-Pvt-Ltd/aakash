@@ -478,3 +478,108 @@ test('admin settings: the payment smoke test runs from its button and lists each
   assert.equal((await page.content()).includes(KEY_SECRET), false);
   assert.deepEqual(errors, []); await ctx.close();
 });
+
+test('sign-in: set a password with the emailed code, then sign in with it, in a real browser', async () => {
+  const email = 'browser-admin@example.com', PW = 'a browser long password';
+  const s2 = await startServer({ ADMIN_EMAILS: email, AUTH_SECRET: SECRET, RESEND_API_KEY: 'r', RESEND_API_BASE: mocks.base + '/resend' });
+  let ctx = null; const errors = [];
+  try {
+    ctx = await browser.newContext(); const page = await ctx.newPage(); // cleanup below covers a failure here too
+    page.on('pageerror', e => { if (!/Transition was aborted because of invalid state/.test(String(e))) errors.push(String(e)); }); // a page transition cut short by navigating away
+    await page.route(/challenges\.cloudflare\.com|cloudflareinsights\.com/, r => r.abort());
+    await page.goto(s2.url + '/login');
+    await page.fill('#adm-email', email);
+    await page.click('[data-auth-go="code"]');
+    assert.equal(await page.inputValue('#adm-code-email'), email, 'the address carries over');
+    await page.click('[data-adm-code] .auth-btn');
+    await page.locator('[data-adm-setpw]').waitFor({ state: 'visible' });
+    const mail = mocks.state.resend.sent.filter(m => m.body.to[0] === email).at(-1);
+    assert.ok(mail, 'a code was emailed');
+    await page.fill('#adm-set-code', mail.body.text.match(/\b(\d{6})\b/)[1]);
+    await page.fill('#adm-set-pw', PW);
+    await Promise.all([page.waitForURL(/\/admin$/), page.click('[data-adm-setpw] .auth-btn')]);
+    // sign out, then back in with the password: no email this time
+    await ctx.clearCookies();
+    const before = mocks.state.resend.sent.length;
+    await page.goto(s2.url + '/login');
+    await page.fill('#adm-email', email); await page.fill('#adm-pw', PW);
+    await Promise.all([page.waitForURL(/\/admin$/), page.click('[data-adm-login] .auth-btn')]);
+    assert.equal(mocks.state.resend.sent.length, before, 'signing in sends no email');
+    assert.deepEqual(errors, []);
+  } finally { await ctx?.close(); await s2.stop(); }
+});
+
+test('sign-in: editing the address while a code is being sent does not carry the edited address into the code step', async () => {
+  const email = 'bound-admin@example.com';
+  const s2 = await startServer({ ADMIN_EMAILS: email, AUTH_SECRET: SECRET, RESEND_API_KEY: 'r', RESEND_API_BASE: mocks.base + '/resend' });
+  let ctx = null; const errors = [];
+  try {
+    ctx = await browser.newContext(); const page = await ctx.newPage();
+    page.on('pageerror', e => { if (!/Transition was aborted because of invalid state/.test(String(e))) errors.push(String(e)); });
+    await page.route(/challenges\.cloudflare\.com|cloudflareinsights\.com/, r => r.abort());
+    let release; const held = new Promise(r => { release = r; }); let seen; const reached = new Promise(r => { seen = r; });
+    await page.route('**/api/auth/code', async route => { seen(); await held; await route.continue(); });
+    await page.goto(s2.url + '/login');
+    await page.fill('#adm-email', email);
+    await page.click('[data-auth-go="code"]');
+    await page.click('[data-adm-code] .auth-btn');
+    let timer; try { await Promise.race([reached, new Promise((_, no) => { timer = setTimeout(() => no(new Error('no request to /api/auth/code within 15 s')), 15e3); })]); } finally { clearTimeout(timer); }
+    await page.fill('#adm-code-email', 'someone-else@example.com'); // changed while the code was on its way
+    release();
+    await page.waitForFunction(() => !document.querySelector('[data-adm-code] .auth-btn').disabled);
+    assert.equal(await page.locator('[data-adm-setpw]').isVisible(), false, 'stays on the code form');
+    assert.notEqual(await page.inputValue('#adm-set-email'), 'someone-else@example.com');
+    assert.match(await page.textContent('[data-adm-code] .form-status'), /new address/, 'no stale "code sent" message beside the new address');
+    assert.deepEqual(errors, []);
+  } finally { await ctx?.close(); await s2.stop(); }
+});
+
+test('sign-in: leaving the code form while a code is being sent leaves no "sent" message for the next address', async () => {
+  const email = 'reopen-admin@example.com';
+  const s2 = await startServer({ ADMIN_EMAILS: email, AUTH_SECRET: SECRET, RESEND_API_KEY: 'r', RESEND_API_BASE: mocks.base + '/resend' });
+  let ctx = null; const errors = [];
+  try {
+    ctx = await browser.newContext(); const page = await ctx.newPage();
+    page.on('pageerror', e => { if (!/Transition was aborted because of invalid state/.test(String(e))) errors.push(String(e)); });
+    await page.route(/challenges\.cloudflare\.com|cloudflareinsights\.com/, r => r.abort());
+    let release; const held = new Promise(r => { release = r; }); let seen; const reached = new Promise(r => { seen = r; });
+    let done; const finished = new Promise(r => { done = r; });
+    await page.route('**/api/auth/code', async route => { seen(); await held; await route.continue(); done(); });
+    await page.goto(s2.url + '/login');
+    await page.fill('#adm-email', email);
+    await page.click('[data-auth-go="code"]');
+    await page.click('[data-adm-code] .auth-btn');
+    let timer; try { await Promise.race([reached, new Promise((_, no) => { timer = setTimeout(() => no(new Error('no request to /api/auth/code within 15 s')), 15e3); })]); } finally { clearTimeout(timer); }
+    await page.click('[data-adm-code] [data-auth-go="login"]'); // back to sign-in before the reply
+    release(); await finished;
+    await page.waitForFunction(() => !document.querySelector('[data-adm-code] .auth-btn').disabled);
+    await page.fill('#adm-email', 'other@example.com');
+    await page.click('[data-auth-go="code"]');
+    assert.equal(await page.inputValue('#adm-code-email'), 'other@example.com');
+    assert.equal((await page.textContent('[data-adm-code] .form-status')).trim(), '', 'no message from the earlier request');
+    assert.deepEqual(errors, []);
+  } finally { await ctx?.close(); await s2.stop(); }
+});
+
+test('admin settings: Keys in Railway lists what is set and, on Check keys, what each service answered', async () => {
+  mocks.state.keys.good.add('rzp_test_ui:' + KEY_SECRET);
+  const { page, errors, ctx } = await open('/admin/settings', { cookieFor: ADMIN });
+  const item = id => page.locator(`[data-keys-out] li[data-key="${id}"]`);
+  await item('razorpay').waitFor();
+  assert.equal(await item('razorpay').getAttribute('data-key-state'), 'set', 'before checking: set, not yet tested');
+  assert.equal(await item('kit').getAttribute('data-key-state'), 'not_set');
+  await page.click('[data-keys-run]');
+  await page.waitForFunction(() => document.querySelector('[data-keys-out] li[data-key="razorpay"]')?.dataset.keyState === 'ok');
+  assert.match(await item('razorpay').innerText(), /Works · HTTP 200/);
+  assert.equal(await item('database').getAttribute('data-key-state'), 'ok');
+  assert.equal(await page.locator('[data-keys-run]').isDisabled(), false);
+  // A failed request clears the earlier results, says so, and leaves the button usable.
+  await page.route('**/api/admin/keys/check', r => r.abort());
+  await page.click('[data-keys-run]');
+  await page.locator('[data-keys-error]').waitFor();
+  assert.equal(await page.locator('[data-keys-out] li').count(), 0, 'no earlier "Works" left on screen');
+  assert.equal(await page.locator('[data-keys-run]').isDisabled(), false);
+  await page.unroute('**/api/admin/keys/check');
+  assert.equal((await page.content()).includes(KEY_SECRET), false, 'no key value on the page');
+  assert.deepEqual(errors, []); await ctx.close();
+});

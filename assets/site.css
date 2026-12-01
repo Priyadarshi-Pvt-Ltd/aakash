@@ -774,6 +774,11 @@ a.adm-tile:hover{border-color:var(--accent)}.adm-soon{opacity:.55}
 .auth-btn{width:100%;justify-content:center;min-height:52px}
 .auth-btn[disabled]{opacity:.7;cursor:progress;transform:none}
 .auth-form .form-status{text-align:center;font-size:14px}
+.auth-link{background:none;border:0;padding:6px 0;min-height:32px;font:inherit;color:var(--accent);text-decoration:underline;text-underline-offset:3px;cursor:pointer}.auth-link:hover{text-decoration-thickness:2px}
+.auth-form[hidden]{display:none}
+.shop-apply[hidden]{display:none} /* .shop-apply sets display:grid, which would otherwise override [hidden] */
+.auth-label-row{display:flex;justify-content:space-between;align-items:baseline;gap:12px}.auth-label-row .auth-link{font-size:13px}
+.auth-alt{margin:4px 0 0;font-size:14px;color:var(--faint)}
 .auth-hint{margin:18px 0 0;padding-top:18px;border-top:1px solid var(--line);font-size:13px;color:var(--faint)}
 .auth-foot{margin:0;font-family:var(--font-display);font-style:italic;color:var(--faint);font-size:15px}
 @media (max-width:480px){.auth-card{padding:32px 22px 26px;border-radius:18px}.auth-home{left:16px;top:18px}}
@@ -1157,6 +1162,8 @@ a.adm-tile:hover{border-color:var(--accent)}.adm-soon{opacity:.55}
 .adm-sw-t{display:grid;gap:2px}.adm-sw-t b{color:var(--fg)}.adm-sw-t small{color:var(--muted);font-size:14px}.adm-sw-t em{font-style:normal;font-size:13px;color:var(--faint)}.adm-sw-t em[data-on="1"]{color:var(--accent)}
 .adm-blockers{margin-top:18px;padding:14px 18px;border:1px dashed color-mix(in srgb,var(--accent) 60%,transparent);border-radius:12px;font-size:14px;color:var(--muted)}.adm-blockers p{margin:0 0 6px;color:var(--fg)}.adm-blockers ul{margin:0;padding-left:18px}
 .adm-smoke{margin-top:12px;display:grid;gap:12px}.adm-smoke-btns{display:flex;flex-wrap:wrap;gap:10px}
+.adm-keys-list{margin:0;padding:0;list-style:none;display:grid;gap:10px}.adm-keys-list li{border:1px solid var(--line);border-radius:14px;background:var(--surface);padding:12px 16px;font-size:14px;overflow-wrap:anywhere}
+.adm-keys-list em{font-style:normal;margin-left:6px;color:var(--muted)}.adm-key-vars{margin:4px 0}.adm-keys-list li[data-key-state="ok"] .adm-key-mark{color:var(--accent)}.adm-keys-list li[data-key-state="failed"] .adm-key-mark{color:#e07a6b}
 .adm-smoke-result{border:1px solid var(--line);border-radius:14px;background:var(--surface);padding:14px 18px}
 .adm-smoke-result ul{margin:8px 0 0;padding:0;list-style:none;display:grid;gap:6px;font-size:14px}.adm-smoke-result li{overflow-wrap:anywhere}
 .adm-smoke-result li[data-ok="1"] span{color:var(--accent)}.adm-smoke-result li[data-ok="0"] span{color:#e07a6b}
