@@ -126,6 +126,7 @@ export async function createShop(ctx) {
   const showcase = () => !!cfg.visible;
   const publicOn = () => showcase(); // with Shop pages off, only the author can open them; checkout cannot sell without them (see blockers)
   const joinOpen = () => !!(store && showcase() && P.open);
+  const applyOpen = () => publicOn() && P.applicationsOpen && !P.open;
   const termsReady = () => cfg.shipDays > 0 && cfg.returnDays > 0;
   // How long an unpaid checkout keeps its units (and one-use codes). A Stripe payment page can't close sooner than 30 minutes,
   // so with Stripe connected the hold always outlasts the page (plus two minutes): a unit stays reserved for as long as it can be paid for.
@@ -182,7 +183,7 @@ export async function createShop(ctx) {
       : { id: p.id, name: p.name, kind: p.kind, blurb: p.blurb, price: p.price ? paise(p.price) : null, shipping: p.shipping ? paise(p.shipping) : 0,
         maxPerOrder: p.maxPerOrder || 1, limit: p.limit || null, letter: !!p.letter, numbered: !!p.numbered, signed: !!p.signed,
         contents: p.contentsConfirmed || showcase() || admin ? p.contents || [] : [], buyable: canSell(req, p), left: store && p.limit && (shopOn() || admin) ? await remaining(p) : null }));
-    return json(res, 200, { on: shopOn(), showcase: showcase(), join: joinOpen(), apply: !!(publicOn() && P.applicationsOpen && !P.open), preview: !shopOn() && admin, payReady: admin ? previewPay || shopOn() : undefined, mode: admin ? MODE : undefined, currency: cfg.currency, shipsTo: cfg.shipsTo, provider: admin || shopOn() ? PROVIDER : undefined, key: PROVIDER === 'razorpay' && products.some(p => p.buyable) ? RZP_ID : null, products, letters: { maxChars: L.maxChars } });
+    return json(res, 200, { on: shopOn(), showcase: showcase(), join: joinOpen(), apply: !!applyOpen(), preview: !shopOn() && admin, payReady: admin ? previewPay || shopOn() : undefined, mode: admin ? MODE : undefined, currency: cfg.currency, shipsTo: cfg.shipsTo, provider: admin || shopOn() ? PROVIDER : undefined, key: PROVIDER === 'razorpay' && products.some(p => p.buyable) ? RZP_ID : null, products, letters: { maxChars: L.maxChars } });
   }
 
   async function quote(req, res) {
@@ -582,7 +583,7 @@ export async function createShop(ctx) {
 
   async function apply(req, res) {
     if (!originOk(req)) return json(res, 403, { error: 'Forbidden' });
-    if (!(publicOn() && P.applicationsOpen && !P.open) && !isAdmin(req)) return json(res, 404, { error: 'Applications are closed.' });
+    if (!applyOpen() && !isAdmin(req)) return json(res, 404, { error: 'Applications are closed.' });
     if (limited('apply:' + clientIp(req), 3, 3600e3)) return json(res, 429, { error: 'Too many requests. Please try again later.' });
     let a, token;
     try { const b = await readJson(req, 8192); a = { name: str(b, 'name', 100).trim(), email: str(b, 'email', 254).trim().toLowerCase(), handles: str(b, 'handles', 400).trim(), audience: str(b, 'audience', 100).trim(), message: str(b, 'message', 1500).trim() }; token = str(b, 'turnstile', 4096); }
@@ -879,5 +880,5 @@ export async function createShop(ctx) {
     const refresh = () => applySettings().catch(e => log('settings_refresh_error', { msg: String(e.message).slice(0, 160) }));
     setInterval(refresh, SETTINGS_MS).unref();
   }
-  return { handle, roleOf, isPartner, join, joinOpen, shopOn, payReady, state: () => ({ visible: showcase(), join: joinOpen(), store: !!store, provider: PROVIDER, payments: payReady, mode: MODE, webhook: !!HOOK, on: shopOn() }) };
+  return { handle, roleOf, isPartner, join, joinOpen, applyOpen, shopOn, payReady, state: () => ({ visible: showcase(), join: joinOpen(), store: !!store, provider: PROVIDER, payments: payReady, mode: MODE, webhook: !!HOOK, on: shopOn() }) };
 }

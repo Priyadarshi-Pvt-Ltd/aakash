@@ -367,7 +367,7 @@ function sendAdmin(req, res, name, status = 200, swap = s => s, { index = false 
 const CODE_TTL = 10 * 60e3, CODE_TRIES = 5, CODE_SENDS_PER_HOUR = 3, CODE_MAIL_PER_DAY = Math.max(1, Number(env('AUTH_CODE_MAIL_PER_DAY', '') || 100));
 const PW_MIN = 10, PW_MAX = 200;
 const CODE_MSG = 'If that address can sign in, a 6-digit code is on its way. It works for 10 minutes. If nothing arrives, check Updates and Spam, then ask again.';
-const LOGIN_FAIL = 'That email and password don’t match. First time here, or forgot it? Get a code by email to set a new one.';
+const LOGIN_FAIL = 'That email and password don’t match. Use the email you joined with, or select Set or reset your password.';
 const CODE_FAIL = 'That code is wrong or has expired. Ask for a new one.';
 const safeEq = (a, b) => { const x = Buffer.from(String(a)), y = Buffer.from(String(b)); return x.length === y.length && crypto.timingSafeEqual(x, y); };
 const codeHash = (email, code) => crypto.createHmac('sha256', CODE_KEY).update(email + '|' + code).digest('hex');
@@ -517,7 +517,11 @@ async function loginRoute(req, res, url) {
   if (p !== '/login' && p !== '/login/') return sendFile(req, res, load(path.join(DIST, '404.html')), 404, { 'Cache-Control': 'no-store' });
   const signedIn = await activeSession(req);
   if (signedIn) return redirect(res, homeOf(signedIn));
-  return sendAdmin(req, res, 'login');
+  const joining = authReady() && shop?.joinOpen(), applying = store && shop?.applyOpen();
+  return sendAdmin(req, res, 'login', 200, html => {
+    const page = html.replace('__PARTNER_ENTRY_LABEL__', applying ? 'Apply to join' : 'Join as a partner');
+    return joining || applying ? page.replace('data-auth-join hidden', 'data-auth-join') : page;
+  });
 }
 function adminRoute(req, res, url) {
   const p = url.pathname;
