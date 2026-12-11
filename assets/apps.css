@@ -105,7 +105,7 @@
 .app-price-grid .app-price { margin: .3rem 0 .6rem; font: 400 clamp(2.6rem, 5vw, 4.3rem)/1.1 var(--font-display); color: var(--ink); }
 .app-price span, .app-price-grid .app-annual { font: 600 .94rem/1.5 var(--font-body); }
 .app-price-grid .app-annual { margin-top: -.25rem; }
-.app-beyond { --ink: #f5eedf; --subtle: #e4ded4; --accent: var(--gold); --line-2: #bda985; background: #202829; color: var(--ink); }
+.app-beyond { --ink: #f5eedf; --subtle: #e4ded4; --fg: var(--ink); --accent: var(--gold); --line-2: #bda985; background: #202829; color: var(--ink); }
 .app-beyond-grid { display: grid; grid-template-columns: minmax(0, 16rem) minmax(0, 34rem); justify-content: center; align-items: center; gap: clamp(1.6rem, 6vw, 5rem); }
 .app-beyond picture { max-width: 16rem; }
 .app-beyond img { width: 100%; height: auto; border-radius: 3px 7px 7px 3px; box-shadow: 0 16px 34px #0007; }
