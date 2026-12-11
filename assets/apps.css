@@ -3,7 +3,7 @@
   --paper: #f7f3e9; --ink: #242d32; --subtle: #47544f; --sage: #dce5d7;
   --lavender: #e8e2ed; --rule: #cbd0c4; --gold: #e4c78a;
   --bg: var(--paper); --fg: var(--ink); --muted: var(--subtle); --line: var(--rule);
-  --line-2: #7b8980; --accent: #2c5546; --accent-hi: #224235; --accent-ink: #fffaf0;
+  --line-2: #7b8980; --accent: #2c5546; --accent-hi: #224235; --accent-ink: #fffaf0; --app-error: #7a0e0e;
   background: var(--paper); color: var(--ink);
 }
 .app-surface ::selection { background: var(--gold); color: #242d32; }
@@ -117,6 +117,7 @@
 .app-release .signup { margin-block: 0; }
 .app-release .signup input[type="email"] { background: var(--paper); color: var(--ink); }
 .app-release .signup input::placeholder { color: var(--subtle); }
+.app-release .form-status[data-state="error"] { color: var(--app-error); }
 .app-info { max-width: 780px; padding-block: clamp(3.5rem, 8vw, 7rem); }
 .app-info .app-draft { font-size: .91rem; color: var(--accent); font-weight: 600; }
 .app-info-content { margin-block: 2rem; }
@@ -124,7 +125,7 @@
 
 @media (prefers-color-scheme: dark) {
   .app-surface { --paper: #1c252b; --ink: #f5eedf; --subtle: #c7d0c5; --sage: #26372f; --lavender: #32303e; --rule: #4d5c53;
-    --line-2: #839484; --accent: #c1dbc2; --accent-hi: #e2eedc; --accent-ink: #1b3329; }
+    --line-2: #839484; --accent: #c1dbc2; --accent-hi: #e2eedc; --accent-ink: #1b3329; --app-error: #ff9d9d; }
   .app-coin { color: var(--gold); border-color: #c7ad72; }
 }
 @media (max-width: 860px) {

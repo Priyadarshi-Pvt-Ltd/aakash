@@ -179,6 +179,7 @@ export async function startMocks() {
 // Start src/server.mjs on a free port. Returns { url, port, logs, stop }.
 // Service settings a developer's shell might export: cleared unless a test passes them, so tests never depend on them.
 const ISOLATE = { TURNSTILE_SECRET: '', RESEND_API_KEY: '', RESEND_API: '', KIT_API_KEY: '', KIT_API_BASE: '', RESEND_API_BASE: '', TURNSTILE_VERIFY_URL: '', PREFS_SECRET: '', NODE_ENV: '', ALLOWED_ORIGINS: '', TRUST_PROXY: '', TURNSTILE_HOSTNAMES: '',
+  KIT_DEARYOU_FORM_ID: '', KIT_TAGS: '{}',
   RAZORPAY_KEY_ID: '', RAZORPAY_KEY_SECRET: '', RAZORPAY_WEBHOOK_SECRET: '', STRIPE_SECRET_KEY: '', STRIPE_WEBHOOK_SECRET: '',
   STRIPE_TEST_SECRET_KEY: '', STRIPE_TEST_WEBHOOK_SECRET: '', STRIPE_MODE: '', PAYMENT_PROVIDER: '' }; // a developer's shell can't change a test's outcome
 // The shop's data lives in Postgres. Tests keep the old shape: DATA_DIR names a database that survives restarts (the same
