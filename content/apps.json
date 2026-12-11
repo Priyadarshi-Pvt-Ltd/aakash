@@ -1,0 +1,27 @@
+{
+  "name": "50 Cent Apps",
+  "tagline": "Small price. Meaningful impact.",
+  "philosophy": "Life is already expensive. A little kindness shouldn't be.",
+  "supportEmail": "author@aakashpriyadarshi.com",
+  "products": [
+    {
+      "slug": "dearyou",
+      "name": "DearYou",
+      "tagline": "A little kindness, every day.",
+      "description": "DearYou is a personal wellbeing companion designed to bring thoughtful encouragement into everyday life through personalised affirmations, calming wallpapers and meaningful reflections.",
+      "status": "coming-soon",
+      "playUrl": "",
+      "plus": { "monthly": "$0.50", "annual": "$4.99" },
+      "wallpapers": [
+        { "name": "A New Beginning", "scene": "Mountains and sunrise", "theme": "dawn" },
+        { "name": "Let It Rain", "scene": "Gentle rain", "theme": "rain" },
+        { "name": "Ocean Within", "scene": "Peaceful ocean", "theme": "ocean" },
+        { "name": "Silent Night", "scene": "Moonlit landscape", "theme": "night" },
+        { "name": "Breathe Again", "scene": "Calming forest", "theme": "forest" },
+        { "name": "Everything Changes", "scene": "Cherry blossoms", "theme": "blossom" },
+        { "name": "A Quiet Place", "scene": "Snowfall", "theme": "snow" },
+        { "name": "Just Be", "scene": "Abstract gradients", "theme": "abstract" }
+      ]
+    }
+  ]
+}

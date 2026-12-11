@@ -2,6 +2,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
+import { renderApps } from './apps.mjs';
 
 const ROOT = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..');
 const OUT = path.resolve(process.env.DIST_DIR || path.join(ROOT, 'dist'));
@@ -11,6 +12,7 @@ const QJ = JSON.parse(fs.readFileSync(path.join(ROOT, 'content/quotes.json'), 'u
 const ARCH = JSON.parse(fs.readFileSync(path.join(ROOT, 'content/architecture.json'), 'utf8'));
 const CAREER = JSON.parse(fs.readFileSync(path.join(ROOT, 'content/career.json'), 'utf8'));
 const SHOP = JSON.parse(fs.readFileSync(path.join(ROOT, 'content/shop.json'), 'utf8'));
+const APP_CATALOGUE = JSON.parse(fs.readFileSync(path.join(ROOT, 'content/apps.json'), 'utf8'));
 const PREVIEW_DRAFTS = process.env.BUILD_DRAFTS === '1'; // local review only: also renders journal drafts (noindex, never deployed)
 const B = site.book, P = site.person, URL0 = site.siteUrl.replace(/\/$/, '');
 const TODAY = new Date().toISOString().slice(0, 10);
@@ -78,8 +80,8 @@ const pageMeta = new Map(); // route → { noindex, title, desc, og }, used for 
 
 /* ---------------- layout ---------------- */
 const NAV = {
-  author: [['/', 'Home'], ['/book', 'The book'], ['/about', 'About'], ['/journal', 'Journal'], ['/events', 'Events'], ['/contact', 'Contact']],
-  developer: [['/developer#about', './about'], ['/developer#projects', './projects'], ['/developer#experience', './experience'], ['/developer#articles', './articles']]
+  author: [['/', 'Home'], ['/book', 'The book'], ['/apps', 'Apps'], ['/about', 'About'], ['/journal', 'Journal'], ['/events', 'Events'], ['/contact', 'Contact']],
+  developer: [['/developer#about', './about'], ['/developer#projects', './projects'], ['/developer#experience', './experience'], ['/developer#articles', './articles'], ['/apps', 'Apps']]
 };
 function header(mode, current) {
   const nav = mode === 'author' && SHOP.visible ? [...NAV.author.slice(0, 2), ['/book/buy', 'Shop'], ...NAV.author.slice(2)] : NAV[mode];
@@ -123,7 +125,7 @@ ${book}</div>
 <div class="container foot-base"><p>© ${new Date().getFullYear()} ${esc(P.name)} · ${esc(P.locationLine)}</p><p>${dev ? '<a href="/">Author side</a>' : '<a href="/developer">Developer side</a>'}<a href="/privacy">Privacy</a></p></div>
 </footer>`;
 }
-const CRUMB = { '/developer': 'Developer', '/quotes': 'Thoughts', '/journal': 'Journal', '/book': 'The book', '/about': 'About', '/journey': 'Journey', '/press': 'Press', '/events': 'Events', '/contact': 'Contact' };
+const CRUMB = { '/developer': 'Developer', '/quotes': 'Thoughts', '/journal': 'Journal', '/book': 'The book', '/apps': 'Apps', '/apps/dearyou': 'DearYou', '/about': 'About', '/journey': 'Journey', '/press': 'Press', '/events': 'Events', '/contact': 'Contact' };
 function page({ mode = 'author', title, desc, route, og = mode === 'author' ? 'og-book.jpg' : 'og-developer.jpg', ogType, jsonld = [], body, current, noindex = false, bare = false, head = '' }) {
   const canonical = URL0 + (route === '/' ? '/' : route);
   const ogUrl = /^https?:/.test(og) ? og : og.startsWith('/') ? URL0 + og : `${URL0}/assets/img/${og}`;
@@ -180,9 +182,9 @@ ${bare ? '' : footer(mode)}
 
 /* ---------------- shared components ---------------- */
 const INTERESTS = [['book_launch', 'Book launches'], ['author_updates', 'Author updates'], ['events', 'Events'], ['signed_copies', 'Signed copies'], ['technical_articles', 'Technical articles']];
-function signup({ id, choose = ['book_launch', 'author_updates', 'events'], checked = ['book_launch'], hidden = [], button = 'Notify me', names = false }) {
+function signup({ id, choose = ['book_launch', 'author_updates', 'events'], checked = ['book_launch'], hidden = [], button = 'Notify me', names = false, consentText = "I agree to receive emails from Aakash Priyadarshi. You'll get a confirmation email first, and you can unsubscribe at any time." }) {
   const opts = INTERESTS.filter(([k]) => choose.includes(k)).map(([k, l]) => `<label class="check"><input type="checkbox" name="interest" value="${k}"${checked.includes(k) ? ' checked' : ''}> ${l}</label>`).join('');
-  return `<form class="signup" data-signup="${id}" novalidate>
+  return `<form class="signup" data-signup="${id}"${id === 'dearyou' ? ' method="post" action="/api/subscribe"' : ''} novalidate>
 <div class="fields">
 ${names ? `<label class="sr-only" for="${id}-name">First name (optional)</label><input id="${id}-name" type="text" name="first_name" autocomplete="given-name" placeholder="First name (optional)" maxlength="60">` : ''}
 <label class="sr-only" for="${id}-email">Email address</label><input id="${id}-email" type="email" name="email" autocomplete="email" inputmode="email" placeholder="you@example.com" required maxlength="254">
@@ -191,7 +193,7 @@ ${names ? `<label class="sr-only" for="${id}-name">First name (optional)</label>
 ${opts ? `<fieldset><legend>What would you like to hear about?</legend>${opts}</fieldset>` : ''}
 ${hidden.map(h => `<input type="hidden" name="interest" value="${h}">`).join('')}
 <div class="ts-slot" data-action="subscribe"></div>
-<label class="consent"><input type="checkbox" name="consent" value="yes" required> <span>I agree to receive emails from Aakash Priyadarshi. You'll get a confirmation email first, and you can unsubscribe at any time. See the <a href="/privacy">privacy policy</a>.</span></label>
+<label class="consent"><input type="checkbox" name="consent" value="yes" required> <span>${esc(consentText)} See the <a href="/privacy">privacy policy</a>.</span></label>
 <div class="hp" aria-hidden="true"><label>Leave this empty <input type="text" name="website" tabindex="-1" autocomplete="off"></label></div>
 <p class="form-status" role="status" aria-live="polite"></p>
 </form>`;
@@ -299,6 +301,7 @@ ${newsletterBand('home')}`
 });
 
 const themes = ['masculinity', 'friendship', 'family', 'love', 'grief', 'emotional suppression', 'kindness', 'healing'];
+const appPages = renderApps({ config: APP_CATALOGUE, page, webPage, websiteLD, personLD, book: B, pic, signup, esc, origin: URL0, assetVersion: av });
 const bookPage = page({
   route: '/book', current: '/book', title: `${B.title} — a novella by Aakash Priyadarshi`,
   desc: `${B.tagline} ${B.subtitleLine} The debut novella by Aakash Priyadarshi from ${B.publisher}, ${REL_SHORT}.`,
@@ -344,6 +347,7 @@ ${B.reviews.length ? `<section class="section" style="padding-top:0"><div class=
 ${signup({ id: 'signed', choose: [], hidden: ['signed_copies', 'book_launch'], button: 'Request a signed copy' })}
 </div></div></section>
 ${(B.bookClubGuide || B.mediaKit || B.pressRelease) ? `<section class="section" style="padding-top:0"><div class="narrow row">${B.bookClubGuide ? `<a class="btn btn-ghost" href="${esc(B.bookClubGuide)}" data-track="download" data-label="book-club-guide">Book club discussion guide</a>` : ''}${B.mediaKit ? `<a class="btn btn-ghost" href="${esc(B.mediaKit)}" data-track="download" data-label="media-kit">Media kit</a>` : ''}${B.pressRelease ? `<a class="btn btn-ghost" href="${esc(B.pressRelease)}" data-track="download" data-label="press-release">Press release</a>` : ''}</div></section>` : ''}
+${appPages.bookNote}
 ${newsletterBand('book')}`
 });
 
@@ -1434,7 +1438,7 @@ const adminSignature = adminPage('/admin/signature', 'Email signature', `<sectio
 /* ---------------- write ---------------- */
 function writeAll() {
   fs.rmSync(OUT, { recursive: true, force: true });
-  const routes = [['/', home], ['/book', bookPage], ['/about', aboutPage], ['/journey', journeyPage], ['/quotes', quotesPage], ...quotePages, ['/journal', journalPage], ['/read', readPage], ['/events', eventsPage], ['/press', pressPage], ['/privacy', privacyPage], ['/subscribed', subscribedPage], ['/preferences', preferencesPage], ['/contact', contactPage('author')], ['/developer', devPage], ['/developer/contact', contactPage('developer')], ...(researchPage ? [['/developer/research', researchPage]] : []), ...(mediaPage ? [['/developer/media', mediaPage]] : []), ...postPages, ...projectPages];
+  const routes = [['/', home], ['/book', bookPage], ...appPages.routes, ['/about', aboutPage], ['/journey', journeyPage], ['/quotes', quotesPage], ...quotePages, ['/journal', journalPage], ['/read', readPage], ['/events', eventsPage], ['/press', pressPage], ['/privacy', privacyPage], ['/subscribed', subscribedPage], ['/preferences', preferencesPage], ['/contact', contactPage('author')], ['/developer', devPage], ['/developer/contact', contactPage('developer')], ...(researchPage ? [['/developer/research', researchPage]] : []), ...(mediaPage ? [['/developer/media', mediaPage]] : []), ...postPages, ...projectPages];
   for (const [r, html] of routes) {
     const f = r === '/' ? path.join(OUT, 'index.html') : path.join(OUT, r, 'index.html');
     fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, html);
@@ -1443,6 +1447,8 @@ function writeAll() {
   fs.mkdirSync(path.join(OUT, '.admin'));
   for (const [f, html] of [['login', adminLogin], ['index', adminHome], ['signature', adminSignature],
     ['buy', buyPage], ['collectors', collectorsPage], ['order', orderPage], ['partners-apply', applyPage], ['terms', termsPage], ['partner', partnerDash], ['orders', adminOrders], ['settings', adminSettings], ['partners', adminPartners]]) fs.writeFileSync(path.join(OUT, '.admin', f + '.html'), html);
+  fs.mkdirSync(path.join(OUT, '.apps'));
+  fs.writeFileSync(path.join(OUT, '.apps', 'dearyou-signup.html'), appPages.releasePage);
   fs.cpSync(path.join(ROOT, 'assets'), path.join(OUT, 'assets'), { recursive: true });
   if (A.ga4Id) fs.writeFileSync(path.join(OUT, 'assets/ga.js'), `window.dataLayer=window.dataLayer||[];function gtag(){dataLayer.push(arguments)}gtag('js',new Date());gtag('config',${JSON.stringify(A.ga4Id)},{anonymize_ip:true});`);
   if (A.posthogKey) fs.writeFileSync(path.join(OUT, 'assets/ph.js'), `!function(t,e){var o,n,p,r;e.__SV||(window.posthog=e,e._i=[],e.init=function(i,s,a){function g(t,e){var o=e.split(".");2==o.length&&(t=t[o[0]],e=o[1]),t[e]=function(){t.push([e].concat(Array.prototype.slice.call(arguments,0)))}}(p=t.createElement("script")).type="text/javascript",p.async=!0,p.src=s.api_host+"/static/array.js",(r=t.getElementsByTagName("script")[0]).parentNode.insertBefore(p,r);var u=e;for(void 0!==a?u=e[a]=[]:a="posthog",u.people=u.people||[],n="capture identify reset register".split(" "),o=0;o<n.length;o++)g(u,n[o]);e._i.push([i,s,a])},e.__SV=1)}(document,window.posthog||[]);posthog.init(${JSON.stringify(A.posthogKey)},{api_host:${JSON.stringify(A.posthogHost)},persistence:'memory',autocapture:false});`);

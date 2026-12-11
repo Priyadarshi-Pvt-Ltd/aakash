@@ -1118,6 +1118,8 @@ a.adm-tile:hover{border-color:var(--accent)}.adm-soon{opacity:.55}
 @media (min-width:1121px){.nav-links{gap:6px 12px}}
 @media (min-width:1121px) and (max-width:1300px){.nav-signin span{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}.nav-signin{padding:0 9px}}
 @media (min-width:1121px) and (max-width:1170px){.nav,.nav-links{column-gap:9px}.brand-mark{width:34px;height:34px}}
+@media (min-width:1171px){[data-mode="author"] .nav-links{column-gap:8px}}
+@media (min-width:1301px){[data-mode="author"] .site-header>.container{max-width:1264px}}
 .pa-terms{border:1px solid var(--line);border-radius:12px;padding:12px 16px;font-size:14px;color:var(--muted)}.pa-terms summary{cursor:pointer;color:var(--fg)}.pa-terms ul{margin:10px 0 0;padding-left:18px;display:grid;gap:6px}
 .pa-have{font-size:14px;margin:0}.pa-have a{color:var(--accent)}
 .shop-more{align-self:flex-start;margin-top:4px}

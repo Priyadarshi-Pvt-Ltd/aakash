@@ -510,6 +510,29 @@ async function signInAdmin(ctx) {
   await ctx.addCookies([{ name: 'ap_admin', value: body + '.' + crypto.createHmac('sha256', key).update(body).digest('base64url'), url: srv.url }]);
 }
 
+test('apps navigation, product details, and FAQs work at mobile, tablet and desktop widths', async () => {
+  for (const width of [390, 768, 1440]) {
+    const { page, ctx, errors } = await open('/', { width, reduce: true });
+    try {
+      if (width <= 1120) await page.getByRole('button', { name: 'Open menu' }).click();
+      await page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: 'Apps', exact: true }).click();
+      await page.waitForURL('**/apps');
+      await page.getByRole('link', { name: 'Explore DearYou' }).click();
+      await page.waitForURL('**/apps/dearyou');
+      const faq = page.getByText('Will it work on my Android lock screen?', { exact: true });
+      await faq.focus();
+      await page.keyboard.press('Enter');
+      assert.equal(await faq.locator('..').getAttribute('open'), '');
+      assert.equal(await page.locator('.app-wallpaper-grid figure').count(), 8);
+      assert.ok(await page.locator('.app-back, .app-resource-links a').evaluateAll(links => links.every(link => link.getBoundingClientRect().height >= 24)));
+      assert.equal(await page.locator('.app-device').first().evaluate(el => getComputedStyle(el).animationName), 'none');
+      assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+      assert.equal(await page.getByRole('link', { name: 'View on Google Play' }).count(), 0);
+      assert.deepEqual(errors, []);
+    } finally { await ctx.close(); }
+  }
+});
+
 test('public navigation reflects the admin session after returning to the page', async () => {
   const { page, ctx, errors } = await open('/', { width: 1301, reduce: true });
   try {
@@ -520,6 +543,7 @@ test('public navigation reflects the admin session after returning to the page',
     await page.getByRole('link', { name: 'Admin dashboard' }).waitFor();
     assert.equal(await link.getAttribute('href'), '/admin');
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
+    assert.ok(await page.locator('.nav').evaluate(nav => nav.scrollWidth <= nav.clientWidth));
     await link.click();
     await page.waitForURL(srv.url + '/admin');
     await page.getByText(/Signed in as/).waitFor();

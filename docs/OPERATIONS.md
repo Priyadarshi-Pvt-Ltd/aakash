@@ -133,6 +133,7 @@ Values live in Railway → service `website` → Variables. Never commit them or
 | `PREFS_SECRET` | optional | Signs preference links; defaults to a key derived from `KIT_API_KEY` |
 | `KIT_FORM_ID` | optional | Double opt-in form (default `10250837`) |
 | `KIT_TAGS` | optional | JSON map interest → tag id, overrides the built-in ids |
+| `KIT_DEARYOU_FORM_ID` | optional | Separate Kit double opt-in form for DearYou release emails. Set with `KIT_TAGS.dearyou_release` to show signup |
 | `KIT_INTERESTS_FIELD` | optional | Custom field holding interests (default `interests`) |
 | `KIT_RECONCILE`, `KIT_RECONCILE_DELAY_MS`, `KIT_RECONCILE_INTERVAL_MS` | optional | Recovery sweep on/off, first run (2 min) and interval (6 h) |
 | `KIT_RETRY_BASE_MS`, `KIT_RETRY_TICK_MS`, `MAIL_RETRY_BASE_MS` | optional | Retry backoff tuning |
@@ -278,6 +279,15 @@ place preview orders with test keys (`rk_test_…` / `sk_test_…` / `rzp_test_�
   up. Confirm your email below to receive the updates you chose about the book, my writing or upcoming events.”
   Button “Confirm my subscription”. Closing line “If you didn’t sign up, you can ignore this email.” The template
   provides the signature. Review this exact copy and the design with the author before changing a live Kit email.
+
+## 5d. DearYou launch
+
+- `/apps` lists the announced products in `content/apps.json`. `/apps/dearyou` is the stable destination for organic and printed links.
+- Release signup stays hidden until `KIT_DEARYOU_FORM_ID` points to a dedicated Kit form and `KIT_TAGS` includes a distinct numeric `dearyou_release` tag. The server also checks the site's existing mail and Turnstile configuration. Keep the existing mappings when editing `KIT_TAGS`.
+- Set up double opt-in on the DearYou form. Preview the incentive email with the approved Kit template and Aakash's signature before enabling it. The release form asks for email and explicit consent. Existing subscribers must confirm the new preference through the existing emailed link. Segment release broadcasts by the `dearyou_release` tag and use only confirmed subscribers. Use only the author's dedicated test address if a live test is approved. Preserve Kit's unsubscribe link.
+- Keep `status` at `coming-soon` until the app is published. Then set `status` to `available` and `playUrl` to the actual `https://play.google.com/store/apps/details?id=…` listing in the same PR. Review the feature and pricing copy against the published build. Android subscriptions use Google Play Billing.
+- Before Play submission, verify the app's supported Android versions, devices and languages. Finalise the privacy policy and terms against the shipped data flows, including permissions, optional AI providers, transfers, retention, deletion, journal and memory controls, backups and lock-screen defaults. Confirm support ownership, test on representative phones and complete Google Play Data safety with matching disclosures. The two public draft routes stay out of the sitemap until reviewed and finalised.
+- Launch artwork is under `assets/img/apps/`. `node tools/og-apps.mjs` rebuilds the two social share images and the reusable announcement banner. The QR PNGs are 1800 × 1800 at 300 DPI. `dearyou-qr.png` goes to the canonical product page. `dearyou-qr-bookfair.png` adds `utm_source=new_delhi_world_book_fair`, `utm_medium=qr` and `utm_campaign=dearyou_launch`. The campaign code is ready for an approved print layout.
 
 ## 6. Recovery procedures
 
