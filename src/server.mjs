@@ -35,6 +35,7 @@ const DEV_ORIGIN = /^http:\/\/(localhost|127\.0\.0\.1|\[::1\])(:\d{1,5})?$/;
 
 const KIT_KEY = env('KIT_API_KEY');
 const KIT_FORM = env('KIT_FORM_ID', '10250837');
+const DEARYOU_FORM = env('KIT_DEARYOU_FORM_ID');
 const KIT_API = env('KIT_API_BASE', 'https://api.kit.com/v4');
 // Interest → Kit tag id. Override with KIT_TAGS='{"book_launch":123,...}' if they ever change.
 const TAGS = Object.assign({ book_launch: 26496484, author_updates: 26496485, signed_copies: 26496486, events: 26496487, technical_articles: 26496488 },
@@ -49,6 +50,11 @@ const MAIL_TO = list(env('CONTACT_TO', 'author@aakashpriyadarshi.com'));
 let resendReady = false;
 
 const TS_SECRET = env('TURNSTILE_SECRET');
+const dearyouSignupReady = () => !!(KIT_KEY && resendReady && (!IS_PROD || TS_SECRET)
+  && /^[1-9]\d*$/.test(DEARYOU_FORM) && DEARYOU_FORM !== KIT_FORM
+  && /^[1-9]\d*$/.test(String(TAGS.dearyou_release ?? ''))
+  && !Object.entries(TAGS).some(([topic, tag]) => topic !== 'dearyou_release' && Number(tag) === Number(TAGS.dearyou_release)));
+const formFor = form => form === 'dearyou' ? DEARYOU_FORM : KIT_FORM;
 const TS_VERIFY = env('TURNSTILE_VERIFY_URL', 'https://challenges.cloudflare.com/turnstile/v0/siteverify');
 const TS_HOSTS = new Set(list(env('TURNSTILE_HOSTNAMES', 'aakashpriyadarshi.com,www.aakashpriyadarshi.com')));
 let tsState = TS_SECRET ? 'unchecked' : 'missing_secret';
@@ -632,6 +638,10 @@ async function subscribe(req, res) {
   } catch (e) { return json(res, e.status || 400, { error: 'Invalid request.', code: e.code === 'bad_interests' ? 'invalid_interests' : 'bad_request' }); }
   if (hp) { log('signup_honeypot', { form }); return json(res, 200, { ok: true, state: 'pending', message: PENDING_MSG }); }
   if (!EMAIL.test(email) || email.length > 254) return json(res, 400, { error: 'Please enter a valid email address.', code: 'invalid_email' });
+  if (form === 'dearyou' && !dearyouSignupReady()) return json(res, 503, { error: 'DearYou release emails are not available yet.', code: 'not_configured' });
+  if (form === 'dearyou' ? rawInterests.length !== 1 || rawInterests[0] !== 'dearyou_release' : rawInterests.includes('dearyou_release')) {
+    return json(res, 400, { error: 'Please choose from the listed topics.', code: 'invalid_interests' });
+  }
   if (rawInterests.some(k => !Object.hasOwn(TAGS, k))) return json(res, 400, { error: 'Please choose from the listed topics.', code: 'invalid_interests' });
   if (!consent) return json(res, 400, { error: 'Please tick the box to agree to receive emails.', code: 'no_consent' });
   const ts = await turnstileOk(token, 'subscribe', ip);
@@ -641,7 +651,7 @@ async function subscribe(req, res) {
   const interests = [...new Set(rawInterests)].sort();
   if (!interests.length) interests.push('author_updates');
   const tidy = n => /[a-z]/.test(n) && /[A-Z]/.test(n) ? n : n.toLowerCase().replace(/(^|[\s'-])(\p{L})/gu, (m, a, c) => a + c.toUpperCase());
-  const firstName = tidy(first.replace(/[<>"]/g, '').replace(/\s+/g, ' ').trim().slice(0, 60));
+  const firstName = form === 'dearyou' ? '' : tidy(first.replace(/[<>"]/g, '').replace(/\s+/g, ' ').trim().slice(0, 60));
   const key = sha(email + '|' + interests.join(','));
   const prev = recent.get(key);
   if (prev) { log('signup_repeat', { form }); return json(res, 200, prev.body); }
@@ -658,7 +668,7 @@ async function existingFlow(existing, { email, firstName, interests, referrer, f
   const added = interests.filter(k => !have.has(k));
   if (prior === 'inactive') {
     // Still unconfirmed: re-send Kit's own confirmation email (no other changes).
-    const again = await kit('POST', `/forms/${KIT_FORM}/subscribers`, { email_address: email, referrer });
+    const again = await kit('POST', `/forms/${formFor(form)}/subscribers`, { email_address: email, referrer });
     if (!again.ok) { log('signup_error', { step: 'form', status: again.status, err: again.error || null }); return unavailable; }
   }
   let unsent = false;
@@ -666,10 +676,9 @@ async function existingFlow(existing, { email, firstName, interests, referrer, f
     if (!resendReady) { log('prefs_unavailable', { prior }); unsent = true; }
     else {
       const link = `${CANONICAL.origin}/preferences#t=${encodeURIComponent(signPrefs(email, added.sort()))}`;
-      const names = { book_launch: 'Book launches', author_updates: 'Author updates', signed_copies: 'Signed copies', events: 'Events', technical_articles: 'Technical articles' };
       const greeting = `Hello${firstName ? ' ' + firstName : ''},`;
       const intro = `Someone (hopefully you) asked to add these topics to your subscription on ${CANONICAL.host}:`;
-      const topics = added.map(k => names[k]);
+      const topics = added.map(k => NAMES[k]);
       const confirm = 'Open your preferences within 3 days and press “Confirm”.';
       const ignore = "If this wasn't you, ignore this email and nothing will change.";
       const mail = { to: [email], subject: 'Confirm your email preferences', idem: sha('prefs|' + email + '|' + added.join(',') + '|' + new Date().toISOString().slice(0, 10)),
@@ -715,7 +724,7 @@ async function doSubscribe({ email, firstName, interests, referrer, form }) {
   const isNew = created.status === 201;
   const w = await kit('PUT', `/subscribers/${sub.id}`, { ...(isNew && firstName ? { first_name: firstName } : {}), fields: { [KIT_INTERESTS_FIELD]: pendingValue } }, { retries: 2 });
   if (!w.ok) { log('signup_error', { step: 'field', status: w.status }); return unavailable; } // no form or tags without the durable record
-  const added = await kit('POST', `/forms/${KIT_FORM}/subscribers`, { email_address: email, referrer });
+  const added = await kit('POST', `/forms/${formFor(form)}/subscribers`, { email_address: email, referrer });
   if (!added.ok) { log('signup_error', { step: 'form', status: added.status, err: added.error || null }); return unavailable; }
   const { left: failed, saved } = await settle({ ...sub, email_address: email, tags: existing?.tags || [], fields: { [KIT_INTERESTS_FIELD]: pendingValue } });
   if (failed.length || !saved) queue(email, sub.id);
@@ -734,7 +743,7 @@ async function doSubscribe({ email, firstName, interests, referrer, form }) {
    GET  /api/preferences?t=…        : legacy links from earlier emails; redirects to the read-only page. Changes nothing.
    GET  /api/preferences/status?t=… : read-only check used by /preferences to show what will be added. Changes nothing.
    POST /api/preferences {t}        : the owner pressed Confirm. Only this applies the topics. */
-const NAMES = { book_launch: 'Book launches', author_updates: 'Author updates', signed_copies: 'Signed copies', events: 'Events', technical_articles: 'Technical articles' };
+const NAMES = { book_launch: 'Book launches', author_updates: 'Author updates', signed_copies: 'Signed copies', events: 'Events', technical_articles: 'Technical articles', dearyou_release: 'DearYou release notifications' };
 const mask = e => { const [u, d] = e.split('@'); return (u.length <= 2 ? u[0] + '*' : u[0] + '*'.repeat(Math.min(6, u.length - 2)) + u.slice(-1)) + '@' + d; };
 function preferencesLegacy(req, res, url) {
   res.writeHead(303, { Location: '/preferences#t=' + encodeURIComponent(url.searchParams.get('t') || ''), ...SECURITY, 'Cache-Control': 'no-store' }); res.end();
@@ -902,7 +911,8 @@ const server = http.createServer(async (req, res) => {
     if (shop && await shop.handle(req, res, url)) return;
     if (p === '/login' || p.startsWith('/login/')) return await loginRoute(req, res, url);
     if (p === '/admin' || p.startsWith('/admin/')) return adminRoute(req, res, url);
-    const file = resolve(p);
+    const dearyou = p === '/apps/dearyou' || p === '/apps/dearyou/index.html';
+    const file = dearyou && dearyouSignupReady() ? path.join(DIST, '.apps', 'dearyou-signup.html') : resolve(p);
     const entry = file && load(file);
     if (entry) {
       const isAsset = p.startsWith('/assets/');

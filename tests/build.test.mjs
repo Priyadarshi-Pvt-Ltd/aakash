@@ -83,6 +83,27 @@ test('quotes have their own share images; articles and the developer side keep t
   assert.match(html['/book'], /og:type" content="book"/);
 });
 
+test('the app catalogue and DearYou pages ship with honest launch metadata and separate signup', () => {
+  const product = html['/apps/dearyou'];
+  assert.match(html['/'], /href="\/apps">Apps<\/a>/);
+  assert.match(html['/apps'], /og-50-cent-apps\.jpg[\s\S]+href="\/apps\/dearyou"/);
+  assert.match(html['/book'], /A little kindness beyond the book\.[\s\S]+href="\/apps\/dearyou"/);
+  assert.match(product, /og-dearyou\.jpg[\s\S]+Coming soon to Android/);
+  assert.match(product, /\$0\.50[\s\S]+\$4\.99/);
+  assert.doesNotMatch(product, /play\.google\.com|data-signup="dearyou"/);
+  const app = ld(product)[0]['@graph'].find(n => n['@type'] === 'SoftwareApplication');
+  assert.equal(app.operatingSystem, 'Android');
+  for (const key of ['aggregateRating', 'datePublished', 'offers', 'downloadUrl']) assert.ok(!(key in app));
+  for (const route of ['/apps/dearyou/privacy', '/apps/dearyou/terms']) {
+    assert.ok(routes.find(r => r.route === route)?.noindex);
+    assert.match(html[route], /Pre-release draft/);
+  }
+  assert.ok(routes.find(r => r.route === '/apps/dearyou/support' && !r.noindex));
+  for (const file of ['og-50-cent-apps.jpg', 'og-dearyou.jpg', 'dearyou-announcement.jpg', 'dearyou-qr.png', 'dearyou-qr-bookfair.png']) {
+    assert.ok(fs.statSync(path.join(DIST, 'assets/img/apps', file)).size > 0, file);
+  }
+});
+
 test('structured data: one Person entity shared across the whole site, connected to Book, WebSite and pages', () => {
   const ids = new Set();
   for (const [r, h] of Object.entries(html)) {
