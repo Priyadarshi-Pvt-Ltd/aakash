@@ -41,7 +41,7 @@ const pic = (name, alt, { w, h, cls = '', eager = false, sizes = '' } = {}) =>
 const icon = {
   ig: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="5"/><circle cx="12" cy="12" r="4"/><circle cx="17.5" cy="6.5" r="1" fill="currentColor" stroke="none"/></svg>',
   li: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="3"/><path d="M8 10v7M8 7v.01M12 17v-4a2 2 0 0 1 4 0v4M12 10v7"/></svg>',
-  menu: '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg>'
+  menu: '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M5 9h14"/><path d="M5 15h14"/></svg>'
 };
 const book3d = (alt) => `<div class="book3d" data-book3d>
 <div class="b3-lamp" aria-hidden="true"></div><div class="b3-motes" aria-hidden="true"><i style="--x:45%;--d:8.8s;--w:-1.8s;--s:2px"></i><i style="--x:13%;--d:8.3s;--w:-2.7s;--s:4px"></i><i style="--x:11%;--d:8.6s;--w:-2.4s;--s:2px"></i><i style="--x:59%;--d:6.7s;--w:-2.3s;--s:4px"></i><i style="--x:58%;--d:5.2s;--w:-1.3s;--s:2px"></i><i style="--x:84%;--d:7.5s;--w:-0.2s;--s:4px"></i><i style="--x:78%;--d:6.6s;--w:-0.1s;--s:2px"></i><i style="--x:75%;--d:8.4s;--w:-2.1s;--s:2px"></i><i style="--x:73%;--d:5.5s;--w:-2.1s;--s:2px"></i><i style="--x:17%;--d:7.3s;--w:-1.1s;--s:3px"></i><i style="--x:16%;--d:7.2s;--w:-2.8s;--s:2px"></i><i style="--x:83%;--d:5.8s;--w:-1.0s;--s:3px"></i><i style="--x:44%;--d:6.9s;--w:-0.2s;--s:3px"></i><i style="--x:42%;--d:6.0s;--w:-2.5s;--s:2px"></i></div>
@@ -79,23 +79,43 @@ const preloadImg = n => `<link rel="preload" as="image" type="image/webp" href="
 const pageMeta = new Map(); // route → { noindex, title, desc, og }, used for the sitemap and tests
 
 /* ---------------- layout ---------------- */
+const PUBS = CAREER.publications.filter(x => x.verified), PATENTS = CAREER.patents.filter(x => x.verified), AWARDS = CAREER.awards.filter(x => x.verified), MEDIA = CAREER.media.filter(x => x.verified);
+const hasResearch = PUBS.length + PATENTS.length + AWARDS.length > 0, hasMedia = MEDIA.length > 0;
+const DEV_LINKS = {
+  about: ['/developer#about', './about'], projects: ['/developer#projects', './projects'], experience: ['/developer#experience', './experience'],
+  articles: ['/developer#articles', './articles'], apps: ['/apps', 'Apps'], contact: ['/developer/contact', './contact'],
+  evidence: [...(hasResearch ? [['/developer/research', './research']] : []), ...(hasMedia ? [['/developer/media', './media']] : [])]
+};
 const NAV = {
-  author: [['/', 'Home'], ['/book', 'The book'], ['/apps', 'Apps'], ['/about', 'About'], ['/journal', 'Journal'], ['/events', 'Events'], ['/contact', 'Contact']],
-  developer: [['/developer#about', './about'], ['/developer#projects', './projects'], ['/developer#experience', './experience'], ['/developer#articles', './articles'], ['/apps', 'Apps']]
+  author: {
+    primary: [['/book', 'The book'], ...(SHOP.visible ? [['/book/buy', 'Shop']] : []), ['/apps', 'Apps']],
+    groups: [['Writing & profile', [['/about', 'About', 'Meet Aakash'], ['/journal', 'Journal', 'Essays and reflections']]],
+      ['Stay in touch', [['/events', 'Events'], ['/contact', 'Contact'], ['/#newsletter', 'Get updates']]]]
+  },
+  developer: {
+    primary: [DEV_LINKS.projects, DEV_LINKS.experience, DEV_LINKS.apps],
+    groups: [['Profile', [DEV_LINKS.about, DEV_LINKS.contact]], ['Writing & research', [DEV_LINKS.articles, ...DEV_LINKS.evidence]]]
+  }
 };
 function header(mode, current) {
-  const nav = mode === 'author' && SHOP.visible ? [...NAV.author.slice(0, 2), ['/book/buy', 'Shop'], ...NAV.author.slice(2)] : NAV[mode];
-  const links = nav.map(([href, label]) => `<a href="${href}"${href === current ? ' aria-current="page"' : ''}>${label}</a>`).join('');
+  const { primary, groups } = NAV[mode];
+  const link = ([href, label, note]) => `<a href="${href}"${href === current ? ' aria-current="page"' : ''}>${label}${note ? `<small>${note}</small>` : ''}</a>`;
+  const groupedLinks = groups.map(([title, links]) => `<div class="nav-group"><p>${esc(title)}</p>${links.map(link).join('')}</div>`).join('');
+  const exploreCurrent = groups.some(([, links]) => links.some(([href]) => href === current));
   const signIn = mode === 'author' ? `<a class="nav-signin" href="/login"${current === '/login' ? ' aria-current="page"' : ''}><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 21c0-4.4 3.6-7 8-7s8 2.6 8 7"/></svg><span>Sign in</span></a>` : '';
-  const cta = mode === 'author' ? `<a class="cta" href="/#newsletter">Get updates</a>` : `<a class="cta" href="/developer/contact"${current === '/developer/contact' ? ' aria-current="page"' : ''}>./contact</a>`;
   const mark = mode === 'author'
     ? `<img class="brand-mark" src="${brandAsset('author-portrait-seal.webp')}" alt="" width="38" height="38">`
     : `<svg class="brand-mark" width="38" height="38" viewBox="0 0 64 64" fill="currentColor" aria-hidden="true"><use href="${brandAsset('favicon.svg')}#ap"/></svg>`;
   return `<header class="site-header"><div class="container"><nav class="nav" aria-label="Main">
 <a class="brand" href="${mode === 'author' ? '/' : '/developer'}">${mark}<span>Aakash Priyadarshi</span></a>
+<button class="menu-btn" type="button" aria-expanded="false" aria-controls="nav-menu" aria-label="Open menu">${icon.menu}<span>Menu</span></button>
+<div class="nav-menu" id="nav-menu">
 <div class="mode-switch" role="group" aria-label="Choose a side of the site"><a href="/" data-mode-link="author" aria-current="${mode === 'author'}">Author</a><a href="/developer" data-mode-link="developer" aria-current="${mode === 'developer'}">Developer</a></div>
-<button class="menu-btn" type="button" aria-expanded="false" aria-controls="nav-links" aria-label="Open menu">${icon.menu}</button>
-<div class="nav-links" id="nav-links">${links}${cta}${signIn}</div>
+<div class="nav-links"><div class="nav-primary">${primary.map(link).join('')}</div>
+<details class="nav-explore"${exploreCurrent ? ' data-current' : ''}>
+<summary>Explore<svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m4 6 4 4 4-4"/></svg></summary>
+<div class="nav-popover">${groupedLinks}</div></details></div>
+${signIn}</div>
 </nav></div><div class="progress" aria-hidden="true"></div></header>`;
 }
 const footArt = `<div class="foot-scene" aria-hidden="true"><div class="foot-fog"><i></i><i></i></div>
@@ -115,7 +135,7 @@ function footer(mode) {
     a(L.linkedin, 'LinkedIn', true), ...(dev || !L.linktree ? [] : [a(L.linktree, 'Linktree', true)]),
     a(L.github, 'GitHub'), a(`mailto:${P.email}`, 'Email')];
   const cols = dev
-    ? [col('Work', NAV.developer.map(([h, l]) => a(h, l.replace(/^\.\//, '').replace(/^./, c => c.toUpperCase())))), col('Get in touch', [a('/developer/contact', 'Contact'), a('/', 'Author side'), a('/privacy', 'Privacy')]), col('Connect', connect)]
+    ? [col('Work', [DEV_LINKS.about, DEV_LINKS.projects, DEV_LINKS.experience, ...DEV_LINKS.evidence, DEV_LINKS.articles, DEV_LINKS.apps].map(([h, l]) => a(h, l.replace(/^\.\//, '').replace(/^./, c => c.toUpperCase())))), col('Get in touch', [a('/developer/contact', 'Contact'), a('/', 'Author side'), a('/privacy', 'Privacy')]), col('Connect', connect)]
     : [col('Read', [a('/book', 'The book'), ...(SHOP.visible ? [a('/book/buy', 'Shop'), a('/book/collectors-edition', 'Collector’s Edition')] : []), a('/journal', 'Journal'), a('/quotes', 'Thoughts'), ...(SHOP.visible && SHOP.partners.open ? [a('/partners', 'Partner programme')] : [])]), col('About me', [a('/about', 'About'), a('/journey', 'Journey'), a('/press', 'Press'), a('/events', 'Events'), a('/contact', 'Contact')]), col('Connect', connect)];
   const book = dev ? '' : `<a class="foot-book" href="/book">${pic('book-cover', `Cover of ${B.title}`, { w: 640, h: 906 })}<span class="foot-book-cap"><span>${esc(REL)}</span><span class="foot-more">Discover the book</span></span></a>`;
   return `<footer class="site-footer">${dev ? '' : footArt}<div class="container foot-top">
@@ -772,10 +792,6 @@ const skills = [
 
 const ym = v => { if (!v) return 'Present'; const [y, m] = v.split('-'); return m ? new Date(Date.UTC(+y, +m - 1)).toLocaleDateString('en-GB', { month: 'short', year: 'numeric', timeZone: 'UTC' }) : y; };
 const XP = CAREER.experience.filter(x => x.verified), EDU = CAREER.education.filter(x => x.verified);
-const PUBS = CAREER.publications.filter(x => x.verified), PATENTS = CAREER.patents.filter(x => x.verified), AWARDS = CAREER.awards.filter(x => x.verified), MEDIA = CAREER.media.filter(x => x.verified);
-const hasResearch = PUBS.length + PATENTS.length + AWARDS.length > 0, hasMedia = MEDIA.length > 0;
-if (hasResearch) NAV.developer.splice(3, 0, ['/developer/research', './research']);
-if (hasMedia) NAV.developer.splice(hasResearch ? 4 : 3, 0, ['/developer/media', './media']);
 const cvBlock = () => P.cvFile
   ? `<a class="btn btn-primary" href="${esc(P.cvFile)}" download data-track="cv_download" data-label="cv">Download CV (PDF)</a>${P.cvUpdated ? `<span class="faint" style="font-size:13px">Updated ${esc(P.cvUpdated)}</span>` : ''}`
   : `<a class="btn btn-ghost" href="mailto:${P.email}?subject=CV%20request" data-track="cv_request">Request my CV</a><span class="faint" style="font-size:13px">A downloadable CV is being updated.</span>`;

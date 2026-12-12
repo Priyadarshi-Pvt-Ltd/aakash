@@ -50,16 +50,49 @@
     });
   });
 
-  /* ---------- mobile menu ---------- */
+  /* ---------- site navigation ---------- */
   var header = doc.querySelector('.site-header'), menuBtn = doc.querySelector('.menu-btn');
-  if (header && menuBtn) {
-    menuBtn.addEventListener('click', function () {
-      var open = header.classList.toggle('open');
+  if (header) {
+    var navMenu = header.querySelector('.nav-menu'), explore = header.querySelector('.nav-explore');
+    var exploreButton = explore.querySelector('summary'), menuLabel = menuBtn.querySelector('span');
+    var compactNav = window.matchMedia('(max-width: 1023px)');
+    function setMobileMenu(open) {
+      header.classList.toggle('open', open);
+      navMenu.inert = compactNav.matches && !open;
       menuBtn.setAttribute('aria-expanded', String(open));
       menuBtn.setAttribute('aria-label', open ? 'Close menu' : 'Open menu');
+      menuLabel.textContent = open ? 'Close' : 'Menu';
+    }
+    function resetNav() {
+      if (compactNav.matches && navMenu.contains(doc.activeElement)) menuBtn.focus();
+      if (!compactNav.matches && explore.contains(doc.activeElement)) exploreButton.focus();
+      explore.open = compactNav.matches;
+      setMobileMenu(false);
+    }
+    function closeNav(restoreFocus) {
+      if (compactNav.matches && header.classList.contains('open')) {
+        if (restoreFocus) menuBtn.focus();
+        setMobileMenu(false);
+      } else if (!compactNav.matches && explore.open) {
+        if (restoreFocus) exploreButton.focus();
+        explore.open = false;
+      }
+    }
+    function dismissOutside(event) {
+      var area = compactNav.matches ? header : explore;
+      if (!area.contains(event.target)) closeNav(false);
+    }
+    menuBtn.addEventListener('click', function () {
+      setMobileMenu(!header.classList.contains('open'));
     });
-    doc.addEventListener('keydown', function (e) { if (e.key === 'Escape' && header.classList.contains('open')) { menuBtn.click(); menuBtn.focus(); } });
-    header.querySelectorAll('.nav-links a').forEach(function (a) { a.addEventListener('click', function () { if (header.classList.contains('open')) menuBtn.click(); }); });
+    navMenu.addEventListener('click', function (event) { if (event.target.closest('a')) closeNav(false); });
+    doc.addEventListener('keydown', function (event) { if (event.key === 'Escape') closeNav(true); });
+    doc.addEventListener('pointerdown', dismissOutside);
+    doc.addEventListener('focusin', dismissOutside);
+    compactNav.addEventListener('change', resetNav);
+    window.addEventListener('pageshow', function (event) { if (event.persisted) resetNav(); });
+    header.classList.add('nav-enhanced');
+    resetNav();
   }
 
   // Public HTML is shared. Resolve the dashboard link with the visitor's own session.
