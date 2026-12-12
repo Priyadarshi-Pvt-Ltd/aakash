@@ -55,7 +55,14 @@
   if (header) {
     var navMenu = header.querySelector('.nav-menu'), explore = header.querySelector('.nav-explore');
     var exploreButton = explore.querySelector('summary'), menuLabel = menuBtn.querySelector('span');
-    var compactNav = window.matchMedia('(max-width: 1023px)');
+    var explorePanel = explore.querySelector('.nav-popover'), compactNav = window.matchMedia('(max-width: 1023px)');
+    var hoverTimer, openedByHover = false;
+    function setExplore(open, byHover) {
+      clearTimeout(hoverTimer);
+      explore.open = open;
+      explorePanel.inert = !open;
+      openedByHover = !!byHover;
+    }
     function setMobileMenu(open) {
       header.classList.toggle('open', open);
       navMenu.inert = compactNav.matches && !open;
@@ -66,22 +73,41 @@
     function resetNav() {
       if (compactNav.matches && navMenu.contains(doc.activeElement)) menuBtn.focus();
       if (!compactNav.matches && explore.contains(doc.activeElement)) exploreButton.focus();
-      explore.open = compactNav.matches;
+      setExplore(compactNav.matches);
       setMobileMenu(false);
     }
     function closeNav(restoreFocus) {
+      clearTimeout(hoverTimer);
       if (compactNav.matches && header.classList.contains('open')) {
         if (restoreFocus) menuBtn.focus();
         setMobileMenu(false);
       } else if (!compactNav.matches && explore.open) {
         if (restoreFocus) exploreButton.focus();
-        explore.open = false;
+        setExplore(false);
       }
     }
     function dismissOutside(event) {
       var area = compactNav.matches ? header : explore;
       if (!area.contains(event.target)) closeNav(false);
     }
+    explore.addEventListener('pointerenter', function (event) {
+      if (compactNav.matches || event.pointerType !== 'mouse') return;
+      clearTimeout(hoverTimer);
+      if (!explore.open) hoverTimer = setTimeout(function () { setExplore(true, true); }, 90);
+    });
+    explore.addEventListener('pointerleave', function (event) {
+      if (compactNav.matches || event.pointerType !== 'mouse') return;
+      clearTimeout(hoverTimer);
+      if (openedByHover) hoverTimer = setTimeout(function () {
+        if (!explorePanel.contains(doc.activeElement)) setExplore(false);
+      }, 180);
+    });
+    exploreButton.addEventListener('click', function (event) {
+      if (compactNav.matches) return;
+      event.preventDefault();
+      // A click on an already-hovered trigger keeps the panel open for intentional interaction.
+      setExplore(!explore.open || (openedByHover && event.detail > 0));
+    });
     menuBtn.addEventListener('click', function () {
       setMobileMenu(!header.classList.contains('open'));
     });
