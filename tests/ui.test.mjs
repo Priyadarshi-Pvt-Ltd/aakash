@@ -295,6 +295,7 @@ test('Developer Explore traces real destinations for pointer, keyboard and touch
     assert.equal(await path.isVisible(), true);
     const fit = await nav.locator('#nav-menu').evaluate(el => el.scrollWidth <= el.clientWidth);
     assert.ok(fit);
+    await page.emulateMedia({ reducedMotion: 'reduce' });
     await contact.tap();
     await page.waitForURL('**/developer/contact');
     assert.deepEqual(errors, []);

@@ -135,6 +135,8 @@ h1,h2,h3{font-family:var(--font-display);margin:0;text-wrap:balance}
     linear-gradient(var(--accent),var(--accent)) right bottom/3px 1px;
   background-repeat:no-repeat;
 }
+[data-mode="developer"] .nav-enhanced .nav-explore summary{padding-inline-end:6px}
+[data-mode="developer"] .nav-enhanced .nav-explore summary::after{inset-inline-end:0}
 .nav-popover--routes{display:block;font-family:var(--font-mono)}
 .nav-popover--routes .nav-route-tree{position:relative;display:grid;grid-template-columns:21% 1fr;gap:0}
 .nav-route-lines{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
