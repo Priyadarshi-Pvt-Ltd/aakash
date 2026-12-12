@@ -99,7 +99,7 @@ test('each header shows its logo without overflowing at the mobile and desktop b
   const brand = page.locator('.site-header').getByRole('link', { name: 'Aakash Priyadarshi', exact: true });
   const fit = async () => {
     await page.evaluate(() => document.fonts.ready);
-    for (const width of [320, 360, 1041, 1121, 1280, 1440]) {
+    for (const width of [320, 360, 768, 1023, 1024, 1041, 1280, 1440]) {
       await page.setViewportSize({ width, height: 860 });
       const header = await brand.evaluate(link => {
         const nav = link.closest('.nav'), btn = nav.querySelector('.menu-btn');
@@ -152,12 +152,70 @@ test('keyboard: skip link first, focus visible, mobile menu opens with Enter and
   await page.keyboard.press('Enter');
   assert.match(page.url(), /#main$/);
   const btn = page.locator('.menu-btn');
+  const nav = page.getByRole('navigation', { name: 'Main' });
+  assert.equal(await nav.getByRole('link', { name: 'The book', exact: true }).count(), 0);
   await btn.focus(); await page.keyboard.press('Enter');
   assert.equal(await btn.getAttribute('aria-expanded'), 'true');
+  await nav.getByRole('link', { name: 'Journal', exact: false }).waitFor();
+  await page.keyboard.press('Tab');
+  assert.equal(await page.evaluate(() => document.activeElement.textContent), 'Author');
   await page.keyboard.press('Escape');
   assert.equal(await btn.getAttribute('aria-expanded'), 'false');
   assert.equal(await page.evaluate(() => document.activeElement.classList.contains('menu-btn')), true);
+  await page.keyboard.press('Tab');
+  assert.equal(await page.evaluate(() => !!document.activeElement.closest('#nav-menu')), false);
   await ctx.close();
+});
+
+test('Explore keeps desktop links grouped and dismisses on Escape, outside interaction and resize', async () => {
+  const { page, ctx } = await open('/journal');
+  try {
+    const nav = page.getByRole('navigation', { name: 'Main' });
+    const explore = nav.locator('.nav-explore'), summary = explore.locator('summary');
+    assert.equal(await nav.getByRole('link', { name: 'The book', exact: true }).getAttribute('href'), '/book');
+    assert.equal(await nav.getByRole('link', { name: 'Apps', exact: true }).getAttribute('href'), '/apps');
+    await summary.focus(); await page.keyboard.press('Enter');
+    assert.equal(await explore.getAttribute('open'), '');
+    assert.equal(await explore.locator('.nav-popover').evaluate(el => getComputedStyle(el).animationName), 'nav-reveal');
+    const journal = explore.getByRole('link', { name: /Journal/ });
+    assert.equal(await journal.getAttribute('aria-current'), 'page');
+    await page.keyboard.press('Tab');
+    assert.match(await page.evaluate(() => document.activeElement.textContent), /About/);
+    await page.keyboard.press('Escape');
+    assert.equal(await explore.getAttribute('open'), null);
+    assert.equal(await summary.evaluate(el => el === document.activeElement), true);
+
+    await summary.click();
+    await page.mouse.click(12, 180);
+    assert.equal(await explore.getAttribute('open'), null);
+    await summary.click();
+    await page.setViewportSize({ width: 390, height: 500 });
+    const mobileMenu = nav.getByRole('button', { name: 'Open menu' });
+    await mobileMenu.click();
+    await journal.waitFor();
+    const panel = nav.locator('#nav-menu');
+    assert.ok(await panel.evaluate(el => el.getBoundingClientRect().bottom <= window.innerHeight));
+    await page.setViewportSize({ width: 1280, height: 860 });
+    await summary.waitFor();
+    await page.waitForFunction(() => !document.querySelector('.nav-explore').open);
+  } finally { await ctx.close(); }
+});
+
+test('primary links and the native Explore disclosure work with scripting disabled', async () => {
+  for (const width of [390, 1280]) {
+    const { page, ctx } = await open('/apps', { viewport: { width, height: 760 }, javaScriptEnabled: false, reducedMotion: 'reduce' });
+    try {
+      const nav = page.getByRole('navigation', { name: 'Main' });
+      assert.equal(await nav.getByRole('link', { name: 'Apps', exact: true }).getAttribute('aria-current'), 'page');
+      await nav.locator('summary').click();
+      assert.equal(await nav.getByRole('link', { name: 'Contact', exact: true }).getAttribute('href'), '/contact');
+      assert.equal(await nav.locator('.nav-popover').evaluate(el => getComputedStyle(el).animationName), 'none');
+      await nav.getByRole('link', { name: 'Developer', exact: true }).click();
+      await page.waitForURL('**/developer');
+      await nav.locator('summary').click();
+      assert.equal(await nav.getByRole('link', { name: './contact', exact: true }).getAttribute('href'), '/developer/contact');
+    } finally { await ctx.close(); }
+  }
 });
 
 test('mobile: no horizontal overflow on key pages at 360px', async () => {

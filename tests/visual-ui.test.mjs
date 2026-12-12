@@ -335,6 +335,7 @@ test('motion pass: the opening turn plays after a reload and when arriving from 
   assert.ok(Math.abs(await firstRy() + 18) < 3, 'skipped when the book glides in from /book');
   // book -> a page without a book -> home, all within a few seconds: the marker from /book must not carry over
   await page.goto(srv.url + '/book'); await page.waitForTimeout(500);
+  await page.locator('.nav-explore summary').click();
   await Promise.all([page.waitForURL(u => new URL(u).pathname === '/about'), page.click('header a[href="/about"]')]);
   await Promise.all([page.waitForURL(u => new URL(u).pathname === '/'), page.click('header a.brand')]);
   assert.ok(await firstRy() > 60, 'plays after /book -> /about -> /');
@@ -514,7 +515,8 @@ test('apps navigation, product details, and FAQs work at mobile, tablet and desk
   for (const width of [390, 768, 1440]) {
     const { page, ctx, errors } = await open('/', { width, reduce: true });
     try {
-      if (width <= 1120) await page.getByRole('button', { name: 'Open menu' }).click();
+      const menu = page.getByRole('button', { name: 'Open menu' });
+      if (await menu.isVisible()) await menu.click();
       await page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: 'Apps', exact: true }).click();
       await page.waitForURL('**/apps');
       await page.getByRole('link', { name: 'Explore DearYou' }).click();
@@ -576,6 +578,8 @@ test('public navigation reflects the admin session after returning to the page',
     await page.getByRole('link', { name: 'Admin dashboard' }).waitFor();
     assert.equal(await link.getAttribute('href'), '/admin');
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
+    assert.ok(await page.locator('.nav').evaluate(nav => nav.scrollWidth <= nav.clientWidth));
+    await page.setViewportSize({ width: 1024, height: 760 });
     assert.ok(await page.locator('.nav').evaluate(nav => nav.scrollWidth <= nav.clientWidth));
     await link.click();
     await page.waitForURL(srv.url + '/admin');
