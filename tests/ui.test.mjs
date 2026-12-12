@@ -277,6 +277,7 @@ test('Developer Explore traces real destinations for pointer, keyboard and touch
   try {
     const nav = page.getByRole('navigation', { name: 'Main' });
     const summary = nav.locator('.nav-explore summary'), path = nav.locator('.nav-route-path');
+    assert.equal(await nav.locator('.nav-route-tree').evaluate(el => getComputedStyle(el).visibility), 'hidden');
     await summary.focus();
     await page.keyboard.press('Enter');
     assert.equal(await path.textContent(), '/developer');
