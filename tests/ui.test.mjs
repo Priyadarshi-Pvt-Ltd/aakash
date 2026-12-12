@@ -176,7 +176,6 @@ test('Explore keeps desktop links grouped and dismisses on Escape, outside inter
     assert.equal(await nav.getByRole('link', { name: 'Apps', exact: true }).getAttribute('href'), '/apps');
     await summary.focus(); await page.keyboard.press('Enter');
     assert.equal(await explore.getAttribute('open'), '');
-    assert.equal(await explore.locator('.nav-popover').evaluate(el => getComputedStyle(el).animationName), 'nav-reveal');
     const journal = explore.getByRole('link', { name: /Journal/ });
     assert.equal(await journal.getAttribute('aria-current'), 'page');
     await page.keyboard.press('Tab');
@@ -198,6 +197,53 @@ test('Explore keeps desktop links grouped and dismisses on Escape, outside inter
     await page.setViewportSize({ width: 1280, height: 860 });
     await summary.waitFor();
     await page.waitForFunction(() => !document.querySelector('.nav-explore').open);
+  } finally { await ctx.close(); }
+});
+
+test('Explore opens on mouse hover, keeps the panel reachable and fades closed', async () => {
+  const { page, ctx } = await open('/journal');
+  try {
+    const explore = page.locator('.nav-explore'), summary = explore.locator('summary');
+    const waitForFade = open => page.waitForFunction(expectedOpen => {
+      const disclosure = document.querySelector('.nav-explore');
+      const opacity = Number(getComputedStyle(disclosure, '::details-content').opacity);
+      return disclosure.open === expectedOpen && opacity > 0 && opacity < 1;
+    }, open, { timeout: 5000 });
+    const journal = explore.getByRole('link', { name: /Journal/ });
+    await summary.hover();
+    await waitForFade(true);
+    await page.waitForFunction(() => getComputedStyle(document.querySelector('.nav-explore'), '::details-content').opacity === '1');
+    await journal.waitFor();
+    const trigger = await summary.boundingBox();
+    await page.mouse.move(trigger.x + trigger.width / 2, trigger.y + trigger.height + 2);
+    await journal.hover();
+    await page.waitForTimeout(250); // The pointer crossed the gap, so the dismissal timer must have been cancelled.
+    assert.equal(await explore.getAttribute('open'), '');
+
+    await page.mouse.move(12, 180);
+    await waitForFade(false);
+    await journal.waitFor({ state: 'hidden' });
+    assert.equal(await explore.getAttribute('open'), null);
+
+    await summary.hover();
+    await journal.waitFor();
+    await summary.click();
+    assert.equal(await explore.getAttribute('open'), '');
+    await page.keyboard.press('Escape');
+    assert.equal(await explore.getAttribute('open'), null);
+    assert.equal(await summary.evaluate(el => el === document.activeElement), true);
+  } finally { await ctx.close(); }
+});
+
+test('Explore still opens and closes with touch on a wide screen', async () => {
+  const { page, ctx } = await open('/journal', { hasTouch: true, reducedMotion: 'reduce' });
+  try {
+    const explore = page.locator('.nav-explore'), summary = explore.locator('summary');
+    await summary.tap();
+    assert.equal(await explore.getAttribute('open'), '');
+    assert.equal(await explore.evaluate(el => getComputedStyle(el, '::details-content').transitionDuration), '0s');
+    await summary.tap();
+    assert.equal(await explore.getAttribute('open'), null);
   } finally { await ctx.close(); }
 });
 
