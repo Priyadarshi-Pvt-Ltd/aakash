@@ -247,6 +247,62 @@ test('Explore still opens and closes with touch on a wide screen', async () => {
   } finally { await ctx.close(); }
 });
 
+test('Author Explore draws the name on hover and uses still lettering with reduced motion', async () => {
+  const { page, ctx, errors } = await open('/about');
+  try {
+    const summary = page.locator('.nav-explore summary');
+    const ink = page.locator('.nav-handwriting');
+    assert.equal(await ink.isVisible(), false);
+    await summary.hover();
+    await ink.waitFor();
+    const inkPixels = await page.evaluateHandle(() => () => {
+      const canvas = document.querySelector('.nav-handwriting');
+      return Array.from(canvas.getContext('2d').getImageData(0, 0, canvas.width, canvas.height).data)
+        .filter((value, index) => index % 4 === 3 && value > 0).length;
+    });
+    await page.waitForFunction(count => count() > 1000, inkPixels);
+    await page.waitForFunction(count => count() > 10000, inkPixels);
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    await page.keyboard.press('Escape');
+    await summary.press('Enter');
+    const still = await page.evaluate(count => count(), inkPixels);
+    assert.ok(still > 10000);
+    assert.equal(await page.evaluate(count => count(), inkPixels), still);
+    assert.deepEqual(errors, []);
+  } finally { await ctx.close(); }
+});
+
+test('Developer Explore traces real destinations for pointer, keyboard and touch navigation', async () => {
+  const { page, ctx, errors } = await open('/developer', { hasTouch: true });
+  try {
+    const nav = page.getByRole('navigation', { name: 'Main' });
+    const summary = nav.locator('.nav-explore summary'), path = nav.locator('.nav-route-path');
+    assert.equal(await nav.locator('.nav-route-tree').evaluate(el => getComputedStyle(el).visibility), 'hidden');
+    await summary.focus();
+    await page.keyboard.press('Enter');
+    assert.equal(await path.textContent(), '/developer');
+    const articles = nav.getByRole('link', { name: './articles', exact: true });
+    await articles.hover();
+    assert.equal(await path.textContent(), '/developer#articles');
+    assert.equal(await articles.getAttribute('data-traced'), '');
+    await page.keyboard.press('Tab');
+    const about = nav.getByRole('link', { name: './about', exact: true });
+    assert.equal(await about.evaluate(el => el === document.activeElement), true);
+    assert.equal(await path.textContent(), '/developer#about');
+    await page.keyboard.press('Escape');
+    await page.setViewportSize({ width: 360, height: 520 });
+    await nav.getByRole('button', { name: 'Open menu' }).tap();
+    const contact = nav.getByRole('link', { name: './contact', exact: true });
+    assert.equal(await path.isVisible(), true);
+    const fit = await nav.locator('#nav-menu').evaluate(el => el.scrollWidth <= el.clientWidth);
+    assert.ok(fit);
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    await contact.tap();
+    await page.waitForURL('**/developer/contact');
+    assert.deepEqual(errors, []);
+  } finally { await ctx.close(); }
+});
+
 test('primary links and the native Explore disclosure work with scripting disabled', async () => {
   for (const width of [390, 1280]) {
     const { page, ctx } = await open('/apps', { viewport: { width, height: 760 }, javaScriptEnabled: false, reducedMotion: 'reduce' });

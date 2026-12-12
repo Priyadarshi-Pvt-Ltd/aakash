@@ -51,24 +51,263 @@
   });
 
   /* ---------- site navigation ---------- */
+
+  // These pressure-weighted pen strokes draw the lettering from the approved Author menu study.
+  function prepareNavInk(canvas, context) {
+    var strokes = [], length = 0;
+    function stroke(x, y, pressure, segments) {
+      var points = [{ x, y, radius: Math.max(.85, pressure * .55), length }];
+      segments.forEach(function ([ax, ay, bx, by, endX, endY, endPressure]) {
+        var steps = Math.ceil(Math.hypot(x - ax, y - ay) + Math.hypot(ax - bx, ay - by) + Math.hypot(bx - endX, by - endY));
+        for (var i = 1; i <= steps; i++) {
+          var t = i / steps, u = 1 - t;
+          var nextX = x*u*u*u + 3*ax*t*u*u + 3*bx*t*t*u + endX*t*t*t;
+          var nextY = y*u*u*u + 3*ay*t*u*u + 3*by*t*t*u + endY*t*t*t;
+          var last = points[points.length - 1];
+          length += Math.hypot(nextX - last.x, nextY - last.y);
+          var width = pressure + (endPressure - pressure) * t*t*(3 - 2*t);
+          points.push({ x: nextX, y: nextY, radius: Math.max(.85, width * .55), length });
+        }
+        x = endX; y = endY; pressure = endPressure;
+      });
+      strokes.push(points);
+    }
+    stroke(64,83,1,[
+      [30,86,23,62,49,46,3.2],[64,36,91,39,98,53,1.1],[110,75,58,141,31,147,4.8],
+      [7,153,17,127,44,119,1.1],[74,111,108,41,138,26,2],
+      [142,25,138,33,134,42,5.4],[122,69,94,130,98,144,7.6],[103,160,135,129,146,107,1.3]
+    ]);
+    stroke(39,110,.6,[[58,96,118,90,158,94,3],[163,95,165,96,166,96,.45]]);
+    function lowerA(x,y){
+      stroke(x+32,y+8,1.5,[
+        [x+36,y-6,x+18,y-4,x+7,y+11,5.4],[x-6,y+30,x+2,y+41,x+16,y+25,2.3],
+        [x+23,y+18,x+32,y+7,x+35,y-1,1.6],[x+32,y+6,x+22,y+27,x+27,y+30,5.4],
+        [x+30,y+33,x+42,y+20,x+50,y+12,1.2]
+      ]);
+    }
+    lowerA(131,95);
+    stroke(170,121,1.5,[
+      [187,97,217,39,231,51,1.8],[241,61,202,93,189,102,3.3],
+      [186,109,181,119,178,125,6.2],[190,108,207,86,215,95,2.2],
+      [220,103,206,110,192,110,2.7],[204,111,198,132,212,124,5.4],[218,120,224,112,230,107,1.3]
+    ]);
+    lowerA(217,94);
+    stroke(258,115,1.2,[
+      [268,106,284,90,286,84,1.8],[269,91,302,111,278,124,5.5],
+      [268,130,255,120,263,116,1.8],[275,124,293,117,306,102,1.2],
+      [324,82,341,45,350,53,1.6],[358,60,325,91,311,100,3.5],
+      [307,108,304,117,300,124,6.6],[317,105,331,89,335,94,1.8],
+      [340,100,320,124,335,124,5.5],[349,124,373,99,393,97,.55]
+    ]);
+    stroke(84,173,.55,[[141,148,265,135,344,141,3.7],[376,143,380,149,331,151,.9],[297,153,235,153,210,161,.35]]);
+    context.scale(canvas.width / 410, canvas.height / 200);
+    var foil = context.createLinearGradient(30, 14, 365, 150);
+    foil.addColorStop(0, '#ca8430'); foil.addColorStop(.32, '#ffd484');
+    foil.addColorStop(.68, '#f0ad53'); foil.addColorStop(1, '#ffe0a3');
+    return function draw(progress) {
+      context.clearRect(0, 0, 410, 200);
+      context.fillStyle = foil;
+      var end = progress * length;
+      var tip;
+      for (var points of strokes) {
+        context.beginPath();
+        for (var point of points) {
+          if (point.length > end) break;
+          context.moveTo(point.x + point.radius, point.y);
+          context.arc(point.x, point.y, point.radius, 0, 2 * Math.PI);
+          tip = point;
+        }
+        context.fill();
+      }
+      if (tip && progress < 1) {
+        context.fillStyle = '#ffedc7';
+        context.beginPath();
+        context.arc(tip.x, tip.y, 2.5, 0, 2 * Math.PI);
+        context.fill();
+      }
+    };
+  }
+
+  function prepareNavRoutes(panel, canvas, context, motion) {
+    var tree = panel.querySelector('.nav-route-tree'), origin = tree.querySelector('.nav-route-root');
+    var pathLabel = panel.querySelector('.nav-route-path');
+    var groups = Array.from(tree.querySelectorAll('.nav-group'), function (group) {
+      return { label: group.querySelector('p'), links: Array.from(group.querySelectorAll('a')) };
+    });
+    var links = groups.flatMap(function (group) { return group.links; });
+    var initial = tree.querySelector('[aria-current="page"]'), selected = initial, hovered;
+    var active = false, frame = 0, openedAt, selectedAt, wires = [], width, height, dpr;
+    function point(element, after, bounds) {
+      var box = element.getBoundingClientRect();
+      // Keep local coordinates stable through the panel's entrance transform.
+      return [
+        (after ? box.right - bounds.left : box.left - bounds.left) * width / bounds.width + (after ? 8 : -5),
+        (box.top + box.height / 2 - bounds.top) * height / bounds.height
+      ];
+    }
+    function wire(from, to, group, link, bounds) {
+      var [x, y] = point(from, true, bounds), [endX, endY] = point(to, false, bounds);
+      var points = Array.from({ length: 41 }, function (_, i) {
+        var t = i / 40, u = 1 - t;
+        return [x + (endX - x) * (1.59*u*u*t + 1.41*u*t*t + t*t*t), y + (endY - y)*t*t*(3 - 2*t)];
+      });
+      return { points, group, link };
+    }
+    function measure() {
+      if (!active || !tree.clientWidth) return;
+      width = tree.clientWidth; height = tree.clientHeight;
+      dpr = Math.min(window.devicePixelRatio || 1, 2);
+      canvas.width = Math.round(width * dpr);
+      canvas.height = Math.round(height * dpr);
+      var bounds = tree.getBoundingClientRect();
+      wires = groups.flatMap(function (group) {
+        return [wire(origin, group.label, group, null, bounds)].concat(group.links.map(function (link) {
+          return wire(group.label, link, group, link, bounds);
+        }));
+      });
+      queue();
+    }
+    function draw(now) {
+      frame = 0;
+      if (!active || !wires.length) return;
+      var opening = motion.matches ? 1 : Math.min(1, Math.max(0, (now - openedAt) / 480));
+      var tracing = motion.matches ? 1 : Math.min(1, Math.max(0, (now - selectedAt) / 390));
+      context.setTransform(dpr, 0, 0, dpr, 0, 0);
+      context.clearRect(0, 0, width, height);
+      context.lineCap = 'round';
+      function dot(point, radius, fill) {
+        context.fillStyle = fill;
+        context.beginPath();
+        context.arc(point[0], point[1], radius, 0, 2 * Math.PI);
+        context.fill();
+      }
+      function drawWire(points, progress, color, lineWidth) {
+        var end = Math.round(Math.min(1, progress) * 40);
+        if (end <= 0) return;
+        context.strokeStyle = color;
+        context.lineWidth = lineWidth;
+        context.beginPath();
+        context.moveTo(...points[0]);
+        for (var i = 1; i <= end; i++) context.lineTo(...points[i]);
+        context.stroke();
+        dot(points[0], 2.5, color);
+        dot(points[end], 2.5, color);
+        return end;
+      }
+      wires.forEach(function (route) {
+        var reveal = route.link ? (opening - .38) * 1.62 : opening * 2.55;
+        var tip = drawWire(route.points, reveal, '#597083', 1.15);
+        if (tip && tip < 40) dot(route.points[tip], 2.5, '#00d4aa');
+      });
+      if (selected) wires.forEach(function (route) {
+        if (route.link ? route.link !== selected : !route.group.links.includes(selected)) return;
+        var reveal = route.link ? (opening - .38) * 1.62 : opening * 2.55;
+        var signal = route.link ? (tracing - .42) * 1.73 : tracing * 2.4;
+        var end = drawWire(route.points, Math.min(reveal, signal), '#00d4aa', 1.7);
+        if (end && end < 40) {
+          dot(route.points[end], 6, '#00d4aa38');
+          dot(route.points[end], 2.7, '#cefff4');
+        }
+      });
+      if (opening < 1 || (selected && tracing < 1)) queue();
+    }
+    function queue() { if (!frame) frame = requestAnimationFrame(draw); }
+    function select(link) {
+      if (!active) return;
+      var next = link || initial;
+      if (next === selected && selectedAt !== undefined) return;
+      selected = next;
+      selectedAt = performance.now();
+      pathLabel.textContent = selected ? selected.getAttribute('href') : '/developer';
+      links.forEach(function (item) { item.toggleAttribute('data-traced', item === selected); });
+      groups.forEach(function (group) { group.label.toggleAttribute('data-traced', group.links.includes(selected)); });
+      queue();
+    }
+    links.forEach(function (link) {
+      link.addEventListener('pointerenter', function (event) {
+        if (event.pointerType === 'mouse') { hovered = link; select(link); }
+      });
+      link.addEventListener('pointerleave', function () {
+        hovered = null;
+        select(links.includes(doc.activeElement) ? doc.activeElement : null);
+      });
+      link.addEventListener('focus', function () { select(link); });
+      link.addEventListener('blur', function (event) { select(links.includes(event.relatedTarget) ? event.relatedTarget : hovered); });
+    });
+    var sizing = new ResizeObserver(measure);
+    [tree, origin, ...groups.map(function (group) { return group.label; })].forEach(function (element) { sizing.observe(element); });
+    motion.addEventListener('change', function () { if (active) queue(); });
+    origin.hidden = false;
+    pathLabel.hidden = false;
+    return function setRoutes(open) {
+      active = open;
+      if (open) {
+        openedAt = performance.now();
+        selectedAt = undefined;
+        select(null);
+        measure();
+      } else {
+        cancelAnimationFrame(frame);
+        frame = 0;
+        hovered = null;
+      }
+    };
+  }
+
+  function prepareNavArtwork(panel) {
+    var canvas = panel.querySelector('canvas'), context = canvas && canvas.getContext('2d');
+    if (!context) return function () {};
+    var motion = matchMedia('(prefers-reduced-motion: reduce)');
+    var ink = canvas.classList.contains('nav-handwriting');
+    panel.classList.add(ink ? 'nav-popover--ink' : 'nav-popover--routes');
+    canvas.hidden = false;
+    if (!ink) return prepareNavRoutes(panel, canvas, context, motion);
+    var draw = prepareNavInk(canvas, context), start, frame = 0;
+    function animate(now) {
+      var t = motion.matches ? 1 : Math.min(1, Math.max(0, (now - start) / 880));
+      draw(t * (1.18 - .18 * t));
+      frame = t < 1 ? requestAnimationFrame(animate) : 0;
+    }
+    return function setInk(open) {
+      cancelAnimationFrame(frame);
+      frame = 0;
+      if (open) {
+        start = performance.now();
+        animate(start);
+      }
+    };
+  }
+
   var header = doc.querySelector('.site-header'), menuBtn = doc.querySelector('.menu-btn');
   if (header) {
     var navMenu = header.querySelector('.nav-menu'), explore = header.querySelector('.nav-explore');
     var exploreButton = explore.querySelector('summary'), menuLabel = menuBtn.querySelector('span');
     var explorePanel = explore.querySelector('.nav-popover'), compactNav = window.matchMedia('(max-width: 1023px)');
     var hoverTimer, openedByHover = false;
+    var setArtwork, artworkVisible = false;
+    function syncArtwork() {
+      var visible = compactNav.matches ? header.classList.contains('open') : explore.open;
+      if (artworkVisible === visible) return;
+      artworkVisible = visible;
+      if (visible && !setArtwork) setArtwork = prepareNavArtwork(explorePanel);
+      if (setArtwork) setArtwork(visible);
+    }
     function setExplore(open, byHover) {
       clearTimeout(hoverTimer);
       explore.open = open;
       explorePanel.inert = !open;
       openedByHover = !!byHover;
+      syncArtwork();
     }
     function setMobileMenu(open) {
       header.classList.toggle('open', open);
       navMenu.inert = compactNav.matches && !open;
+      if (navMenu.inert) navMenu.setAttribute('aria-hidden', 'true');
+      else navMenu.removeAttribute('aria-hidden');
       menuBtn.setAttribute('aria-expanded', String(open));
       menuBtn.setAttribute('aria-label', open ? 'Close menu' : 'Open menu');
       menuLabel.textContent = open ? 'Close' : 'Menu';
+      syncArtwork();
     }
     function resetNav() {
       if (compactNav.matches && navMenu.contains(doc.activeElement)) menuBtn.focus();

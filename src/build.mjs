@@ -99,8 +99,13 @@ const NAV = {
 };
 function header(mode, current) {
   const { primary, groups } = NAV[mode];
-  const link = ([href, label, note]) => `<a href="${href}"${href === current ? ' aria-current="page"' : ''}>${label}${note ? `<small>${note}</small>` : ''}</a>`;
-  const groupedLinks = groups.map(([title, links]) => `<div class="nav-group"><p>${esc(title)}</p>${links.map(link).join('')}</div>`).join('');
+  const link = ([href, label, note], grouped = false) => `<a href="${href}"${href === current ? ' aria-current="page"' : ''}>${grouped ? `<span>${label}</span>` : label}${note ? `<small>${note}</small>` : ''}</a>`;
+  const groupedLinks = groups.map(([title, links]) => `<div class="nav-group"><p>${esc(title)}</p><div class="nav-destinations">${links.map(item => link(item, true)).join('')}</div></div>`).join('');
+  const exploreContent = mode === 'author'
+    ? `<canvas class="nav-handwriting" width="820" height="400" aria-hidden="true" hidden></canvas>${groupedLinks}`
+    : `<div class="nav-route-tree"><canvas class="nav-route-lines" aria-hidden="true" hidden></canvas>
+<div class="nav-route-root" aria-hidden="true" hidden><svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z"/><path d="m10 11-2 2 2 2m4-4 2 2-2 2"/></svg><span>developer</span></div>
+${groupedLinks}</div><div class="nav-route-path" aria-hidden="true" hidden>/developer</div>`;
   const exploreCurrent = groups.some(([, links]) => links.some(([href]) => href === current));
   const signIn = mode === 'author' ? `<a class="nav-signin" href="/login"${current === '/login' ? ' aria-current="page"' : ''}><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 21c0-4.4 3.6-7 8-7s8 2.6 8 7"/></svg><span>Sign in</span></a>` : '';
   const mark = mode === 'author'
@@ -111,10 +116,10 @@ function header(mode, current) {
 <button class="menu-btn" type="button" aria-expanded="false" aria-controls="nav-menu" aria-label="Open menu">${icon.menu}<span>Menu</span></button>
 <div class="nav-menu" id="nav-menu">
 <div class="mode-switch" role="group" aria-label="Choose a side of the site"><a href="/" data-mode-link="author" aria-current="${mode === 'author'}">Author</a><a href="/developer" data-mode-link="developer" aria-current="${mode === 'developer'}">Developer</a></div>
-<div class="nav-links"><div class="nav-primary">${primary.map(link).join('')}</div>
+<div class="nav-links"><div class="nav-primary">${primary.map(item => link(item)).join('')}</div>
 <details class="nav-explore"${exploreCurrent ? ' data-current' : ''}>
 <summary>Explore<svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m4 6 4 4 4-4"/></svg></summary>
-<div class="nav-popover">${groupedLinks}</div></details></div>
+<div class="nav-popover">${exploreContent}</div></details></div>
 ${signIn}</div>
 </nav></div><div class="progress" aria-hidden="true"></div></header>`;
 }
