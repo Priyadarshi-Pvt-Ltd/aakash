@@ -94,14 +94,26 @@ test('the app catalogue and DearYou pages ship with honest launch metadata and s
   const app = ld(product)[0]['@graph'].find(n => n['@type'] === 'SoftwareApplication');
   assert.equal(app.operatingSystem, 'Android');
   for (const key of ['aggregateRating', 'datePublished', 'offers', 'downloadUrl']) assert.ok(!(key in app));
-  for (const route of ['/apps/dearyou/privacy', '/apps/dearyou/terms']) {
-    assert.ok(routes.find(r => r.route === route)?.noindex);
-    assert.match(html[route], /Pre-release draft/);
-  }
+  assert.ok(routes.find(r => r.route === '/apps/dearyou/terms')?.noindex);
+  assert.match(html['/apps/dearyou/terms'], /Pre-release draft/);
   assert.ok(routes.find(r => r.route === '/apps/dearyou/support' && !r.noindex));
   for (const file of ['og-50-cent-apps.jpg', 'og-dearyou.jpg', 'dearyou-announcement.jpg', 'dearyou-qr.png', 'dearyou-qr-bookfair.png']) {
     assert.ok(fs.statSync(path.join(DIST, 'assets/img/apps', file)).size > 0, file);
   }
+});
+
+test('DearYou has a public privacy policy that describes the first Android release and its data controls', () => {
+  const route = '/apps/dearyou/privacy';
+  const policy = html[route];
+  assert.ok(routes.find(r => r.route === route && !r.noindex));
+  assert.match(html['/apps/dearyou'], /href="\/apps\/dearyou\/privacy">Read the DearYou privacy policy</);
+  assert.match(policy, /<h1>Privacy policy<\/h1>/);
+  assert.match(policy, /50 cent games/);
+  assert.match(policy, /no cloud AI, in-app purchases/);
+  assert.match(policy, /internet access, DearYou asks first/);
+  assert.match(policy, /Settings → Your data[\s\S]+Export all my data[\s\S]+Delete all my data/);
+  assert.match(policy, /href="mailto:author@aakashpriyadarshi\.com\?subject=DearYou%20privacy"/);
+  assert.doesNotMatch(policy, /Pre-release draft/);
 });
 
 test('structured data: one Person entity shared across the whole site, connected to Book, WebSite and pages', () => {

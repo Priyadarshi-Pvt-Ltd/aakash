@@ -8,6 +8,7 @@ export function renderApps({ config, page, webPage, websiteLD, personLD, book, p
   const play = playStore(app);
   const status = product => playStore(product) ? 'Available on Google Play' : 'Coming soon to Android';
   const contact = `mailto:${esc(config.supportEmail)}?subject=DearYou%20support`;
+  const privacyContact = `mailto:${esc(config.supportEmail)}?subject=DearYou%20privacy`;
   const cl = name => `${appPath}/${name}`;
   const leaf = `<svg viewBox="0 0 32 32" width="32" height="32" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.4"><path d="M7 25c1-9 5-16 17-18 1 10-6 16-14 15M7 25c4-4 8-8 12-11" stroke-linecap="round"/><path d="M6 15c3 0 5 1 6 3" stroke-linecap="round"/></svg>`;
   const productMark = `<span class="app-mark">${leaf}<span>${esc(app.name)}</span></span>`;
@@ -26,7 +27,7 @@ export function renderApps({ config, page, webPage, websiteLD, personLD, book, p
     </div></div>` : ''}
   </div><figcaption>${dashboard ? 'Android concept mockups' : 'DearYou wallpaper concept'}</figcaption>
   </figure>`;
-  const links = `<nav class="app-resource-links" aria-label="DearYou resources"><a href="${cl('privacy')}">Privacy draft</a><a href="${cl('terms')}">Terms draft</a><a href="${cl('support')}">Support</a></nav>`;
+  const links = `<nav class="app-resource-links" aria-label="DearYou resources"><a href="${cl('privacy')}">Privacy policy</a><a href="${cl('terms')}">Terms draft</a><a href="${cl('support')}">Support</a></nav>`;
   const wrap = content => `<div class="app-surface">${content}</div>`;
   const styles = `<link rel="stylesheet" href="/assets/apps.css?v=${assetVersion('apps.css')}">`;
   const meta = (route, title, desc, media, extra = {}) => ({
@@ -112,8 +113,8 @@ export function renderApps({ config, page, webPage, websiteLD, personLD, book, p
         <div class="app-price-grid"><article><h3>Free Forever</h3><p class="app-price">$0</p>${list(free)}</article><article><h3>DearYou Plus</h3><p class="app-price">${esc(app.plus.monthly)}<span> / month</span></p><p class="app-annual">${esc(app.plus.annual)} / year</p>${list(plus)}</article></div>
       </div></section>
       <section class="app-section app-privacy"><div class="container app-editorial-grid">
-        <div><h2>Private by design</h2><p>DearYou’s intended approach is local-first. Use the core offline features without cloud AI and choose whether to enable optional AI processing.</p><a class="link-arrow" href="${cl('privacy')}">Read the draft privacy notice</a></div>
-        ${list(['No advertising trackers inside DearYou', 'Optional AI processing requires permission', 'You control your journal and memories', 'Sensitive information stays off the lock screen by default in the planned design'])}
+        <div><h2>Private by design</h2><p>The first Android release is designed to work without a DearYou account or cloud AI. Your journal and memories stay on your device unless you choose to export them.</p><a class="link-arrow" href="${cl('privacy')}">Read the DearYou privacy policy</a></div>
+        ${list(['No advertising or analytics trackers in the app', 'Internet voices require your permission', 'You can export or delete your data', 'Lock-screen wallpapers use general affirmations'])}
       </div></section>
       <section class="app-section app-beyond"><div class="container app-beyond-grid">
         ${pic('book-cover', `Cover of ${book.title}`, { w: 640, h: 906 })}
@@ -133,10 +134,28 @@ export function renderApps({ config, page, webPage, websiteLD, personLD, book, p
       ${draft ? '<p class="app-draft">Pre-release draft · Subject to review before launch.</p>' : ''}<div class="app-info-content">${content}</div>${links}
     </div>`) });
   };
-  const privacy = info('privacy', 'Privacy notice', 'Read the draft privacy notice for DearYou and learn how release notifications are handled on this website.', `
-    <h2>Website release emails</h2><p>If you sign up for a DearYou release email, the website uses your email address to manage that preference through Kit and to confirm your request. You can unsubscribe using the link in the email. See the <a href="/privacy">website privacy policy</a> for how the website handles your information.</p>
-    <h2>Planned Android app</h2><p>DearYou is being designed around local-first journaling, reflection and mood check-ins. The core experience is intended to work offline. Optional AI personalisation would process only information you choose to share for that feature, with permission. The planned app will give you controls over your journal and saved memories.</p>
-    <p>Before launch, this notice will be updated to identify the app’s data categories, processing locations and providers, retention, deletion options and contact information. For privacy questions, <a href="${contact}">email DearYou support</a>.</p>`, true);
+  const privacy = info('privacy', 'Privacy policy', 'How DearYou for Android handles your profile, journal and other app data, and how to control, export or delete it.', `
+    <p><time datetime="2026-12-13">Last updated 13 December 2026</time></p>
+    <p>This policy covers the first Android release of DearYou. Aakash Priyadarshi develops DearYou under the Google Play publisher name <strong>50 cent games</strong>. For privacy questions, email <a href="${privacyContact}">${esc(config.supportEmail)}</a>.</p>
+    <p>You can use DearYou without creating an app account. This release has no cloud AI, in-app purchases, advertising, analytics or third-party crash reporting. DearYou does not sell personal data.</p>
+
+    <h2>What DearYou keeps on your device</h2>
+    <p>DearYou uses the optional name, topics and encouragement style you choose to personalise the app on your device. It saves the journal entries, mood check-ins, goals, small wins, life events and memories you choose to keep. The app also stores settings such as your language, wallpaper, check-in schedule and preferred country for support resources.</p>
+    <p>DearYou encrypts your profile and private records with a key held by Android Keystore. General app settings are stored in Android preferences and are not encrypted with that key. DearYou excludes its app data from Android cloud backups and device-to-device transfers. When the app checks for words that may suggest a crisis, it runs the check on your device and does not keep or send the result.</p>
+
+    <h2>When data can leave your device</h2>
+    <p><strong>Read aloud.</strong> DearYou uses your Android text-to-speech service and prefers a voice that works offline. If the selected voice needs internet access, DearYou asks first. If you agree, the app gives the current affirmation to your selected speech service, which may send that text to its provider. That provider’s privacy policy governs how it handles the text. You can decline or choose an offline voice in Android’s text-to-speech settings.</p>
+    <p><strong>Exporting your data.</strong> If you choose a cloud folder or share an exported file, the service or recipient you choose may receive a copy. DearYou does not upload your records to its own servers in this release.</p>
+
+    <h2>Android permissions</h2>
+    <p>DearYou uses Android’s wallpaper service to apply the wallpaper you choose. Lock-screen wallpaper uses general affirmations. The app asks for notification permission when you enable a check-in on devices that require it. Reminders omit mood selections and event names, and Android controls what appears on your lock screen. Background audio uses Android’s media playback service while sound is playing.</p>
+
+    <h2>Keeping, exporting and deleting your data</h2>
+    <p>DearYou keeps saved records on your device until you delete them. Open <strong>Settings → Your data</strong> and choose <strong>Export all my data</strong> to save a readable JSON file to a location you choose. Treat the file as private because it can contain your journal and other personal information.</p>
+    <p>Choose <strong>Delete all my data</strong> in the same section to erase DearYou’s records and preferences from this device and stop scheduled check-ins. This cannot be undone. Files you exported are separate copies and must be deleted wherever you saved them.</p>
+
+    <h2>Support, website and release emails</h2>
+    <p>If you contact support, Aakash uses your email address and message to respond and keeps the correspondence for as long as it is useful for handling your request. Please leave journal entries and other sensitive information out of support emails. If you ask for a DearYou release email through this website, Kit processes your email address and subscription preference. You can unsubscribe from the email. The <a href="/privacy">website privacy policy</a> explains how this site and its email services handle that information and how to request access, correction or deletion.</p>`);
   const terms = info('terms', 'Terms of use', 'Read the pre-release draft terms for the planned DearYou Android app.', `
     <h2>Scope of this draft</h2><p>The launch pages describe the planned Android app, features and prices. Availability and regional pricing will be confirmed through Google Play at launch.</p>
     <h2>Wellbeing</h2><p>DearYou is for general wellbeing and reflection. It does not provide medical advice, diagnosis, therapy, treatment or crisis support. If you are in immediate danger or need urgent help, contact your local emergency services.</p>
