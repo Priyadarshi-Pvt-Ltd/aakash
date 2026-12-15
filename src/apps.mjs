@@ -117,7 +117,7 @@ export function renderApps({ config, page, webPage, websiteLD, personLD, book, p
         ${list(['No advertising or analytics trackers in the app', 'Internet voices require your permission', 'You can export or delete your data', 'Lock-screen wallpapers use general affirmations'])}
       </div></section>
       <section class="app-section app-beyond"><div class="container app-beyond-grid">
-        ${pic('book-cover', `Cover of ${book.title}`, { w: 640, h: 906 })}
+        ${pic('book-cover', `Cover of ${book.title}`, { w: 640, h: 965 })}
         <div><h2>Beyond the pages.</h2><p>Some emotions are difficult to put into words. Some days, we simply need a little reminder to be kind to ourselves.</p>
         <p>DearYou carries the same spirit as <em>${esc(book.title)}</em> beyond the pages of the book and into everyday life.</p><p>The book tells a story. DearYou offers a moment for your own.</p>${button('/book', 'Explore the book', 'ghost')}</div>
       </div></section>
