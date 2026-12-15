@@ -39,6 +39,39 @@ test('all internal links and assets resolve', () => {
   assert.deepEqual(missing, []);
 });
 
+test('final book cover, publisher credit and press downloads stay in sync', () => {
+  const press = html['/press'];
+  assert.match(press, /Front cover \(PNG\)/);
+  assert.match(press, /href="\/assets\/press\/book-cover-front\.png"/);
+  assert.match(press, /Full cover wrap \(PNG\)/);
+  assert.match(press, /href="\/assets\/press\/book-cover-full\.png"/);
+  assert.match(press, /href="\/assets\/press\/book-back-full\.jpg"/);
+  assert.equal(site().book.publisher, 'Clever Fox Publishing');
+  assert.match(html['/book'], /<dt>Publisher<\/dt><dd>Clever Fox Publishing<\/dd>/);
+  for (const route of ['/', '/book', '/apps/dearyou']) assert.match(html[route], /\/assets\/img\/book-cover\.(?:webp|jpg)/, route);
+  const ogHash = createHash('sha1').update(fs.readFileSync(path.join(ROOT, 'assets/img/og-book.jpg'))).digest('hex').slice(0, 8);
+  assert.match(html['/'], new RegExp(`/assets/img/og-book\\.jpg\\?v=${ogHash}`), 'social previews use the refreshed book image');
+
+  const front = fs.readFileSync(path.join(ROOT, 'assets/press/book-cover-front.png'));
+  const wrap = fs.readFileSync(path.join(ROOT, 'assets/press/book-cover-full.png'));
+  assert.equal(front.readUInt32BE(16), 967, 'front cover width');
+  assert.equal(front.readUInt32BE(20), 1458, 'front cover height');
+  assert.equal(wrap.readUInt32BE(16), 2041, 'full wrap width');
+  assert.equal(wrap.readUInt32BE(20), 1458, 'full wrap height');
+  for (const file of [
+    'assets/img/book-cover.jpg', 'assets/img/book-cover.webp', 'assets/img/book-back.jpg', 'assets/img/book-back.webp',
+    'assets/img/og-book.jpg', 'assets/img/shop-paperback.jpg', 'assets/img/shop-paperback.webp',
+    'assets/img/shop-kindle.jpg', 'assets/img/shop-kindle.webp', 'assets/img/shop-hardcover.jpg',
+    'assets/img/shop-hardcover.webp', 'assets/img/shop-unspoken-banner.jpg', 'assets/img/shop-unspoken-banner.webp',
+    'assets/img/shop-unspoken-flatlay.jpg', 'assets/img/shop-unspoken-flatlay.webp',
+    'assets/img/shop-unspoken-open.jpg', 'assets/img/shop-unspoken-open.webp',
+    'assets/img/shop-unspoken-items.jpg', 'assets/img/shop-unspoken-items.webp', 'assets/img/box/book.webp',
+    'assets/press/book-back-full.jpg'
+  ]) assert.ok(fs.statSync(path.join(ROOT, file)).size > 0, file);
+  const mail = fs.readFileSync(path.join(ROOT, 'src/mail.mjs'), 'utf8');
+  assert.match(mail, /assets\/img\/book-cover\.jpg\?v=\$\{BOOK_COVER_VERSION\}" width="40" height="60"/);
+});
+
 test('the author and developer use one favicon and the matching home-screen icons', () => {
   const icon = html['/'].match(/<link rel="icon" href="([^" ]+favicon\.svg\?v=[0-9a-f]{8})"/)[1];
   for (const route of ['/', '/developer']) {

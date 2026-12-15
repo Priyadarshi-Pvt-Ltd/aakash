@@ -11,12 +11,13 @@ import zlib from 'node:zlib';
 import crypto from 'node:crypto';
 import net from 'node:net';
 import { spawn } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
 import { openStore } from './store.mjs';
 import { createShop, loadShopConfig } from './shop.mjs';
 import { keyRegistry, keyView, checkKeys } from './keys.mjs';
 import { escHtml, mailButton, renderMail } from './mail.mjs';
 
-const ROOT = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..');
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const DIST_BASE = path.resolve(process.env.DIST_DIR || path.join(ROOT, 'dist'));
 let DIST = DIST_BASE; // switched to a freshly built sibling directory when a scheduled essay is published
 const site = JSON.parse(fs.readFileSync(path.join(ROOT, 'content/site.json'), 'utf8'));

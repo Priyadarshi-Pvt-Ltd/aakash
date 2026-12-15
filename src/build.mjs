@@ -2,9 +2,10 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
+import { fileURLToPath } from 'node:url';
 import { renderApps } from './apps.mjs';
 
-const ROOT = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..');
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const OUT = path.resolve(process.env.DIST_DIR || path.join(ROOT, 'dist'));
 const site = JSON.parse(fs.readFileSync(path.join(ROOT, 'content/site.json'), 'utf8'));
 const pj = JSON.parse(fs.readFileSync(path.join(ROOT, 'content/projects.json'), 'utf8'));
@@ -47,11 +48,11 @@ const book3d = (alt) => `<div class="book3d" data-book3d>
 <div class="b3-lamp" aria-hidden="true"></div><div class="b3-motes" aria-hidden="true"><i style="--x:45%;--d:8.8s;--w:-1.8s;--s:2px"></i><i style="--x:13%;--d:8.3s;--w:-2.7s;--s:4px"></i><i style="--x:11%;--d:8.6s;--w:-2.4s;--s:2px"></i><i style="--x:59%;--d:6.7s;--w:-2.3s;--s:4px"></i><i style="--x:58%;--d:5.2s;--w:-1.3s;--s:2px"></i><i style="--x:84%;--d:7.5s;--w:-0.2s;--s:4px"></i><i style="--x:78%;--d:6.6s;--w:-0.1s;--s:2px"></i><i style="--x:75%;--d:8.4s;--w:-2.1s;--s:2px"></i><i style="--x:73%;--d:5.5s;--w:-2.1s;--s:2px"></i><i style="--x:17%;--d:7.3s;--w:-1.1s;--s:3px"></i><i style="--x:16%;--d:7.2s;--w:-2.8s;--s:2px"></i><i style="--x:83%;--d:5.8s;--w:-1.0s;--s:3px"></i><i style="--x:44%;--d:6.9s;--w:-0.2s;--s:3px"></i><i style="--x:42%;--d:6.0s;--w:-2.5s;--s:2px"></i></div>
 <div class="b3-float"><button type="button" class="b3" aria-label="Turn the book over to see the back cover" aria-pressed="false">
 <span class="b3-face b3-page" aria-hidden="true"><span class="b3-pg">${B.tagline.split(/\s+/).map((w, i) => `<span style="--i:${i}">${esc(w)}</span>`).join(' ')}</span><span class="b3-pgn">1</span></span>
-<span class="b3-cover"><span class="b3-face b3-front">${pic('book-cover', alt, { w: 640, h: 906, eager: true })}<span class="b3-glare" aria-hidden="true"></span><span class="b3-sweep" aria-hidden="true"></span></span>
+<span class="b3-cover"><span class="b3-face b3-front">${pic('book-cover', alt, { w: 640, h: 965, eager: true })}<span class="b3-glare" aria-hidden="true"></span><span class="b3-sweep" aria-hidden="true"></span></span>
 <span class="b3-face b3-inside" aria-hidden="true"><span class="b3-tp"><small>A novella</small><strong>${esc(B.title)}</strong><i></i><em>${esc(P.name)}</em></span></span></span>
 <span class="b3-spine" aria-hidden="true"><span>${esc(B.title)}</span></span>
 <span class="b3-pages" aria-hidden="true"></span>
-<span class="b3-face b3-back">${pic('book-back', `Back cover of ${B.title}: the blurb and a short note about the author`, { w: 640, h: 906 })}</span>
+<span class="b3-face b3-back">${pic('book-back', `Back cover of ${B.title}: the blurb and a short note about the author`, { w: 640, h: 965 })}</span>
 </button></div>
 <div class="b3-shadow" aria-hidden="true"></div>
 <p class="b3-hint" aria-hidden="true"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-3-6.7L21 8"/><path d="M21 3v5h-5"/></svg><span>Drag or tap to turn the book</span><span class="b3-hint-open"> · scroll to open it</span></p>
@@ -142,7 +143,7 @@ function footer(mode) {
   const cols = dev
     ? [col('Work', [DEV_LINKS.about, DEV_LINKS.projects, DEV_LINKS.experience, ...DEV_LINKS.evidence, DEV_LINKS.articles, DEV_LINKS.apps].map(([h, l]) => a(h, l.replace(/^\.\//, '').replace(/^./, c => c.toUpperCase())))), col('Get in touch', [a('/developer/contact', 'Contact'), a('/', 'Author side'), a('/privacy', 'Privacy')]), col('Connect', connect)]
     : [col('Read', [a('/book', 'The book'), ...(SHOP.visible ? [a('/book/buy', 'Shop'), a('/book/collectors-edition', 'Collector’s Edition')] : []), a('/journal', 'Journal'), a('/quotes', 'Thoughts'), ...(SHOP.visible && SHOP.partners.open ? [a('/partners', 'Partner programme')] : [])]), col('About me', [a('/about', 'About'), a('/journey', 'Journey'), a('/press', 'Press'), a('/events', 'Events'), a('/contact', 'Contact')]), col('Connect', connect)];
-  const book = dev ? '' : `<a class="foot-book" href="/book">${pic('book-cover', `Cover of ${B.title}`, { w: 640, h: 906 })}<span class="foot-book-cap"><span>${esc(REL)}</span><span class="foot-more">Discover the book</span></span></a>`;
+  const book = dev ? '' : `<a class="foot-book" href="/book">${pic('book-cover', `Cover of ${B.title}`, { w: 640, h: 965 })}<span class="foot-book-cap"><span>${esc(REL)}</span><span class="foot-more">Discover the book</span></span></a>`;
   return `<footer class="site-footer">${dev ? '' : footArt}<div class="container foot-top">
 <div class="foot-sign"><p class="foot-name">Aakash <em>Priyadarshi</em></p><p class="foot-line">${dev ? 'AI has to be correct, not just confident.' : 'Engineer by day, storyteller by night.'}</p></div>
 <nav class="foot-cols" aria-label="Footer">${cols.join('')}</nav>
@@ -153,7 +154,9 @@ ${book}</div>
 const CRUMB = { '/developer': 'Developer', '/quotes': 'Thoughts', '/journal': 'Journal', '/book': 'The book', '/apps': 'Apps', '/apps/dearyou': 'DearYou', '/about': 'About', '/journey': 'Journey', '/press': 'Press', '/events': 'Events', '/contact': 'Contact' };
 function page({ mode = 'author', title, desc, route, og = mode === 'author' ? 'og-book.jpg' : 'og-developer.jpg', ogType, jsonld = [], body, current, noindex = false, bare = false, head = '' }) {
   const canonical = URL0 + (route === '/' ? '/' : route);
-  const ogUrl = /^https?:/.test(og) ? og : og.startsWith('/') ? URL0 + og : `${URL0}/assets/img/${og}`;
+  const ogPath = og.startsWith('/') ? og : `/assets/img/${og}`;
+  const ogFile = ogPath.replace(/^\/assets\/img\//, '').split('?')[0];
+  const ogUrl = /^https?:/.test(og) ? og : `${URL0}${ogPath}${ogPath.includes('?') ? '' : `?v=${iv(ogFile)}`}`;
   const nodes = jsonld.flatMap(j => j && j['@graph'] ? j['@graph'] : [j]).filter(Boolean).map(({ '@context': _, ...n }) => n);
   const ldOf = () => nodes.length ? `<script type="application/ld+json">${JSON.stringify({ '@context': 'https://schema.org', '@graph': nodes }).replace(/</g, '\\u003c')}</script>` : '';
   // Breadcrumbs for every indexable inner page: Home › known parent sections › this page.
@@ -299,7 +302,7 @@ ${book3d(`Cover of ${B.title} by Aakash Priyadarshi`)}
 </div></div></section></div>
 ${marqueeFacts()}
 <section class="section"><div class="container split">
-<div class="opn" style="display:flex;justify-content:center"><a href="/book" style="width:min(320px,78%)" class="cover-hover" aria-label="Read more about the book">${pic('book-cover', '', { w: 640, h: 906, cls: 'cover' })}</a></div>
+<div class="opn" style="display:flex;justify-content:center"><a href="/book" style="width:min(320px,78%)" class="cover-hover" aria-label="Read more about the book">${pic('book-cover', '', { w: 640, h: 965, cls: 'cover' })}</a></div>
 <div class="stack">
 <p class="eyebrow rv">My first book</p>
 <h2 class="h2">${words(B.title)}</h2>
@@ -413,7 +416,7 @@ const chapters = [
   ['2025', 'Learning what love is', ['In 2025 I met Rabita, and with her I learned what love really is.', 'That year I also travelled to Muktinath, high in the Himalayas of Nepal. Both found their way into the book.'],
     tlFig.print('journey-muktinath', 'Aakash and Rabita smiling in sunglasses at Muktinath, with the Himalayas of Nepal behind them', 'Muktinath, Nepal · October 2025')],
   ['2026', 'Becoming an author', [`Nearly ten years after the first pages, <em>${esc(B.title)}</em> begins its publishing journey with ${esc(B.publisher)}. ${esc(REL)}.`, '<a href="/book">About the book</a>'],
-    `<figure class="tl-media tl-book"><div class="tl-frame">${pic('book-cover', `Cover of ${B.title} by Aakash Priyadarshi`, { w: 640, h: 906 })}</div></figure>`]
+    `<figure class="tl-media tl-book"><div class="tl-frame">${pic('book-cover', `Cover of ${B.title} by Aakash Priyadarshi`, { w: 640, h: 965 })}</div></figure>`]
 ];
 const ROMAN = ['I', 'II', 'III', 'IV', 'V', 'VI', 'VII', 'VIII', 'IX', 'X'];
 const journeyPage = page({
@@ -667,7 +670,7 @@ const pressPage = page({
 <div class="panel stack rv"><p class="eyebrow">Longer bio</p><p style="margin:0">${esc(P.name)} was born in Patna, Bihar, and works internationally across India and the United Kingdom as a software engineer, AI researcher and entrepreneur. He began writing his first book in 2016 while studying engineering at Galgotias College, and completed his MSc in Computer Science at the University of Liverpool in 2024. Influenced by Indian culture, Buddhist philosophy and an interest in human psychology, his writing explores the gap between what people show the world and what they carry privately. His debut novella, <em>${esc(B.title)}</em>, explores masculinity, friendship, family, love, grief and healing, and is published by ${esc(B.publisher)}.</p></div>
 <div class="panel stack rv"><p class="eyebrow">Book facts</p><dl class="facts" style="border:0;padding:0"><div><dt>Title</dt><dd>${esc(B.title)}</dd></div><div><dt>Publisher</dt><dd>${esc(B.publisher)}</dd></div><div><dt>Release</dt><dd>${esc(REL)}</dd></div><div><dt>Length</dt><dd>${esc(B.pages)} pages</dd></div>${B.isbn ? `<div><dt>ISBN</dt><dd>${esc(B.isbn)}</dd></div>` : ''}</dl></div>
 <div class="panel stack rv"><p class="eyebrow">Images</p><p class="muted" style="margin:0">Free to use for coverage of the book, with credit.</p><div class="row">
-<a class="btn btn-ghost" href="/assets/press/book-cover-full.png" download data-track="download" data-label="cover">Book cover (PNG)</a><a class="btn btn-ghost" href="/assets/press/book-back-full.jpg" download data-track="download" data-label="back-cover">Back cover (JPG)</a>
+<a class="btn btn-ghost" href="/assets/press/book-cover-front.png" download data-track="download" data-label="front-cover">Front cover (PNG)</a><a class="btn btn-ghost" href="/assets/press/book-cover-full.png" download data-track="download" data-label="full-cover-wrap">Full cover wrap (PNG)</a><a class="btn btn-ghost" href="/assets/press/book-back-full.jpg" download data-track="download" data-label="back-cover">Back cover (JPG)</a>
 <a class="btn btn-ghost" href="/assets/press/author-portrait.jpg" download data-track="download" data-label="author-portrait">Author portrait (JPG)</a><a class="btn btn-ghost" href="/assets/press/author-photo.jpg" download data-track="download" data-label="author-photo">Author photo, outdoors (JPG)</a>
 ${B.mediaKit ? `<a class="btn btn-primary" href="${esc(B.mediaKit)}" data-track="download" data-label="media-kit">Full media kit</a>` : ''}${B.pressRelease ? `<a class="btn btn-ghost" href="${esc(B.pressRelease)}" data-track="download" data-label="press-release">Press release</a>` : ''}
 </div></div>
@@ -1092,7 +1095,7 @@ const shopPage = (route, title, desc, body, { index = false } = {}) => page({ ro
 // Each edition has a stage: the author's photo when one is set in shop.json ("image": "shop-collector" →
 // assets/img/shop-collector.jpg + .webp), otherwise an animated scene drawn in CSS around the real cover.
 const shopImg = p => p.image && ['jpg', 'webp'].every(x => fs.existsSync(path.join(ROOT, 'assets/img', `${p.image}.${x}`)));
-const coverImg = (cls = '') => pic('book-cover', '', { w: 640, h: 906, cls });
+const coverImg = (cls = '') => pic('book-cover', '', { w: 640, h: 965, cls });
 const motes = n => `<span class="stg-motes" aria-hidden="true">${Array.from({ length: n }, (_, i) => `<i style="--x:${(8 + (i * 37) % 84)}%;--d:${(5.5 + (i * 1.3) % 3.4).toFixed(1)}s;--w:-${((i * 0.9) % 3).toFixed(1)}s;--s:${2 + (i % 3)}px"></i>`).join('')}</span>`;
 const stages = {
   paperback: () => `<div class="stg stg-pb" aria-hidden="true"><span class="stg-glow"></span><span class="pb-book float">${coverImg()}<span class="pb-pages"></span></span><span class="stg-shadow"></span></div>`,
