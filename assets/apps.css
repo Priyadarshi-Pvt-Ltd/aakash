@@ -32,37 +32,23 @@
 .app-status { color: var(--accent) !important; font-size: .86rem; font-weight: 600; }
 .app-status span { margin: 0 .25em; }
 
-.app-device-figure { --dawn: url('/assets/img/apps/dearyou-dawn.webp'); position: relative; margin: 0; min-width: 0; }
+.app-device-figure { position: relative; margin: 0; min-width: 0; }
 .app-device-stage { height: clamp(23rem, 40vw, 34rem); position: relative; isolation: isolate; display: grid; place-items: center;
-  border-radius: 16px; background: linear-gradient(0deg, #17262160, #292b3845), var(--dawn) 63% 50% / cover #344239; }
-.app-device-stage::before { content: ''; position: absolute; inset: 0; z-index: -1; border-radius: inherit; background: linear-gradient(125deg, #2e3a36b0, transparent 50%); }
+  overflow: hidden; border-radius: 16px; background: radial-gradient(ellipse at 50% 83%, #fff8 0, transparent 48%), linear-gradient(135deg, #d8e2d7, #c3d1c9 52%, #e3dacb); }
 .app-device-figure figcaption { margin: .6rem 0 0; font-size: .83rem; text-align: right; color: var(--subtle); }
-.app-device { position: relative; width: clamp(10.3rem, 17vw, 15.5rem); aspect-ratio: 9 / 18.5; padding: .32rem; border: 2px solid #aeb0a3; border-radius: 1.7rem; background: #202429;
+.app-device { position: relative; display: block; width: clamp(10.3rem, 17vw, 15.5rem); aspect-ratio: 9 / 18.5; padding: .32rem; border: 2px solid #aeb0a3; border-radius: 1.7rem; background: #202429;
   box-shadow: 0 22px 34px #10171e65; transform: rotate(-8deg); }
+.app-device-image { display: block; width: 100%; height: 100%; object-fit: cover; border-radius: 1.32rem; }
 .app-device--wallpaper { z-index: 2; }
 @media (prefers-reduced-motion: no-preference) {
   .app-device { animation: app-device-arrive 900ms ease-out; }
   .app-device--journal { animation-duration: 1150ms; }
   @keyframes app-device-arrive { from { translate: 0 6px; } to { translate: 0 0; } }
 }
-.app-device-screen { position: relative; overflow: hidden; height: 100%; border-radius: 1.35rem; padding: 1.6rem .65rem .8rem; }
-.app-device--wallpaper .app-device-screen { display: flex; flex-direction: column; justify-content: space-between; text-align: center; color: #fff7e8;
-  background: linear-gradient(0deg,#152c27ea,transparent 55%,#28283d67), var(--dawn) 75% 50% / cover #5f7467; }
-.app-sensor { position: absolute; top: .62rem; left: 50%; z-index: 3; transform: translateX(-50%); background: #171b1d; border-radius: 50%; width: .33rem; height: .33rem; }
-.app-device-time { font-size: clamp(1.45rem, 3.5vw, 2.35rem); line-height: 1.05; letter-spacing: -.035em; font-weight: 500; }
-.app-device-time span, .app-device-caption { display: block; margin-top: .4rem; font-size: .47rem; letter-spacing: .09em; }
-.app-device-screen > p { color: inherit; font-family: var(--font-display); font-size: clamp(.92rem, 1.9vw, 1.38rem); line-height: 1.13; margin: auto 0 1rem; }
 .app-device-figure--pair .app-device-stage { display: block; }
 .app-device-figure--pair .app-device { position: absolute; width: clamp(8.7rem, 14vw, 12rem); }
 .app-device-figure--pair .app-device--wallpaper { top: 12%; left: 11%; }
 .app-device--journal { bottom: 9%; right: 10%; transform: rotate(9deg); }
-.app-device--journal .app-device-screen { background: #f0eee2; color: #263c33; }
-.app-device--journal .app-mark { font-size: .82rem; gap: .15rem; color: #2c5546; }
-.app-device--journal .app-mark svg { width: 1rem; height: 1rem; }
-.app-device--journal .app-device-screen > p { margin: .75rem 0; }
-.app-mood { padding: .47rem .39rem; border-radius: .4rem; margin-top: .37rem; background: #e0e8d9; font-size: .58rem; line-height: 1.35; }
-.app-mood:nth-last-child(1) { background: #e7deeb; }
-.app-mood span { display: block; margin-top: .27rem; font-size: .49rem; }
 
 .app-section { padding-block: clamp(3.75rem, 8vw, 7rem); }
 .app-editorial-grid { display: grid; grid-template-columns: minmax(0, 1.03fr) minmax(0, 1fr); gap: clamp(1.1rem, 6vw, 6rem); align-items: start; }
@@ -72,8 +58,8 @@
 .app-mission, .app-routine, .app-release { background: var(--sage); }
 .app-catalogue-list { margin-top: 2rem; }
 .app-product-row { display: grid; grid-template-columns: 1fr 1fr; align-items: center; gap: clamp(1.5rem, 5vw, 4rem); margin-bottom: 1.6rem; }
-.app-product-visual { aspect-ratio: 1.9; border-radius: 14px; background: var(--lavender); }
-.app-product-visual[data-app="dearyou"] { background: url('/assets/img/apps/dearyou-dawn.webp') center / cover #43806c; }
+.app-product-visual { aspect-ratio: 1.9; overflow: hidden; margin: 0; border-radius: 14px; background: var(--lavender); }
+.app-product-image { display: block; width: 100%; height: 100%; object-fit: cover; object-position: top center; }
 .app-product-text > .app-status { margin-block: 0 .5rem; }
 .app-product-text h3 { font-size: clamp(2.3rem, 5.1vw, 4rem); }
 .app-product-text p { margin-block: .55rem .9rem; }
@@ -81,19 +67,10 @@
 .app-situations article { border-top: 1px solid var(--rule); padding-top: 1.15rem; }
 .app-wallpapers, .app-memory { background: var(--lavender); }
 .app-wallpaper-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: clamp(.7rem, 2.6vw, 2rem); margin-top: 2.2rem; }
-.app-wallpaper-grid figure { margin: 0; }
-.app-wallpaper-grid figcaption { display: grid; margin-top: .6rem; line-height: 1.35; }
-.app-wallpaper-grid figcaption span { color: var(--subtle); font-size: .85rem; padding-top: .25rem; }
-.app-wallpaper { position: relative; overflow: hidden; aspect-ratio: 5 / 6; border-radius: 13px; }
-.app-wallpaper--dawn { background: url('/assets/img/apps/dearyou-dawn.webp') 74% 50% / cover #667a62; }
-.app-wallpaper--rain { background: linear-gradient(150deg, #8898ab, #434d63 58%, #1f2939); }
-.app-wallpaper--rain::before { content: ''; position: absolute; inset: -20%; opacity: .36; background: repeating-linear-gradient(86deg, transparent 0 14px, #cee1e425 15px, transparent 16px 31px); transform: rotate(18deg); }
-.app-wallpaper--ocean { background: radial-gradient(ellipse 60% 20% at 52% 54%, #a3ceca, transparent 70%), linear-gradient(#bbd5d4 44%, #6facae 45%, #286574 73%, #0f384c); }
-.app-wallpaper--night { background: radial-gradient(circle at 65% 30%, #f5e9bc 0 6%, #f5e9bc45 7%, transparent 19%), linear-gradient(#151e37 45%, #4b5c78 76%, #222f43 77%); }
-.app-wallpaper--forest { background: radial-gradient(ellipse at 50% 52%, #a8b587, transparent 57%), linear-gradient(112deg, #153b31 10%, #5b7757 33%, #3d6348 61%, #152f2c); }
-.app-wallpaper--blossom { background: radial-gradient(ellipse at 28% 28%, #e9bacc, transparent 21%), radial-gradient(ellipse at 77% 56%, #c487ab, transparent 32%), linear-gradient(140deg, #e4c9d4, #b39aaf, #755e8b); }
-.app-wallpaper--snow { background: radial-gradient(circle at 31% 31%, #fff 0 1.1%, transparent 2%), radial-gradient(circle at 72% 56%, #fff 0 1.7%, transparent 2.3%), radial-gradient(circle at 54% 18%, #fff 0 1.2%, transparent 1.6%), linear-gradient(#8292af, #c8d6df 63%, #e6eae7 64%); }
-.app-wallpaper--abstract { background: radial-gradient(ellipse at 35% 22%, #eed6ac, transparent 47%), radial-gradient(ellipse at 70% 68%, #b1c6b2, transparent 35%), linear-gradient(145deg, #f4e2c2, #beabc6 44%, #797097); }
+.app-screen-card { min-width: 0; margin: 0; }
+.app-screen-image { display: block; width: 100%; height: auto; border: 5px solid #22262a; border-radius: 17px; background: #22262a; box-shadow: 0 16px 28px #17231c22; }
+.app-screen-card figcaption { display: grid; margin-top: .8rem; line-height: 1.35; }
+.app-screen-card figcaption span { color: var(--subtle); font-size: .9rem; padding-top: .3rem; }
 .app-list, .app-memory-example { margin: 0; padding: 0; list-style: none; }
 .app-list li, .app-memory-example li { border-top: 1px solid var(--rule); padding: .65rem 0; }
 .app-list li { display: flex; gap: .65rem; align-items: baseline; }
