@@ -135,6 +135,24 @@ test('the app catalogue and DearYou pages ship with honest launch metadata and s
   }
 });
 
+test('DearYou pages render the four supplied app screens with captions and accessible text', () => {
+  const screens = [
+    ['today', 'DearYou Today screen with a mood check-in and a daily encouragement card.', 'A check-in for this moment'],
+    ['wallpapers', 'DearYou wallpaper screen with a live preview and wallpaper choices.', 'Make the wallpaper yours'],
+    ['journey', 'DearYou My Journey screen with sections for important days, goals and small wins.', 'Keep track of small moments'],
+    ['circle', 'DearYou My Circle screen with a quiet moment and calming sound options.', 'Take a quiet moment']
+  ];
+  const product = html['/apps/dearyou'];
+  for (const [name, alt, caption] of screens) {
+    assert.match(product, new RegExp(`/assets/img/apps/dearyou-screen-${name}\\.png\\?v=`));
+    assert.ok(product.includes(`alt="${alt}"`), `${name} screenshot has descriptive alt text`);
+    assert.ok(product.includes(`<strong>${caption}</strong>`), `${name} screenshot has a caption`);
+    assert.ok(fs.statSync(path.join(DIST, 'assets/img/apps', `dearyou-screen-${name}.png`)).size > 0, `${name} screenshot is copied to the build`);
+  }
+  assert.equal((product.match(/class="app-screen-card"/g) ?? []).length, 4);
+  assert.match(html['/apps'], /class="app-product-image" src="\/assets\/img\/apps\/dearyou-screen-today\.png\?v=/);
+});
+
 test('DearYou has a public privacy policy that describes the first Android release and its data controls', () => {
   const route = '/apps/dearyou/privacy';
   const policy = html[route];

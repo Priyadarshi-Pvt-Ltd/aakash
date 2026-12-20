@@ -15,18 +15,27 @@ export function renderApps({ config, page, webPage, websiteLD, personLD, book, p
   const brandMark = `<span class="app-mark app-mark--brand"><span class="app-coin" aria-hidden="true">50</span><span>${esc(config.name)}</span></span>`;
   const button = (href, label, style = 'primary') => `<a class="btn btn-${style}" href="${esc(href)}">${esc(label)}</a>`;
   const list = entries => `<ul class="app-list">${entries.map(item => `<li>${esc(item)}</li>`).join('')}</ul>`;
+  const screens = {
+    today: { file: 'dearyou-screen-today.png', alt: 'DearYou Today screen with a mood check-in and a daily encouragement card.' },
+    wallpapers: { file: 'dearyou-screen-wallpapers.png', alt: 'DearYou wallpaper screen with a live preview and wallpaper choices.' },
+    journey: { file: 'dearyou-screen-journey.png', alt: 'DearYou My Journey screen with sections for important days, goals and small wins.' },
+    circle: { file: 'dearyou-screen-circle.png', alt: 'DearYou My Circle screen with a quiet moment and calming sound options.' }
+  };
+  const screenUrl = name => `/assets/img/apps/${screens[name].file}?v=${assetVersion(`img/apps/${screens[name].file}`)}`;
+  const screenImage = (name, cls = 'app-device-image', loading = 'lazy') => `<img class="${cls}" src="${screenUrl(name)}" alt="${esc(screens[name].alt)}" loading="${loading}" decoding="async">`;
   const mockup = (dashboard = true) => `<figure class="app-device-figure${dashboard ? ' app-device-figure--pair' : ''}">
-  <div class="app-device-stage" aria-hidden="true">
-    <div class="app-device app-device--wallpaper"><div class="app-sensor"></div><div class="app-device-screen">
-    <div class="app-device-time">07:32<span>MONDAY MORNING</span></div>
-    <p>You can go gently<br>and still get there.</p><span class="app-device-caption">A New Beginning</span>
-    </div></div>
-    ${dashboard ? `<div class="app-device app-device--journal"><div class="app-sensor"></div><div class="app-device-screen">
-    ${productMark}<p>Make room for<br>how you feel.</p><div class="app-mood">How are you today?<span>Steady · Tired · Hopeful</span></div>
-    <div class="app-mood">A moment to reflect<span>What felt good today?</span></div>
-    </div></div>` : ''}
-  </div><figcaption>${dashboard ? 'Android concept mockups' : 'DearYou wallpaper concept'}</figcaption>
+  <div class="app-device-stage">
+    <div class="app-device app-device--wallpaper">${screenImage('wallpapers', 'app-device-image', 'eager')}</div>
+    ${dashboard ? `<div class="app-device app-device--journal">${screenImage('today')}</div>` : ''}
+  </div><figcaption>Real screens from the DearYou Android app</figcaption>
   </figure>`;
+  const appScreens = [
+    ['today', 'A check-in for this moment', 'Choose how you feel and find a little encouragement for the day.'],
+    ['wallpapers', 'Make the wallpaper yours', 'Preview a calming scene and adjust the look and note position.'],
+    ['journey', 'Keep track of small moments', 'Make space for important days, personal goals and small wins.'],
+    ['circle', 'Take a quiet moment', 'Find gentle prompts and calming activities in My Circle.']
+  ];
+  const screenGallery = `<div class="app-wallpaper-grid">${appScreens.map(([name, title, description]) => `<figure class="app-screen-card">${screenImage(name, 'app-screen-image')}<figcaption><strong>${esc(title)}</strong><span>${esc(description)}</span></figcaption></figure>`).join('')}</div>`;
   const links = `<nav class="app-resource-links" aria-label="DearYou resources"><a href="${cl('privacy')}">Privacy policy</a><a href="${cl('terms')}">Terms draft</a><a href="${cl('support')}">Support</a></nav>`;
   const wrap = content => `<div class="app-surface">${content}</div>`;
   const styles = `<link rel="stylesheet" href="/assets/apps.css?v=${assetVersion('apps.css')}">`;
@@ -47,7 +56,7 @@ export function renderApps({ config, page, webPage, websiteLD, personLD, book, p
     </div></section>
     <section id="catalogue" class="app-section app-catalogue"><div class="container">
       <h2>Thoughtful apps for everyday life</h2>
-      <div class="app-catalogue-list">${config.products.map(product => `<article class="app-product-row"><div class="app-product-visual" data-app="${esc(product.slug)}" aria-hidden="true"></div><div class="app-product-text">
+      <div class="app-catalogue-list">${config.products.map(product => `<article class="app-product-row"><figure class="app-product-visual" data-app="${esc(product.slug)}">${screenImage('today', 'app-product-image')}</figure><div class="app-product-text">
         <p class="app-status">${status(product)}</p><h3>${esc(product.name)}</h3><p>${esc(product.tagline)}</p><p>${esc(product.description)}</p>
         ${button(`${appsPath}/${product.slug}`, `Explore ${product.name}`)}</div></article>`).join('')}</div>
     </div></section>
@@ -97,8 +106,8 @@ export function renderApps({ config, page, webPage, websiteLD, personLD, book, p
         <div class="app-situations">${situations.map(([title, desc]) => `<article><h3>${esc(title)}</h3><p>${esc(desc)}</p></article>`).join('')}</div>
       </div></section>
       <section class="app-section app-wallpapers"><div class="container">
-        <div class="app-editorial-grid"><h2>Calming live wallpapers</h2><p>Eight planned environments for quiet moments throughout the day. These are concept previews.</p></div>
-        <div class="app-wallpaper-grid">${app.wallpapers.map(({ name, scene, theme }) => `<figure><div class="app-wallpaper app-wallpaper--${esc(theme)}" aria-hidden="true"></div><figcaption><strong>${esc(name)}</strong><span>${esc(scene)}</span></figcaption></figure>`).join('')}</div>
+        <div class="app-editorial-grid"><h2>See DearYou as it is</h2><p>These are real screens from the Android app, showing daily check-ins, wallpaper controls, My Journey and My Circle.</p></div>
+        ${screenGallery}
       </div></section>
       <section class="app-section app-routine"><div class="container app-editorial-grid">
         <div><h2>Make a little time for yourself</h2><p>DearYou is being designed for small, everyday moments. Take a breath, write privately or notice something that went well.</p></div>

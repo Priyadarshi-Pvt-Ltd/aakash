@@ -525,7 +525,13 @@ test('apps navigation, product details, and FAQs work at mobile, tablet and desk
       await faq.focus();
       await page.keyboard.press('Enter');
       assert.equal(await faq.locator('..').getAttribute('open'), '');
-      assert.equal(await page.locator('.app-wallpaper-grid figure').count(), 8);
+      assert.equal(await page.locator('.app-wallpaper-grid figure').count(), 4);
+      assert.deepEqual(await page.locator('.app-wallpaper-grid .app-screen-image').evaluateAll(images => images.map(image => new URL(image.src).pathname)), [
+        '/assets/img/apps/dearyou-screen-today.png',
+        '/assets/img/apps/dearyou-screen-wallpapers.png',
+        '/assets/img/apps/dearyou-screen-journey.png',
+        '/assets/img/apps/dearyou-screen-circle.png'
+      ]);
       assert.ok(await page.locator('.app-back, .app-resource-links a').evaluateAll(links => links.every(link => link.getBoundingClientRect().height >= 24)));
       assert.equal(await page.locator('.app-device').first().evaluate(el => getComputedStyle(el).animationName), 'none');
       assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
