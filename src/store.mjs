@@ -24,6 +24,9 @@ CREATE TABLE IF NOT EXISTS partners (
   id BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY, email TEXT NOT NULL UNIQUE, name TEXT NOT NULL, handle TEXT, active SMALLINT NOT NULL DEFAULT 1,
   discount_pct INTEGER NOT NULL, commission_pct INTEGER NOT NULL, max_codes INTEGER NOT NULL DEFAULT 3, created_at BIGINT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS partner_payout_details (
+  partner_id BIGINT PRIMARY KEY REFERENCES partners(id) ON DELETE CASCADE, encrypted_details TEXT NOT NULL
+);
 CREATE TABLE IF NOT EXISTS coupons (
   code TEXT PRIMARY KEY, partner_id BIGINT REFERENCES partners(id), pct INTEGER NOT NULL, active SMALLINT NOT NULL DEFAULT 1,
   max_uses INTEGER, expires_at BIGINT, created_at BIGINT NOT NULL
@@ -225,6 +228,9 @@ export async function openStore({ url, schema, log = () => {}, retryDelays = [0,
       partner: id => one('SELECT * FROM partners WHERE id = $1', [id]),
       partnerByEmail: async email => plain(email) ? one('SELECT * FROM partners WHERE email = $1', [email]) : undefined,
       partners: () => all('SELECT * FROM partners ORDER BY created_at DESC'),
+      payoutDetails: async id => (await one('SELECT encrypted_details FROM partner_payout_details WHERE partner_id = $1', [id]))?.encrypted_details,
+      savePayoutDetails: (id, encrypted) => run(`INSERT INTO partner_payout_details (partner_id, encrypted_details) VALUES ($1, $2)
+        ON CONFLICT (partner_id) DO UPDATE SET encrypted_details = EXCLUDED.encrypted_details`, [id, encrypted]),
       insertPartner: async p => (await one('INSERT INTO partners (email, name, handle, active, discount_pct, commission_pct, max_codes, created_at) VALUES ($1, $2, $3, 1, $4, $5, $6, $7) RETURNING id',
         [p.email, p.name, p.handle ?? null, p.discount_pct, p.commission_pct, p.max_codes, Date.now()])).id,
       updatePartner: (id, p) => run(`UPDATE partners SET name = COALESCE($2::text, name), handle = COALESCE($3::text, handle), active = COALESCE($4::smallint, active),

@@ -20,7 +20,7 @@ before(async () => {
   const cb = c.products.find(p => p.id === 'collector'); cb.price = 2499; cb.shipping = 0; cb.contentsConfirmed = true;
   fs.writeFileSync(path.join(tmp, 'shop.json'), JSON.stringify(c));
   mocks = await startMocks();
-  srv = await startServer({ ADMIN_EMAILS: ADMIN, AUTH_SECRET: SECRET, SHOP_CONFIG: path.join(tmp, 'shop.json'), RAZORPAY_KEY_ID: 'rzp_test_ui', RAZORPAY_KEY_SECRET: KEY_SECRET, RAZORPAY_WEBHOOK_SECRET: 'ui_hook', RAZORPAY_API_BASE: mocks.base + '/razorpay' });
+  srv = await startServer({ ADMIN_EMAILS: ADMIN, AUTH_SECRET: SECRET, PARTNER_PAYOUT_KEY: crypto.randomBytes(32).toString('hex'), SHOP_CONFIG: path.join(tmp, 'shop.json'), RAZORPAY_KEY_ID: 'rzp_test_ui', RAZORPAY_KEY_SECRET: KEY_SECRET, RAZORPAY_WEBHOOK_SECRET: 'ui_hook', RAZORPAY_API_BASE: mocks.base + '/razorpay' });
   browser = await chromium.launch();
 });
 after(async () => { await browser?.close(); await srv?.stop(); await mocks?.close(); fs.rmSync(tmp, { recursive: true, force: true }); });
@@ -190,7 +190,7 @@ test('admin: orders list, order detail with address and letter, printing the per
   assert.deepEqual(errors, []); await ctx.close();
 });
 
-test('partner dashboard: stats, code cards with copyable links, creating a code', async () => {
+test('partner dashboard: stats, referral codes and saving payout details; the admin can look them up', async () => {
   const email = `meera${uniq()}@example.com`, code = 'MEERA' + uniq().toUpperCase().slice(-6);
   assert.equal((await api('POST', '/api/admin/partner', { name: 'Meera Reads', email, code, invite: false }, ADMIN)).status, 200);
   const { ctx, page, errors } = await open('/partner', { cookieFor: email, width: 390, height: 860 });
@@ -199,9 +199,33 @@ test('partner dashboard: stats, code cards with copyable links, creating a code'
   assert.ok((await page.locator('.adm-code').first().innerText()).includes('/r/' + code));
   await page.fill('#p-code', 'B' + code.toLowerCase()); await page.click('[data-p-newcode] button');
   await page.waitForFunction(() => document.querySelectorAll('.adm-code').length === 2);
+  await page.getByText('Payout details', { exact: true }).click();
+  await page.getByLabel('Payment method').selectOption('bank');
+  await page.getByLabel('Account holder').fill('Meera Reads');
+  await page.getByLabel('Account number').fill('001234567891');
+  await page.getByLabel('IFSC').fill('TEST0123456');
+  await page.getByRole('button', { name: 'Save payout details' }).click();
+  await page.getByText('Bank account ending in 7891').waitFor();
+  await page.getByLabel('Payment method').selectOption('upi_id');
+  assert.equal(await page.getByLabel('Account number').isVisible(), false);
+  await page.getByLabel('UPI ID', { exact: true }).fill('meera.private@bank');
+  await page.getByRole('button', { name: 'Save payout details' }).click();
+  await page.getByText('UPI ID ••••@bank').waitFor();
+  assert.ok(!(await page.locator('[data-p-destination]').innerText()).includes('meera.private'));
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true, 'fits a phone');
   await shot(page, 'partner');
   assert.deepEqual(errors, []); await ctx.close();
+
+  const admin = await open('/admin/partners', { cookieFor: ADMIN });
+  await admin.page.getByText('Record a payout', { exact: true }).click();
+  await admin.page.getByRole('option', { name: /Meera Reads/ }).waitFor({ state: 'attached' });
+  await admin.page.getByLabel('Partner', { exact: true }).selectOption({ label: await admin.page.getByRole('option', { name: /Meera Reads/ }).textContent() });
+  assert.equal(await admin.page.getByText('UPI ID: meera.private@bank').count(), 0);
+  await admin.page.getByRole('button', { name: 'View payment details' }).click();
+  await admin.page.getByText('UPI ID: meera.private@bank').waitFor();
+  await admin.page.getByRole('button', { name: 'Close', exact: true }).click();
+  await admin.page.getByText('UPI ID: meera.private@bank').waitFor({ state: 'detached' });
+  assert.deepEqual(admin.errors, []); await admin.ctx.close();
 });
 
 test('letter page: a discarded long draft does not block the generic letter; typing during a slow save is kept', async () => {
