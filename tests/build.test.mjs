@@ -179,7 +179,7 @@ test('DearYou has a public privacy policy that describes the first Android relea
   assert.ok(routes.find(r => r.route === route && !r.noindex));
   assert.match(html['/apps/dearyou'], /href="\/apps\/dearyou\/privacy">Read the DearYou privacy policy</);
   assert.match(policy, /<h1>Privacy policy<\/h1>/);
-  assert.match(policy, /50 cent games/);
+  assert.match(policy, /50 Cent Apps/);
   assert.match(policy, /no cloud AI, in-app purchases/);
   assert.match(policy, /internet access, DearYou asks first/);
   assert.match(policy, /Settings → Your data[\s\S]+Export all my data[\s\S]+Delete all my data/);
