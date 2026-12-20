@@ -15,6 +15,7 @@ async function open(pathname, { width = 1280, height = 860, reduce = false, init
   if (init) await ctx.addInitScript(init);
   const page = await ctx.newPage(); const errors = [];
   page.on('pageerror', e => errors.push(String(e)));
+  await page.route(/challenges\.cloudflare\.com|cloudflareinsights\.com/, r => r.abort());
   await page.goto(srv.url + pathname);
   await page.waitForTimeout(400);
   return { page, ctx, errors };
