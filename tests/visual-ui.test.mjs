@@ -529,6 +529,7 @@ test('apps navigation, product details, and FAQs work at mobile, tablet and desk
         return { fit: getComputedStyle(image).objectFit, ratio: rect.width / rect.height, sourceRatio: image.naturalWidth / image.naturalHeight };
       });
       assert.equal(productImage.fit, 'contain');
+      assert.equal(await page.locator('.app-product-caption').innerText(), 'A real screen from the DearYou Android app.');
       assert.ok(Math.abs(productImage.ratio - productImage.sourceRatio) < 0.08, 'the catalogue shows the full portrait screen without cropping');
       await page.getByRole('link', { name: 'Explore DearYou' }).click();
       await page.waitForURL('**/apps/dearyou');
