@@ -56,7 +56,7 @@ export function renderApps({ config, page, webPage, websiteLD, personLD, book, p
     </div></section>
     <section id="catalogue" class="app-section app-catalogue"><div class="container">
       <h2>Thoughtful apps for everyday life</h2>
-      <div class="app-catalogue-list">${config.products.map(product => `<article class="app-product-row"><figure class="app-product-visual" data-app="${esc(product.slug)}">${screenImage('today', 'app-product-image')}</figure><div class="app-product-text">
+      <div class="app-catalogue-list">${config.products.map(product => `<article class="app-product-row"><figure class="app-product-visual" data-app="${esc(product.slug)}"><div class="app-product-screen">${screenImage('today', 'app-product-image')}</div><figcaption class="app-product-caption">A real screen from the DearYou Android app.</figcaption></figure><div class="app-product-text">
         <p class="app-status">${status(product)}</p><h3>${esc(product.name)}</h3><p>${esc(product.tagline)}</p><p>${esc(product.description)}</p>
         ${button(`${appsPath}/${product.slug}`, `Explore ${product.name}`)}</div></article>`).join('')}</div>
     </div></section>
