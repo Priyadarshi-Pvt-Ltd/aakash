@@ -76,15 +76,14 @@ export function renderApps({ config, page, webPage, websiteLD, personLD, book, p
   const free = ['Curated affirmations', 'Mood-based encouragement', 'Calming live wallpapers', 'Daily check-ins', 'Private journal', 'Basic reflections', 'Offline access', 'Essential wellbeing and safety resources', 'No advertisements'];
   const plus = ['AI-generated affirmations', 'Intelligent Life Memory', 'Context-aware encouragement', 'Personalised follow-ups', 'AI-assisted journal reflections', 'Event-based personalisation'];
   const faq = [
-    ['What is DearYou?', 'A planned Android wellbeing companion for daily encouragement, live wallpapers, private journaling and reflection.'],
+    ['What is DearYou?', 'DearYou is an Android wellbeing companion for daily encouragement, live wallpapers, private journaling and reflection.'],
     ['Is DearYou free?', 'Yes. The planned Free Forever tier covers the core experience. DearYou Plus is an optional AI membership.'],
     ['What does the AI membership include?', 'Planned Plus features include AI-generated affirmations, optional Life Memory, personalised follow-ups and AI-assisted journal reflections.'],
     ['Can I use it without internet access?', 'The core experience is designed for offline use. Optional cloud AI features will need an internet connection.'],
     ['Will it work on my Android lock screen?', 'Live wallpaper support on the lock screen varies by Android version, device and manufacturer. Some devices may only support live wallpapers on the home screen.'],
-    ['How will my private information be handled?', 'DearYou is being designed around local-first storage, permission for optional AI processing and controls for your journal and memories. The launch privacy policy will describe the final implementation.'],
+    ['How will my private information be handled?', 'The first Android release keeps your journal and memories on your device and does not use cloud AI. Read the published DearYou privacy policy for details.'],
     ['Is DearYou a therapy application?', 'DearYou is designed for everyday wellbeing. It does not provide diagnosis, therapy, treatment or crisis support.'],
     ['When will it be available?', play ? 'DearYou is available on Google Play.' : 'DearYou is coming to Android. An exact release date has yet to be announced.'],
-    ['Will it support multiple languages?', 'Supported languages will be confirmed closer to release.']
   ];
 
   function productPage(canSubscribe) {
