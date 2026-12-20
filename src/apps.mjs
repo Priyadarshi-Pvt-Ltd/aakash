@@ -144,7 +144,7 @@ export function renderApps({ config, page, webPage, websiteLD, personLD, book, p
   };
   const privacy = info('privacy', 'Privacy policy', 'How DearYou for Android handles your profile, journal and other app data, and how to control, export or delete it.', `
     <p><time datetime="2026-12-13">Last updated 13 December 2026</time></p>
-    <p>This policy covers the first Android release of DearYou. Aakash Priyadarshi develops DearYou under the Google Play publisher name <strong>50 cent games</strong>. For privacy questions, email <a href="${privacyContact}">${esc(config.supportEmail)}</a>.</p>
+    <p>This policy covers the first Android release of DearYou. Aakash Priyadarshi develops DearYou under the Google Play publisher name <strong>50 Cent Apps</strong>. For privacy questions, email <a href="${privacyContact}">${esc(config.supportEmail)}</a>.</p>
     <p>You can use DearYou without creating an app account. This release has no cloud AI, in-app purchases, advertising, analytics or third-party crash reporting. DearYou does not sell personal data.</p>
 
     <h2>What DearYou keeps on your device</h2>
