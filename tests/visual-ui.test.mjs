@@ -519,6 +519,17 @@ test('apps navigation, product details, and FAQs work at mobile, tablet and desk
       if (await menu.isVisible()) await menu.click();
       await page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: 'Apps', exact: true }).click();
       await page.waitForURL('**/apps');
+      await page.evaluate(() => document.querySelector('.app-product-visual').scrollIntoView({ block: 'center' }));
+      await page.waitForFunction(() => {
+        const image = document.querySelector('.app-product-image');
+        return image?.complete && image.naturalWidth > 0;
+      });
+      const productImage = await page.locator('.app-product-image').evaluate(image => {
+        const rect = image.getBoundingClientRect();
+        return { fit: getComputedStyle(image).objectFit, ratio: rect.width / rect.height, sourceRatio: image.naturalWidth / image.naturalHeight };
+      });
+      assert.equal(productImage.fit, 'contain');
+      assert.ok(Math.abs(productImage.ratio - productImage.sourceRatio) < 0.08, 'the catalogue shows the full portrait screen without cropping');
       await page.getByRole('link', { name: 'Explore DearYou' }).click();
       await page.waitForURL('**/apps/dearyou');
       const faq = page.getByText('Will it work on my Android lock screen?', { exact: true });
