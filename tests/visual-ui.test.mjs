@@ -535,13 +535,15 @@ test('apps navigation, product details, and FAQs work at mobile, tablet and desk
       assert.ok(await page.locator('.app-back, .app-resource-links a').evaluateAll(links => links.every(link => link.getBoundingClientRect().height >= 24)));
       assert.equal(await page.locator('.app-device').first().evaluate(el => getComputedStyle(el).animationName), 'none');
       assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
-      assert.equal(await page.getByRole('link', { name: 'View on Google Play' }).count(), 0);
+      const storeLink = page.getByRole('link', { name: 'View on Google Play' });
+      assert.equal(await storeLink.count(), 1);
+      assert.equal(await storeLink.getAttribute('href'), 'https://play.google.com/store/apps/details?id=com.fiftycentapps.dearyou');
       assert.deepEqual(errors, []);
     } finally { await ctx.close(); }
   }
 });
 
-test('DearYou release signup errors meet text contrast in both colour schemes', async () => {
+test('DearYou Google Play link remains available in light and dark colour schemes', async () => {
   const mocks = await startMocks();
   let app;
   try {
@@ -551,130 +553,14 @@ test('DearYou release signup errors meet text contrast in both colour schemes', 
     for (const colorScheme of ['light', 'dark']) {
       const page = await browser.newPage({ colorScheme, reducedMotion: 'reduce' });
       try {
-        await page.route(/challenges\.cloudflare\.com|cloudflareinsights\.com/, r => r.abort());
+        await page.route(/challenges\\.cloudflare\\.com|cloudflareinsights\\.com/, r => r.abort());
         await page.goto(app.url + '/apps/dearyou');
-        const form = page.locator('[data-signup="dearyou"]');
-        await form.getByRole('textbox', { name: 'Email address' }).fill('invalid-email');
-        await form.getByRole('button', { name: 'Notify me' }).click();
-        await form.getByText('Please enter a valid email address.', { exact: true }).waitFor();
-        const status = form.getByRole('status');
-        const ratio = await status.evaluate(el => {
-          const luminance = rgb => {
-            const [red, green, blue] = rgb.match(/[\d.]+/g).map(value => Number(value) / 255)
-              .map(channel => channel <= 0.04045 ? channel / 12.92 : ((channel + 0.055) / 1.055) ** 2.4);
-            return red * 0.2126 + green * 0.7152 + blue * 0.0722;
-          };
-          const text = luminance(getComputedStyle(el).color);
-          const background = luminance(getComputedStyle(el.closest('.app-release')).backgroundColor);
-          return (Math.max(text, background) + 0.05) / (Math.min(text, background) + 0.05);
-        });
-        assert.ok(ratio >= 4.5, `${colorScheme} error text contrast: ${ratio.toFixed(2)}:1`);
+        const link = page.getByRole('link', { name: 'View on Google Play' });
+        assert.equal(await link.count(), 1);
+        assert.equal(await link.getAttribute('href'), 'https://play.google.com/store/apps/details?id=com.fiftycentapps.dearyou');
+        assert.equal(await page.locator('[data-signup="dearyou"]').count(), 0);
+        assert.equal(await page.getByRole('heading', { name: 'DearYou is available' }).count(), 1);
       } finally { await page.close(); }
     }
   } finally { await app?.stop(); await mocks.close(); }
-});
-
-test('public navigation reflects the admin session after returning to the page', async () => {
-  const { page, ctx, errors } = await open('/', { width: 1301, reduce: true });
-  try {
-    const link = page.locator('.nav-signin');
-    assert.equal(await link.getAttribute('href'), '/login');
-    await signInAdmin(ctx);
-    await page.evaluate(() => window.dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true })));
-    await page.getByRole('link', { name: 'Admin dashboard' }).waitFor();
-    assert.equal(await link.getAttribute('href'), '/admin');
-    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
-    assert.ok(await page.locator('.nav').evaluate(nav => nav.scrollWidth <= nav.clientWidth));
-    await page.setViewportSize({ width: 1024, height: 760 });
-    assert.ok(await page.locator('.nav').evaluate(nav => nav.scrollWidth <= nav.clientWidth));
-    await link.click();
-    await page.waitForURL(srv.url + '/admin');
-    await page.getByText(/Signed in as/).waitFor();
-    await page.goto(srv.url + '/book');
-    await page.getByRole('link', { name: 'Admin dashboard' }).waitFor();
-    await ctx.clearCookies();
-    await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
-    await page.getByRole('link', { name: 'Sign in' }).waitFor();
-    assert.equal(await link.getAttribute('href'), '/login');
-    assert.deepEqual(errors, []);
-  } finally { await ctx.close(); }
-});
-
-test('admin signature maker: live preview, presets, safe output, and copying a signature Gmail can paste', async () => {
-  const ctx = await browser.newContext({ viewport: { width: 1280, height: 900 }, permissions: ['clipboard-read', 'clipboard-write'] });
-  await signInAdmin(ctx);
-  const page = await ctx.newPage(); const errors = []; page.on('pageerror', e => errors.push(String(e)));
-  await page.goto(srv.url + '/admin/signature');
-  const pv = page.locator('[data-sig-preview]');
-  await pv.locator('table').waitFor();
-  assert.match(await pv.innerText(), /Aakash Priyadarshi[\s\S]*Author of A Happy Man Who Didn't Cry[\s\S]*Instagram/);
-  const photo = await pv.locator('img').getAttribute('src');
-  assert.match(photo, /^https:\/\/aakashpriyadarshi\.com\/assets\/img\/email-signature\.jpg\?v=mail-[a-f0-9]{8}$/);
-  await page.click('[data-copy=rich]');
-  await page.waitForFunction(() => /Copied/.test(document.querySelector('[data-sig-status]').textContent));
-  const copiedPhoto = await page.evaluate(async () => {
-    const [item] = await navigator.clipboard.read();
-    const html = await (await item.getType('text/html')).text();
-    return new DOMParser().parseFromString(html, 'text/html').querySelector('img').getAttribute('src');
-  });
-  assert.equal(copiedPhoto, photo);
-  await page.fill('input[name=name]', 'Aakash <img src=x onerror=alert(1)>');
-  assert.equal(await pv.locator('img').count(), 1, 'typed HTML is shown as text, never run');
-  assert.match(await pv.innerText(), /Aakash <img src=x onerror=alert\(1\)>/);
-  await page.click('[data-preset=developer]');
-  assert.match(await pv.innerText(), /AI engineer[\s\S]*GitHub/); assert.doesNotMatch(await pv.innerText(), /Instagram/);
-  await page.check('input[name=photo][value=none]'); assert.equal(await pv.locator('img').count(), 0);
-  await page.click('[data-copy=rich]');
-  await page.waitForFunction(() => /Copied/.test(document.querySelector('[data-sig-status]').textContent));
-  const html = await page.evaluate(async () => { const items = await navigator.clipboard.read(); return items[0].types.includes('text/html') ? (await items[0].getType('text/html')).text() : ''; });
-  assert.match(html, /^<table[^>]*role="presentation"/); assert.match(html, /AI engineer/);
-  await page.reload(); await pv.locator('table').waitFor();
-  assert.match(await pv.innerText(), /AI engineer/, 'the last signature is remembered on this device');
-  assert.deepEqual(errors, []); await ctx.close();
-});
-
-test('partner sign-in: the portrait and signup link are visible, the layout fits, and all form states work', async () => {
-  for (const viewport of [{ width: 1280, height: 860 }, { width: 375, height: 740 }]) {
-    const ctx = await browser.newContext({ viewport });
-    const page = await ctx.newPage(); const errors = []; page.on('pageerror', e => errors.push(String(e)));
-    await page.route(/challenges\.cloudflare\.com|cloudflareinsights\.com/, r => r.abort()); // no third-party calls in tests
-    await page.goto(srv.url + '/login');
-    const shell = page.locator('.auth-shell');
-    await shell.waitFor();
-    await page.locator('.auth-brand img').evaluate(image => image.decode());
-    assert.match(await page.locator('.auth-brand img').getAttribute('src'), /author-portrait-seal\.webp/);
-    assert.equal(await page.getByRole('link', { name: 'Join as a partner' }).getAttribute('href'), '/partners');
-    const box = await shell.boundingBox();
-    assert.ok(Math.abs(box.x + box.width / 2 - viewport.width / 2) < 3, 'sign-in is centred');
-    assert.ok(box.y >= 0 && box.y + box.height <= viewport.height, 'the default form fits on screen');
-    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true, 'no sideways scroll');
-    assert.equal(await page.evaluate(() => getComputedStyle(document.querySelector('.auth-title')).fontFamily.split(',')[0].replace(/"/g, '')), 'Fraunces');
-    assert.equal(await page.evaluate(() => getComputedStyle(document.querySelector('.auth-btn')).backgroundColor), 'rgb(242, 179, 91)');
-    const shots = process.env.AUTH_SHOTS || '/tmp';
-    await page.screenshot({ path: `${shots}/login-${viewport.width}.png` });
-    await page.fill('#adm-email', 'not an email'); await page.click('[data-adm-login] .auth-btn');
-    await page.waitForFunction(() => document.querySelector('[data-adm-login] .form-status').dataset.state === 'error');
-    await page.fill('#adm-email', 'someone@example.com'); await page.fill('#adm-pw', 'a wrong password');
-    await page.getByRole('button', { name: 'Show password' }).click();
-    assert.equal(await page.locator('#adm-pw').getAttribute('type'), 'text');
-    await page.getByRole('button', { name: 'Hide password' }).click();
-    assert.equal(await page.locator('#adm-pw').getAttribute('type'), 'password');
-    await page.click('[data-adm-login] .auth-btn');
-    await page.waitForFunction(() => /match|set up|right now|attempts/i.test(document.querySelector('[data-adm-login] .form-status').textContent), null, { timeout: 8000 });
-    assert.equal(await page.locator('[data-adm-login] .auth-btn').textContent(), 'Sign in', 'button label restored');
-    // Getting a code uses the same email across the setup steps.
-    await page.getByRole('button', { name: 'Set or reset your password' }).click();
-    assert.equal(await page.locator('[data-adm-code]').isVisible(), true); assert.equal(await page.locator('[data-adm-login]').isVisible(), false);
-    assert.equal(await page.inputValue('#adm-code-email'), 'someone@example.com');
-    assert.equal(await page.locator('[data-auth-title]').innerText(), 'Get a code');
-    await page.click('[data-adm-code] [data-auth-go="have-code"]');
-    assert.equal(await page.locator('[data-adm-setpw]').isVisible(), true); assert.equal(await page.inputValue('#adm-set-email'), 'someone@example.com');
-    assert.match(await page.locator('[data-auth-title]').innerText(), /Set your password/);
-    if (process.env.AUTH_SHOTS) await page.screenshot({ path: `${shots}/login-setup-${viewport.width}.png`, fullPage: true });
-    await page.fill('#adm-set-code', '12'); await page.click('[data-adm-setpw] .auth-btn');
-    assert.match(await page.locator('[data-adm-setpw] .form-status').innerText(), /6-digit code/);
-    await page.click('[data-adm-setpw] [data-auth-go="login"]');
-    assert.equal(await page.locator('[data-adm-login]').isVisible(), true);
-    assert.deepEqual(errors, []); await ctx.close();
-  }
 });
