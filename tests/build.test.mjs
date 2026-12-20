@@ -116,14 +116,19 @@ test('quotes have their own share images; articles and the developer side keep t
   assert.match(html['/book'], /og:type" content="book"/);
 });
 
-test('the app catalogue and DearYou pages ship with honest launch metadata and separate signup', () => {
+test('the app catalogue and DearYou pages ship with honest launch metadata and a live Google Play listing', () => {
   const product = html['/apps/dearyou'];
   assert.match(html['/'], /href="\/apps">Apps<\/a>/);
   assert.match(html['/apps'], /og-50-cent-apps\.jpg[\s\S]+href="\/apps\/dearyou"/);
   assert.match(html['/book'], /A little kindness beyond the book\.[\s\S]+href="\/apps\/dearyou"/);
-  assert.match(product, /og-dearyou\.jpg[\s\S]+Coming soon to Android/);
+  assert.match(product, /og-dearyou\.jpg[\s\S]+Available on Google Play/);
   assert.match(product, /\$0\.50[\s\S]+\$4\.99/);
-  assert.doesNotMatch(product, /play\.google\.com|data-signup="dearyou"/);
+  assert.match(product, /href="https:\/\/play\.google\.com\/store\/apps\/details\?id=com\.fiftycentapps\.dearyou"/);
+  assert.match(product, /View on Google Play/);
+  assert.doesNotMatch(product, /data-signup="dearyou"/);
+  const dearYou = JSON.parse(fs.readFileSync(path.join(ROOT, 'content/apps.json'), 'utf8')).products.find(p => p.slug === 'dearyou');
+  assert.equal(dearYou.status, 'available');
+  assert.equal(dearYou.playUrl, 'https://play.google.com/store/apps/details?id=com.fiftycentapps.dearyou');
   const app = ld(product)[0]['@graph'].find(n => n['@type'] === 'SoftwareApplication');
   assert.equal(app.operatingSystem, 'Android');
   for (const key of ['aggregateRating', 'datePublished', 'offers', 'downloadUrl']) assert.ok(!(key in app));
