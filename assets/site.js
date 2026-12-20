@@ -503,7 +503,7 @@
   (function () {
     var m = doc.querySelector('[data-prefs-msg]'), q = new URLSearchParams(location.search).get('prefs');
     if (!m || !q) return;
-    var text = { updated: 'Your email preferences are updated. Thank you!', expired: 'That link has expired or is not valid. Please sign up again to receive a new one.', error: 'Something went wrong while updating your preferences. Please try again later.' }[q];
+    var text = { updated: 'Your email preferences are updated. Thank you!', expired: 'That link has expired or is not valid. If you need help with your email preferences, contact author@aakashpriyadarshi.com.', error: 'Something went wrong while updating your preferences. Please try again later.' }[q];
     if (text) { m.textContent = text; track('prefs_page_view', { state: q }); }
     if (q !== 'updated') { var y = doc.querySelector('[data-yay]'); if (y) y.remove(); var e = doc.querySelector('.eyebrow'); if (e) e.textContent = 'Preferences'; }
   })();
@@ -516,7 +516,7 @@
     try { history.replaceState(null, '', location.pathname); } catch (e) {} // keep the token out of the address bar and history
     try { t = decodeURIComponent(raw); } catch (e) { t = ''; }           // malformed encoding is just an invalid link
     var say = function (text, state) { status.textContent = text; home.hidden = false; track('prefs_page_view', { state: state }); };
-    var expired = 'That link has expired or is not valid. Sign up again on the site and a new link will be sent.';
+    var expired = 'That link has expired or is not valid. If you need help with your email preferences, contact author@aakashpriyadarshi.com.';
     if (!t) return say(expired, 'expired');
     var busy = 'Too many attempts. Please wait a few minutes and try again.', unreachable = 'We could not check your link just now. Please try again in a few minutes.';
     fetch('/api/preferences/status?t=' + encodeURIComponent(t), { headers: { Accept: 'application/json' } })
@@ -546,7 +546,7 @@
             updated: 'Done. Your email preferences are updated. Thank you!',
             pending: 'Saved. Your new topics will be added within a few minutes. Thank you!',
             expired: expired,
-            gone: 'This address is no longer subscribed, so nothing was changed. You can sign up again on the site.',
+            gone: 'This address is no longer subscribed, so nothing was changed. If you need help with your email preferences, contact author@aakashpriyadarshi.com.',
             error: 'We could not save your topics just now, so nothing was changed. Please try again in a few minutes.',
             rate_limited: busy
           }[j.state] || unsure;
