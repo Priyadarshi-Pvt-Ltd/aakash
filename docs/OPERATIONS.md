@@ -302,6 +302,8 @@ place preview orders with test keys (`rk_test_…` / `sk_test_…` / `rzp_test_�
 **Bad deploy.** Railway → Deployments → previous `SUCCESS` deployment → *Redeploy* (or *Rollback*). Roll back only to a build that reads PostgreSQL: an older build from before the PostgreSQL change reads `DATA_DIR/shop.sqlite`, so it cannot settle or email orders that exist only in PostgreSQL (a customer could pay and never be confirmed). Before any such rollback, turn Checkout off in `/admin/settings` and reconcile Razorpay payments against `/admin/orders`, or fix forward instead. A rollback to a build that reads PostgreSQL leaves the stored orders as they are. Then open a PR
 that reverts the faulty commit, so `main` matches what is running.
 
+**DearYou release signup rollback.** Before a Railway rollback to a pre-availability build, remove `KIT_DEARYOU_FORM_ID` from the website service so that build's release-signup readiness check fails closed. After rollback, verify `/apps/dearyou` has no `data-signup="dearyou"` form. Keep the form ID unset until a reviewed PR deliberately reopens release signup.
+
 **Site down / health check failing.** Check Railway deploy logs for `server_error`, then Cloudflare (DNS records
 proxied, SSL mode Full) and Railway domain status. Restarting the service is safe: it rebuilds nothing on start and
 republishes due scheduled essays within seconds.
