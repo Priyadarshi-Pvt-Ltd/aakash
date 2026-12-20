@@ -534,9 +534,9 @@ test('apps navigation, product details, and FAQs work at mobile, tablet and desk
       assert.ok(await page.locator('.app-back, .app-resource-links a').evaluateAll(links => links.every(link => link.getBoundingClientRect().height >= 24)));
       assert.equal(await page.locator('.app-device').first().evaluate(el => getComputedStyle(el).animationName), 'none');
       assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
-      const storeLink = page.getByRole('link', { name: 'View on Google Play' });
-      assert.equal(await storeLink.count(), 1);
-      assert.equal(await storeLink.getAttribute('href'), 'https://play.google.com/store/apps/details?id=com.fiftycentapps.dearyou');
+      const storeLinks = page.getByRole('link', { name: 'View on Google Play' });
+      assert.equal(await storeLinks.count(), 2);
+      assert.ok(await storeLinks.evaluateAll(links => links.every(link => link.getAttribute('href') === 'https://play.google.com/store/apps/details?id=com.fiftycentapps.dearyou')));
       assert.deepEqual(errors, []);
     } finally { await ctx.close(); }
   }
@@ -555,9 +555,9 @@ test('DearYou Google Play link remains available in light and dark colour scheme
         await page.route('https://challenges.cloudflare.com/**', r => r.abort());
         await page.route('https://static.cloudflareinsights.com/**', r => r.abort());
         await page.goto(app.url + '/apps/dearyou');
-        const link = page.getByRole('link', { name: 'View on Google Play' });
-        assert.equal(await link.count(), 1);
-        assert.equal(await link.getAttribute('href'), 'https://play.google.com/store/apps/details?id=com.fiftycentapps.dearyou');
+        const links = page.getByRole('link', { name: 'View on Google Play' });
+        assert.equal(await links.count(), 2);
+        assert.ok(await links.evaluateAll(items => items.every(link => link.getAttribute('href') === 'https://play.google.com/store/apps/details?id=com.fiftycentapps.dearyou')));
         assert.equal(await page.locator('[data-signup="dearyou"]').count(), 0);
         assert.equal(await page.getByRole('heading', { name: 'DearYou is available' }).count(), 1);
       } finally { await page.close(); }
