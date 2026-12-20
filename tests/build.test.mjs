@@ -120,6 +120,7 @@ test('the app catalogue and DearYou pages ship with honest launch metadata and a
   const product = html['/apps/dearyou'];
   assert.match(html['/'], /href="\/apps">Apps<\/a>/);
   assert.match(html['/apps'], /og-50-cent-apps\.jpg[\s\S]+href="\/apps\/dearyou"/);
+  assert.match(html['/apps'], /class="app-product-caption">A real screen from the DearYou Android app\.<\/figcaption>/);
   assert.match(html['/book'], /A little kindness beyond the book\.[\s\S]+href="\/apps\/dearyou"/);
   assert.match(product, /og-dearyou\.jpg[\s\S]+Available on Google Play/);
   assert.match(product, /\$0\.50[\s\S]+\$4\.99/);
