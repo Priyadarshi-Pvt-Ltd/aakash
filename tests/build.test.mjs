@@ -140,6 +140,20 @@ test('the app catalogue and DearYou pages ship with honest launch metadata and a
   }
 });
 
+test('DearYou FAQ reflects its current release and privacy policy', () => {
+  const product = html['/apps/dearyou'];
+  assert.ok(product.includes('<summary>What is DearYou?</summary><p>DearYou is an Android wellbeing companion'));
+  assert.ok(product.includes('<summary>How will my private information be handled?</summary><p>The first Android release keeps your journal and memories on your device and does not use cloud AI. Read the published DearYou privacy policy for details.'));
+  assert.doesNotMatch(product, /planned Android wellbeing companion|launch privacy policy will describe|Supported languages will be confirmed closer to release/);
+});
+
+test('expired preference links direct readers to support without asking them to sign up again', () => {
+  const site = fs.readFileSync(path.join(DIST, 'assets/site.js'), 'utf8');
+  assert.ok(site.includes('That link has expired or is not valid. If you need help with your email preferences, contact author@aakashpriyadarshi.com.'));
+  assert.ok(site.includes('This address is no longer subscribed, so nothing was changed. If you need help with your email preferences, contact author@aakashpriyadarshi.com.'));
+  assert.doesNotMatch(site, /sign up again/i);
+});
+
 test('DearYou pages render the four supplied app screens with captions and accessible text', () => {
   const screens = [
     ['today', 'DearYou Today screen with a mood check-in and a daily encouragement card.', 'A check-in for this moment'],
