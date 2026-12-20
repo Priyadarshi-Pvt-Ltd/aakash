@@ -15,8 +15,6 @@ async function open(pathname, { width = 1280, height = 860, reduce = false, init
   if (init) await ctx.addInitScript(init);
   const page = await ctx.newPage(); const errors = [];
   page.on('pageerror', e => errors.push(String(e)));
-        await page.route('https://challenges.cloudflare.com/**', r => r.abort());
-        await page.route('https://static.cloudflareinsights.com/**', r => r.abort());
   await page.goto(srv.url + pathname);
   await page.waitForTimeout(400);
   return { page, ctx, errors };
@@ -554,7 +552,8 @@ test('DearYou Google Play link remains available in light and dark colour scheme
     for (const colorScheme of ['light', 'dark']) {
       const page = await browser.newPage({ colorScheme, reducedMotion: 'reduce' });
       try {
-        await page.route(/challenges\\.cloudflare\\.com|cloudflareinsights\\.com/, r => r.abort());
+        await page.route('https://challenges.cloudflare.com/**', r => r.abort());
+        await page.route('https://static.cloudflareinsights.com/**', r => r.abort());
         await page.goto(app.url + '/apps/dearyou');
         const link = page.getByRole('link', { name: 'View on Google Play' });
         assert.equal(await link.count(), 1);
