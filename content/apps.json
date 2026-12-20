@@ -9,8 +9,8 @@
       "name": "DearYou",
       "tagline": "A little kindness, every day.",
       "description": "DearYou is a personal wellbeing companion designed to bring thoughtful encouragement into everyday life through personalised affirmations, calming wallpapers and meaningful reflections.",
-      "status": "coming-soon",
-      "playUrl": "",
+      "status": "available",
+      "playUrl": "https://play.google.com/store/apps/details?id=com.fiftycentapps.dearyou",
       "plus": { "monthly": "$0.50", "annual": "$4.99" },
       "wallpapers": [
         { "name": "A New Beginning", "scene": "Mountains and sunrise", "theme": "dawn" },
