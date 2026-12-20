@@ -140,7 +140,7 @@ test('DearYou launch signup stops when the app is available, even with mail conf
   try {
     const html = await (await fetch(app.url + '/apps/dearyou')).text();
     assert.match(html, /Available on Google Play/);
-    assert.match(html, /href="https:\\/\\/play\\.google\\.com\\/store\\/apps\\/details\\?id=com\\.fiftycentapps\\.dearyou"/);
+    assert.ok(html.includes('href="https://play.google.com/store/apps/details?id=com.fiftycentapps.dearyou"'));
     assert.doesNotMatch(html, /data-signup="dearyou"/);
     assert.equal((await fetch(app.url + '/.apps/dearyou-signup.html')).status, 404);
     const signup = body => fetch(app.url + '/api/subscribe', { method: 'POST', headers: { Origin: ORIGIN, 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
