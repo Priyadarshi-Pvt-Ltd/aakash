@@ -28,6 +28,11 @@ test('book reader QR route shows a book-specific thank-you note', () => {
   const route = '/book/a-happy-man-who-didnt-cry/thank-you';
   assert.match(html[route], /<h1 class="h1">Thank you for reading\.<\/h1>/);
   assert.match(html[route], /Thank you for spending time with <em>A Happy Man Who Didn&#39;t Cry<\/em>/);
+  assert.match(html[route], /href="\/apps\/dearyou">Explore DearYou/);
+  assert.match(html[route], /data-share data-url="https:\/\/aakashpriyadarshi\.com\/book"/);
+  assert.match(html[route], /data-signup="reader-updates" method="post" action="\/api\/subscribe"/);
+  assert.doesNotMatch(html[route], /Expected \d|Expected mid-|Expected Mid-/);
+  assert.match(html[route], /<span class="foot-book-cap"><span>A Happy Man Who Didn&#39;t Cry<\/span>/);
   const sitemap = fs.readFileSync(path.join(DIST, 'sitemap.xml'), 'utf8');
   assert.match(sitemap, /https:\/\/aakashpriyadarshi\.com\/book\/a-happy-man-who-didnt-cry\/thank-you/);
 });
@@ -239,11 +244,15 @@ test('the launch gate controls the chapter: off means no chapter text anywhere i
   assert.match(readHtml, /data-theme-btn="sepia"/); // reader interface stays intact either way
 });
 
-test('release wording says "Expected mid-December 2026" until confirmed', () => {
-  if (site().book.releaseConfirmed) return;
-  assert.match(html['/'], /Expected mid-December 2026/); assert.match(html['/book'], /Expected mid-December 2026/);
-  assert.doesNotMatch(html['/'] + html['/book'], /Coming Mid-December|Coming December 2026/);
-  assert.match(fs.readFileSync(path.join(DIST, 'llms.txt'), 'utf8'), /Expected mid-December 2026 \(exact date not yet confirmed\)/);
+test('the current estimate is labelled as expected until the release date is official', () => {
+  const book = site().book;
+  const summary = fs.readFileSync(path.join(DIST, 'llms.txt'), 'utf8');
+  assert.doesNotMatch(Object.values(html).join('') + summary, /mid-December 2026|Coming December 2026/i);
+  if (book.releaseConfirmed) return;
+  const estimate = 'Expected ' + book.releaseDisplay;
+  for (const route of ['/', '/book']) assert.ok(html[route].includes(estimate), route);
+  assert.ok(html['/'].includes('The expected release date is ' + book.releaseDisplay));
+  assert.ok(summary.includes(estimate + ' (exact date not yet confirmed)'));
 });
 
 test('no private data in the public output: personal email, drafts, unverified career items', () => {

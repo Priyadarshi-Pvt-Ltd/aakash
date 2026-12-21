@@ -133,7 +133,7 @@ const footArt = `<div class="foot-scene" aria-hidden="true"><div class="foot-fog
 <svg class="foot-art fl-lines" viewBox="0 0 300 230" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round" focusable="false"><path d="M50 228h22M61 228V52M61 52c0-14 9-22 22-22h6"/><path d="M84 30h18l-4 16H88z"/><path d="M93 46v4"/>
 <path d="M150 204h130M150 190h130M158 204v24M272 204v24M154 190v-30M276 190v-30M154 162h122M154 172h122"/>
 <path d="M2 228h296" opacity=".5"/></svg><div class="foot-fog foot-fog-lit"><i></i><i></i></div></div></div>`;
-function footer(mode) {
+function footer(mode, bookCaption = REL) {
   const L = P.links, dev = mode === 'developer';
   const a = (href, label, me = false) => `<a href="${esc(href)}"${me ? ' rel="me"' : ''}>${esc(label)}</a>`;
   const col = (h, links) => `<div><p class="foot-h">${h}</p>${links.join('')}</div>`;
@@ -143,7 +143,7 @@ function footer(mode) {
   const cols = dev
     ? [col('Work', [DEV_LINKS.about, DEV_LINKS.projects, DEV_LINKS.experience, ...DEV_LINKS.evidence, DEV_LINKS.articles, DEV_LINKS.apps].map(([h, l]) => a(h, l.replace(/^\.\//, '').replace(/^./, c => c.toUpperCase())))), col('Get in touch', [a('/developer/contact', 'Contact'), a('/', 'Author side'), a('/privacy', 'Privacy')]), col('Connect', connect)]
     : [col('Read', [a('/book', 'The book'), ...(SHOP.visible ? [a('/book/buy', 'Shop'), a('/book/collectors-edition', 'Collector’s Edition')] : []), a('/journal', 'Journal'), a('/quotes', 'Thoughts'), ...(SHOP.visible && SHOP.partners.open ? [a('/partners', 'Partner programme')] : [])]), col('About me', [a('/about', 'About'), a('/journey', 'Journey'), a('/press', 'Press'), a('/events', 'Events'), a('/contact', 'Contact')]), col('Connect', connect)];
-  const book = dev ? '' : `<a class="foot-book" href="/book">${pic('book-cover', `Cover of ${B.title}`, { w: 640, h: 965 })}<span class="foot-book-cap"><span>${esc(REL)}</span><span class="foot-more">Discover the book</span></span></a>`;
+  const book = dev ? '' : `<a class="foot-book" href="/book">${pic('book-cover', `Cover of ${B.title}`, { w: 640, h: 965 })}<span class="foot-book-cap"><span>${esc(bookCaption)}</span><span class="foot-more">Discover the book</span></span></a>`;
   return `<footer class="site-footer">${dev ? '' : footArt}<div class="container foot-top">
 <div class="foot-sign"><p class="foot-name">Aakash <em>Priyadarshi</em></p><p class="foot-line">${dev ? 'AI has to be correct, not just confident.' : 'Engineer by day, storyteller by night.'}</p></div>
 <nav class="foot-cols" aria-label="Footer">${cols.join('')}</nav>
@@ -152,7 +152,7 @@ ${book}</div>
 </footer>`;
 }
 const CRUMB = { '/developer': 'Developer', '/quotes': 'Thoughts', '/journal': 'Journal', '/book': 'The book', '/apps': 'Apps', '/apps/dearyou': 'DearYou', '/about': 'About', '/journey': 'Journey', '/press': 'Press', '/events': 'Events', '/contact': 'Contact' };
-function page({ mode = 'author', title, desc, route, og = mode === 'author' ? 'og-book.jpg' : 'og-developer.jpg', ogType, jsonld = [], body, current, noindex = false, bare = false, head = '' }) {
+function page({ mode = 'author', title, desc, route, og = mode === 'author' ? 'og-book.jpg' : 'og-developer.jpg', ogType, jsonld = [], body, current, noindex = false, bare = false, head = '', bookCaption }) {
   const canonical = URL0 + (route === '/' ? '/' : route);
   const ogPath = og.startsWith('/') ? og : `/assets/img/${og}`;
   const ogFile = ogPath.replace(/^\/assets\/img\//, '').split('?')[0];
@@ -203,7 +203,7 @@ ${bare ? '' : header(mode, current)}
 <main id="main">
 ${body}
 </main>
-${bare ? '' : footer(mode)}
+${bare ? '' : footer(mode, bookCaption)}
 </body>
 </html>`;
 }
@@ -212,7 +212,7 @@ ${bare ? '' : footer(mode)}
 const INTERESTS = [['book_launch', 'Book launches'], ['author_updates', 'Author updates'], ['events', 'Events'], ['signed_copies', 'Signed copies'], ['technical_articles', 'Technical articles']];
 function signup({ id, choose = ['book_launch', 'author_updates', 'events'], checked = ['book_launch'], hidden = [], button = 'Notify me', names = false, consentText = "I agree to receive emails from Aakash Priyadarshi. You'll get a confirmation email first, and you can unsubscribe at any time." }) {
   const opts = INTERESTS.filter(([k]) => choose.includes(k)).map(([k, l]) => `<label class="check"><input type="checkbox" name="interest" value="${k}"${checked.includes(k) ? ' checked' : ''}> ${l}</label>`).join('');
-  return `<form class="signup" data-signup="${id}"${id === 'dearyou' ? ' method="post" action="/api/subscribe"' : ''} novalidate>
+  return `<form class="signup" data-signup="${id}"${id === 'dearyou' || id === 'reader-updates' ? ' method="post" action="/api/subscribe"' : ''} novalidate>
 <div class="fields">
 ${names ? `<label class="sr-only" for="${id}-name">First name (optional)</label><input id="${id}-name" type="text" name="first_name" autocomplete="given-name" placeholder="First name (optional)" maxlength="60">` : ''}
 <label class="sr-only" for="${id}-email">Email address</label><input id="${id}-email" type="email" name="email" autocomplete="email" inputmode="email" placeholder="you@example.com" required maxlength="254">
@@ -237,7 +237,7 @@ function retailerButtons() {
 }
 const eventCard = e => `<div class="event-card"><p class="event-date">${esc(e.dateDisplay.split(' ')[0].slice(0, 3))}<small>${esc(e.dateDisplay.split(' ').slice(-1)[0])}</small></p><p style="margin:0;font-size:15px"><strong>${esc(e.name)}</strong>${e.location ? ` · ${esc(e.location)}` : ''}<br><span class="muted">${esc(e.description)}${e.authorAttending ? '' : ''}</span></p></div>`;
 const FAQ = [
-  ['When does the book come out?', B.releaseConfirmed ? `It comes out ${esc(B.releaseDisplay)}.` : `It is expected in ${esc(B.releaseDisplay.replace(/^Mid-/, 'mid-'))}. The exact date isn't confirmed yet; join the list and you'll hear the moment it's available.`],
+  ['When does the book come out?', B.releaseConfirmed ? `It comes out on ${esc(B.releaseDisplay)}.` : `The expected release date is ${esc(B.releaseDisplay)}. Join the list and I'll let you know when the book is available.`],
   ['Where can I buy it?', retailersLive.length ? `It's available on ${retailersLive.map(r => r.name).join(', ')}.` : `On ${B.retailers.filter(r => r.name !== 'Kindle').map(r => r.name).join(' and ')} once it launches. The links will appear here on launch day.`],
   ['What kind of book is it?', `A short literary novella, ${B.pages} pages, about silence, love, and the courage to heal. You can read it in a weekend.`],
   ['Will there be signed copies?', `Not confirmed yet. If you'd like one, request it on the <a href="/book#signed">book page</a> and you'll be emailed if signed copies become available.`],
@@ -380,16 +380,63 @@ ${newsletterBand('book')}`
 });
 
 const readerThankYouRoute = '/book/a-happy-man-who-didnt-cry/thank-you';
+const dearYou = APP_CATALOGUE.products.find(product => product.slug === 'dearyou');
+const reviewUrl = B.launchConfirmed === true && B.reviewUrl ? new URL(B.reviewUrl) : null;
+if (reviewUrl && (reviewUrl.protocol !== 'https:' || reviewUrl.username || reviewUrl.password)) {
+  throw new Error('book.reviewUrl must be a public HTTPS link');
+}
 const readerThankYouPage = page({
   route: readerThankYouRoute, current: '/book', title: 'Thank you for reading — Aakash Priyadarshi',
   desc: `A thank-you note for readers of ${B.title} by Aakash Priyadarshi.`,
+  bookCaption: B.title,
+  head: `<link rel="stylesheet" href="/assets/reader-note.css?v=${av('reader-note.css')}">`,
   jsonld: [websiteLD, personLD, webPage(readerThankYouRoute, 'Thank you for reading')],
   body: `
-<section class="container" style="padding-top:88px;padding-bottom:96px"><div class="narrow prose">
-<p class="eyebrow">A note for readers</p>
-<h1 class="h1">Thank you for reading.</h1>
-<p class="lead">Thank you for spending time with <em>${esc(B.title)}</em>. I hope the story leaves you with something to carry forward, and a little more room for kindness.</p>
-</div></section>`
+<article class="reader-note">
+  <header class="note-opening">
+    <div class="narrow">
+      <p class="eyebrow">A note for readers</p>
+      <h1 class="h1">Thank you for reading.</h1>
+      <p class="lead">Thank you for spending time with <em>${esc(B.title)}</em>. I hope the story leaves you with something to carry forward, and a little more room for kindness.</p>
+      <p class="note-signature">— Aakash</p>
+    </div>
+    <div class="note-scene" aria-hidden="true">
+      <img class="note-hills" src="${brandAsset('reader-hills.svg')}" width="1440" height="480" alt="">
+      <img src="${brandAsset('reader-bench.svg')}" width="1440" height="480" alt="">
+      <span class="note-glow"></span><i></i><i></i><i></i>
+    </div>
+  </header>
+  <section class="note-app">
+    <div>
+      <p class="eyebrow">${esc(dearYou.name)}</p>
+      <h2 class="h2">${esc(dearYou.tagline)}</h2>
+      <p>It can be hard to put a feeling into words. I made DearYou so you can start with a tap, read a little encouragement or write a private journal entry.</p>
+      <a class="link-arrow" href="/apps/dearyou">Explore DearYou</a>
+    </div>
+    <img class="note-phone" src="${brandAsset('apps/dearyou-screen-today.png')}" width="1080" height="2160" loading="lazy" decoding="async" alt="DearYou’s mood check-in and daily note on Android.">
+  </section>
+  <section class="note-share narrow">
+    <div class="note-rule" aria-hidden="true">◆</div>
+    ${reviewUrl ? `<h2 class="h2">If this story stayed with you, would you consider leaving an honest review?</h2>
+    <p>Your words can help another reader find the book.</p>
+    <a class="btn btn-primary" href="${esc(reviewUrl.href)}" rel="noreferrer">Leave a review</a>` :
+    `<h2 class="h2">Who came to mind?</h2>
+    <p>If you thought of someone while you were reading, you can send them a link to the book.</p>`}
+    <button class="btn btn-ghost" type="button" data-share data-url="${esc(URL0)}/book" data-title="${esc(B.title)}" data-slug="a-happy-man-who-didnt-cry">
+      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 15V2m-5 5 5-5 5 5M6 10H4v11h16V10h-2"/></svg>
+      Share the book
+    </button>
+    <span class="share-note" role="status"></span>
+    <noscript><a href="/book">Open the book page to copy its link</a></noscript>
+  </section>
+  <section class="note-updates narrow">
+    <div class="note-rule" aria-hidden="true">◆</div>
+    <h2 class="h2">Get updates from Aakash</h2>
+    <p>I’ll send you a note when my next book comes out.</p>
+    ${signup({ id: 'reader-updates', choose: [], hidden: ['book_launch'], button: 'Subscribe', consentText: 'Email me about book launches. I’ll confirm by email and can unsubscribe anytime.' })}
+    <noscript><p>To subscribe, please enable JavaScript and reload this page.</p></noscript>
+  </section>
+</article>`
 });
 const timeline = [
   ['Childhood', 'Patna, Bihar', 'Growing up, I watched Satyamev Jayate and began questioning what society accepted as normal, including what it expected of men and women.'],

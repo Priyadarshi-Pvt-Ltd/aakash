@@ -57,11 +57,13 @@ test('before launch: no chapter text anywhere, the launch-day notice and a Kit n
   } finally { v.cleanup(); }
 });
 
-test('a release date alone never publishes the chapter', () => {
-  const v = variant(b => { preLaunch(b); b.releaseDateISO = '2000-01-01'; b.releaseConfirmed = true; b.releaseStatus = 'released'; });
+const qrRoute = '/book/a-happy-man-who-didnt-cry/thank-you';
+test('a release date alone never publishes the chapter or the reader review request', () => {
+  const v = variant(b => { preLaunch(b); b.releaseDateISO = '2000-01-01'; b.releaseConfirmed = true; b.releaseStatus = 'released'; b.reviewUrl = 'https://example.org/write-review'; });
   try {
     assert.ok(v.ok, v.stderr);
     assert.match(v.read('/read'), /Read the first chapter for free on launch day\./);
+    assert.doesNotMatch(v.read(qrRoute), /write-review|honest review|Leave a review/);
     assert.doesNotMatch(v.file('sitemap.xml'), /\/read</);
   } finally { v.cleanup(); }
 });
@@ -74,11 +76,32 @@ test('enabling the excerpt without confirming the launch fails the build', () =>
   } finally { v.cleanup(); }
 });
 
-test('confirming the launch alone (excerpt still disabled) keeps the chapter off', () => {
-  const v = variant(b => { preLaunch(b); b.launchConfirmed = true; });
+test('confirming the launch alone keeps the chapter and unconfigured review request off', () => {
+  const v = variant(b => { preLaunch(b); b.launchConfirmed = true; b.reviewUrl = ''; });
   try {
     assert.ok(v.ok, v.stderr);
     assert.match(v.read('/read'), /Read the first chapter for free on launch day\./);
+    assert.doesNotMatch(v.read(qrRoute), /Leave a review|honest review/);
+  } finally { v.cleanup(); }
+});
+
+test('after launch the reader can leave an honest review without enabling the chapter', () => {
+  const v = variant(b => { preLaunch(b); b.launchConfirmed = true; b.reviewUrl = 'https://example.org/write-review?book=1&edition=2'; });
+  try {
+    assert.ok(v.ok, v.stderr);
+    const note = v.read(qrRoute);
+    assert.match(note, /would you consider leaving an honest review\?/);
+    assert.match(note, /href="https:\/\/example\.org\/write-review\?book=1&amp;edition=2" rel="noreferrer">Leave a review/);
+    assert.match(note, /Share the book/);
+    assert.match(v.read('/read'), /Read the first chapter for free on launch day\./);
+  } finally { v.cleanup(); }
+});
+
+test('a non-HTTPS review destination is rejected', () => {
+  const v = variant(b => { b.launchConfirmed = true; b.reviewUrl = 'javascript:void(0)'; });
+  try {
+    assert.equal(v.ok, false);
+    assert.match(v.stderr, /book\.reviewUrl/);
   } finally { v.cleanup(); }
 });
 

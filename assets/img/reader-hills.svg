@@ -1,0 +1,49 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1440 480" width="1440" height="480">
+  <defs>
+    <linearGradient id="sky" x2="0" y2="1">
+      <stop stop-color="#12141c"/><stop offset=".19" stop-color="#23283d"/>
+      <stop offset=".39" stop-color="#705369"/><stop offset=".56" stop-color="#e48a65"/>
+      <stop offset=".68" stop-color="#ffcf82"/><stop offset="1" stop-color="#12141c"/>
+    </linearGradient>
+    <radialGradient id="dusk">
+      <stop stop-color="#fff1af"/><stop offset=".23" stop-color="#ffba62" stop-opacity=".92"/>
+      <stop offset=".58" stop-color="#ff8761" stop-opacity=".4"/><stop offset="1" stop-color="#f56c58" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="haze">
+      <stop stop-color="#423653"/><stop offset=".55" stop-color="#aa5961"/><stop offset="1" stop-color="#473b57"/>
+    </linearGradient>
+    <linearGradient id="shade">
+      <stop stop-color="#12141c" stop-opacity=".9"/><stop offset=".36" stop-color="#12141c" stop-opacity="0"/>
+      <stop offset=".69" stop-color="#12141c" stop-opacity="0"/><stop offset="1" stop-color="#12141c" stop-opacity=".9"/>
+    </linearGradient>
+    <path id="bird" d="M0 0q7-1 11 5 3-9 13-10-8 3-12 14Q7 2 0 0" fill="#332939"/>
+    <g id="town">
+      <path fill="#272337" d="M0 25V7h8V3h6v4h13v12h10V9h3V6h13v13h5V4h17v23h8V15l10-7 10 7v6h7V8h22v17h6V11h8V8h9v5h5v33H0Z"/>
+      <path stroke="#ffbf73" stroke-width="2.7" stroke-dasharray="3 5 2 6 4 13 2 4 2 14" d="M7 25h150m-155 9h152m-90-22h9m-31 1h8m65 0h14"/>
+      <path stroke="#ffefd2" stroke-width="2" stroke-dasharray="2 18 3 7 2 40" d="M11 15h15m34 3h10m24 0h4m14 1h12M39 30h88"/>
+    </g>
+    <pattern id="windows" width="320" height="90" patternUnits="userSpaceOnUse">
+      <use href="#town" y="12"/><use href="#town" transform="translate(320 0) scale(-1 1.25)"/>
+      <use href="#town" y="44"/><use href="#town" x="160" y="44"/>
+    </pattern>
+  </defs>
+  <path fill="url(#sky)" d="M0 0h1440v480H0z"/>
+  <ellipse cx="802" cy="240" rx="515" ry="167" fill="url(#dusk)"/>
+  <g fill="#fff8db">
+    <circle cx="800" cy="239" r="20"/>
+    <path opacity=".32" d="M513 211q53-6 99-4l74 6zm216 40q44-7 116-3l-30 2 50 2zm137-65 71-9 66 6zm-64 30 98-13 53 1-81 5z"/>
+    <path opacity=".18" d="M335 173q74-13 147-4l118 19-126-10 25 6zm269 57 79-5 48 4zm290 5 104-19 125 2-137 5z"/>
+    <circle cx="609" cy="97" r="1"/><circle cx="645" cy="157" r="1.3"/><circle cx="763" cy="112" r=".9"/>
+    <circle cx="844" cy="78" r="1.2"/><circle cx="978" cy="117" r="1.5"/><circle cx="892" cy="136" r="1"/>
+    <circle cx="337" cy="138" r=".9"/><circle cx="1104" cy="82" r="1"/><circle cx="532" cy="72" r="1.2"/>
+  </g>
+  <use href="#bird" transform="translate(691 179) rotate(8) scale(.78)"/>
+  <use href="#bird" transform="translate(723 168) rotate(-6) scale(.61)"/>
+  <use href="#bird" transform="translate(748 180) rotate(15) scale(.41)"/>
+  <path fill="url(#haze)" d="M0 175l185 42 35-18 99 42 72-7 50 17 57-14 50 18 42-12 47 17 19-1 60 17 36-13 22 3 45-10 14-7 17 1 33-19 35 9 38-20 53 13 35-19 74 32 99-30 103 17 140-48v295H0Z"/>
+  <path fill="#493a51" d="M0 234l225 40 70-32 81 9 42-13 42 8 40 18 43 5 25 12 37-7 51 8 34 14 57-10 45 2 52-17 51-6 26-14 24 6 91-16 92 31 54-7 258-55v270H0Z"/>
+  <path fill="#332c43" d="M0 262l226-19 121 10 43 13 35-5 55 17 49 7 56 21 62-10 83 25 140-31 33-13 71-8 32 7 50-6 85 5 101-19 198 34v190H0Z"/>
+  <g transform="translate(0 281)" opacity=".78"><path fill="url(#windows)" d="M0 0h1440v90H0z"/></g>
+  <g transform="translate(-98 320) scale(1.35)"><path fill="url(#windows)" d="M0 0h1200v90H0z"/></g>
+  <path fill="url(#shade)" d="M0 0h1440v480H0z"/>
+</svg>

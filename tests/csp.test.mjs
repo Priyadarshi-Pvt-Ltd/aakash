@@ -92,6 +92,7 @@ for (const [p, vp] of [
   ['/quotes', null], ['/events', null], ['/contact', null], ['/subscribed', null], ['/preferences', null], ['/privacy', null],
   ['/developer', null], ['/developer/projects/skyguard-ai', null], ['/developer/projects/browser-studio', null],
   ['/developer/research', null], ['/developer/media', null], ['/press', null],
+  ['/book/a-happy-man-who-didnt-cry/thank-you', { width: 360, height: 800 }],
   ['/journey', null], ['/journey', { width: 390, height: 844 }], ['/developer/projects/wevory', null], ['/quotes', { width: 390, height: 844 }],
 ]) {
   test(`CSP: ${p}${vp ? ` @${vp.width}px` : ''} renders with no violations and no script errors`, async () => {

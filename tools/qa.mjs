@@ -10,7 +10,7 @@ import { startServer, build, ROOT } from '../tests/helpers.mjs';
 const require = createRequire(import.meta.url);
 const AXE = fs.readFileSync(require.resolve('axe-core/axe.min.js'), 'utf8');
 const WIDTHS = [360, 390, 768, 1024, 1440];
-const PAGES = { home: '/', book: '/book', apps: '/apps', dearyou: '/apps/dearyou', dearyouSupport: '/apps/dearyou/support', developer: '/developer', about: '/about', journal: '/journal', contact: '/contact', reader: '/read', journey: '/journey', quotes: '/quotes', wevory: '/developer/projects/wevory', browserstudio: '/developer/projects/browser-studio' };
+const PAGES = { home: '/', book: '/book', thanks: '/book/a-happy-man-who-didnt-cry/thank-you', apps: '/apps', dearyou: '/apps/dearyou', dearyouSupport: '/apps/dearyou/support', developer: '/developer', about: '/about', journal: '/journal', contact: '/contact', reader: '/read', journey: '/journey', quotes: '/quotes', wevory: '/developer/projects/wevory', browserstudio: '/developer/projects/browser-studio' };
 const OUT = path.join(ROOT, 'qa');
 fs.rmSync(OUT, { recursive: true, force: true });
 
@@ -80,7 +80,7 @@ for (const w of WIDTHS) {
 fs.mkdirSync(path.join(OUT, 'motion'), { recursive: true });
 for (const w of [390, 1440]) {
   const ctx = await browser.newContext({ viewport: { width: w, height: w < 768 ? 800 : 900 }, isMobile: w < 768, hasTouch: w < 768 });
-  for (const name of ['home', 'developer']) {
+  for (const name of ['home', 'developer', 'thanks']) {
     const page = await ctx.newPage();
     await page.route(/challenges\.cloudflare\.com|cloudflareinsights\.com/, r => r.abort());
     await page.goto(srv.url + PAGES[name], { waitUntil: 'networkidle' }); await page.waitForTimeout(1800);
