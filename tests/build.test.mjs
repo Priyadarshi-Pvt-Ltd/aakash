@@ -151,6 +151,7 @@ test('DearYou FAQ reflects its current release and privacy policy', () => {
 test('expired preference links direct readers to support without asking them to sign up again', () => {
   const site = fs.readFileSync(path.join(DIST, 'assets/site.js'), 'utf8');
   assert.ok(site.includes('That link has expired or is not valid. If you need help with your email preferences, contact author@aakashpriyadarshi.com.'));
+  assert.match(site, /var expired = 'That link has expired or is not valid\\. If you need help with your email preferences, contact author@aakashpriyadarshi\\.com\\.';/);
   assert.ok(site.includes('This address is no longer subscribed, so nothing was changed. If you need help with your email preferences, contact author@aakashpriyadarshi.com.'));
   assert.doesNotMatch(site, /sign up again/i);
 });
