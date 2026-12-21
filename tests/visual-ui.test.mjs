@@ -539,7 +539,7 @@ test('apps navigation, product details, and FAQs work at mobile, tablet and desk
       });
       assert.equal(productImage.fit, 'contain');
       assert.equal(await page.locator('.app-product-caption').innerText(), 'A real screen from the DearYou Android app.');
-      assert.ok(productImage.width <= productImage.frameWidth + 1 && productImage.height <= productImage.frameHeight + 1, 'the complete screenshot fits inside its frame');
+      assert.ok(productImage.width <= productImage.frameWidth + 1 && productImage.height <= productImage.frameHeight + 1, `the complete screenshot fits inside its frame (image ${productImage.width}x${productImage.height}, frame ${productImage.frameWidth}x${productImage.frameHeight})`);
       assert.ok(Math.abs(productImage.ratio - productImage.sourceRatio) < 0.08, 'the catalogue preserves the screenshot proportions');
       await page.getByRole('link', { name: 'Explore DearYou' }).click();
       await page.waitForURL('**/apps/dearyou');
