@@ -21,7 +21,15 @@ const ld = h => attr(h, /<script type="application\/ld\+json">([\s\S]*?)<\/scrip
 test('every route is generated, plus 404, sitemap, robots, llms.txt and manifest', () => {
   for (const r of routes) assert.ok(fs.existsSync(fileFor(r.route)), r.route);
   for (const f of ['404.html', 'sitemap.xml', 'robots.txt', 'llms.txt', 'llms.md', 'site.webmanifest']) assert.ok(fs.existsSync(path.join(DIST, f)), f);
-  for (const r of ['/', '/book', '/about', '/quotes', '/journal', '/read', '/events', '/press', '/privacy', '/contact', '/developer', '/developer/contact']) assert.ok(routes.some(x => x.route === r), r);
+  for (const r of ['/', '/book', '/book/a-happy-man-who-didnt-cry/thank-you', '/about', '/quotes', '/journal', '/read', '/events', '/press', '/privacy', '/contact', '/developer', '/developer/contact']) assert.ok(routes.some(x => x.route === r), r);
+});
+
+test('book reader QR route shows a book-specific thank-you note', () => {
+  const route = '/book/a-happy-man-who-didnt-cry/thank-you';
+  assert.match(html[route], /<h1 class="h1">Thank you for reading\.<\/h1>/);
+  assert.match(html[route], /Thank you for spending time with <em>A Happy Man Who Didn't Cry<\/em>/);
+  const sitemap = fs.readFileSync(path.join(DIST, 'sitemap.xml'), 'utf8');
+  assert.match(sitemap, /https:\/\/aakashpriyadarshi\.com\/book\/a-happy-man-who-didnt-cry\/thank-you/);
 });
 
 test('all internal links and assets resolve', () => {
