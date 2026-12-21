@@ -366,6 +366,75 @@ test('before launch, the /read "Notify me when it’s available" form subscribes
   assert.deepEqual(errors, []); await ctx.close();
 });
 
+const readerNote = '/book/a-happy-man-who-didnt-cry/thank-you';
+test('reader signup is unavailable until the JSON submit handler is ready', async () => {
+  const ctx = await browser.newContext({ viewport: { width: 360, height: 800 } });
+  const page = await ctx.newPage();
+  const { promise, resolve } = Promise.withResolvers();
+  try {
+    await page.route(/challenges\.cloudflare\.com|cloudflareinsights\.com/, r => r.abort());
+    await page.route(/\/assets\/site\.js\?/, async route => { await promise; await route.continue(); });
+    await page.goto(srv.url + readerNote, { waitUntil: 'commit' });
+    const form = page.locator('[data-signup="reader-updates"]');
+    await form.waitFor({ state: 'attached' });
+    assert.ok(await form.isHidden());
+    resolve();
+    await form.waitFor({ state: 'visible' });
+    await form.locator('button').click();
+    assert.match(await form.locator('.form-status').innerText(), /valid email/);
+    assert.equal(page.url(), srv.url + readerNote);
+  } finally { resolve(); await ctx.close(); }
+});
+
+test('without JavaScript the reader sees subscription guidance instead of the form', async () => {
+  const { page, ctx } = await open(readerNote, { javaScriptEnabled: false });
+  try {
+    assert.ok(await page.locator('[data-signup="reader-updates"]').isHidden());
+    const guidance = page.locator('.note-updates noscript p');
+    assert.ok(await guidance.isVisible());
+    assert.equal(await guidance.innerText(), 'To subscribe, please enable JavaScript and reload this page.');
+  } finally { await ctx.close(); }
+});
+
+test('mobile reader shares the book and opts in to book launches only', async () => {
+  mocks.reset();
+  const { page, ctx, events, errors } = await open(readerNote + '?utm_source=printed', {
+    isMobile: true, hasTouch: true, viewport: { width: 360, height: 800 }, reducedMotion: 'reduce'
+  });
+  try {
+    assert.equal(await page.locator('.note-scene').evaluate(el => el.getAnimations({ subtree: true }).length), 0);
+    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), 360);
+    await page.evaluate(() => Object.defineProperty(navigator, 'share', { value: async data => { window.sharedBook = data; } }));
+    await page.getByRole('button', { name: 'Share the book' }).tap();
+    assert.deepEqual(await page.evaluate(() => window.sharedBook), { title: BOOK.title, url: 'https://aakashpriyadarshi.com/book' });
+    const form = page.locator('[data-signup="reader-updates"]');
+    await form.locator('input[type=email]').fill('reader-note@example.com');
+    await form.locator('button').tap();
+    assert.match(await form.locator('.form-status').innerText(), /tick the box/);
+    assert.equal(mocks.state.calls.filter(c => c.svc === 'kit').length, 0);
+    await form.locator('input[name=consent]').check();
+    await form.locator('button').tap();
+    assert.ok(await sawEvents(events, 'share', 'signup_success'));
+    assert.deepEqual(mocks.state.calls.filter(c => c.path.startsWith('/tags/')).map(c => c.path), ['/tags/26496484/subscribers']);
+    assert.deepEqual(errors, []);
+  } finally { await ctx.close(); }
+});
+
+test('reader page pauses the lamp and falling leaves off screen and offers a copy fallback', async () => {
+  const { page, ctx } = await open(readerNote, { permissions: ['clipboard-read', 'clipboard-write'], viewport: { width: 390, height: 844 } });
+  try {
+    const glow = page.locator('.note-glow');
+    assert.equal(await glow.evaluate(el => getComputedStyle(el).animationName), 'reader-light');
+    await page.evaluate(() => { delete Navigator.prototype.share; });
+    await page.locator('[data-share]').click();
+    await page.waitForFunction(() => document.querySelector('.share-note').textContent === 'Link copied');
+    assert.equal(await page.evaluate(() => navigator.clipboard.readText()), 'https://aakashpriyadarshi.com/book');
+    await page.evaluate(() => window.scrollTo({ top: document.body.scrollHeight, behavior: 'instant' }));
+    await page.locator('.note-scene.idle').waitFor({ state: 'attached' });
+    assert.equal(await glow.evaluate(el => getComputedStyle(el).animationPlayState), 'paused');
+  } finally { await ctx.close(); }
+});
+
 test('signed copy request records interest', async () => {
   mocks.reset();
   const { page, ctx, events } = await open('/book');

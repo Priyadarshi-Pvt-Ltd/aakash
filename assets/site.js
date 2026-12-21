@@ -496,6 +496,8 @@
         .catch(function () { say('error', 'Could not reach the server. Check your connection and try again.'); })
         .then(function () { form.classList.remove('is-loading'); btn.removeAttribute('aria-disabled'); ts.reset(); });
     });
+    // The subscription endpoint accepts JSON only. Wait for the handler before allowing input.
+    if (form.getAttribute('data-signup') === 'reader-updates') form.hidden = false;
   });
 
 
@@ -731,7 +733,7 @@
   /* ---------- pause looping animations that are off-screen ---------- */
   if ('IntersectionObserver' in window) {
     var idleIO = new IntersectionObserver(function (es) { es.forEach(function (e) { e.target.classList.toggle('idle', !e.isIntersecting); }); }, { rootMargin: '150px 0px' });
-    doc.querySelectorAll('[data-book3d], .foot-scene, .marquee-wrap, .tl-cue, .pill-dark, .caret, .float').forEach(function (n) { idleIO.observe(n); });
+    doc.querySelectorAll('[data-book3d], .foot-scene, .note-scene, .marquee-wrap, .tl-cue, .pill-dark, .caret, .float').forEach(function (n) { idleIO.observe(n); });
   }
 
   /* ---------- footer cover: where it waits on the sign-up card ---------- */

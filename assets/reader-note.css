@@ -1,0 +1,83 @@
+/* The printed QR lands on the letter itself, even on a small phone. */
+.reader-note{text-align:center;overflow:clip}
+.note-opening{padding-top:clamp(48px,6vw,88px)}
+.note-opening .narrow{position:relative;z-index:1}
+.note-opening .eyebrow,.note-rule{display:flex;align-items:center;justify-content:center;gap:16px}
+.note-opening .eyebrow::before,.note-opening .eyebrow::after,.note-rule::before,.note-rule::after{
+  content:"";height:1px;width:42px;background:linear-gradient(to right,transparent,var(--accent));opacity:.68
+}
+.note-opening .eyebrow::after,.note-rule::after{transform:scaleX(-1)}
+.note-opening h1{margin:22px 0;font-size:clamp(44px,8vw,72px);text-wrap:balance}
+.note-opening .lead{max-width:54ch;margin:auto;font-size:clamp(16px,2vw,19px);line-height:1.7;color:#cecdd3;text-wrap:pretty}
+.note-opening em{color:var(--fg);font-family:var(--font-display);font-size:1.08em}
+.note-signature{font:italic 400 26px/1.4 var(--font-display);color:var(--accent-hi);margin:18px 0 0}
+
+/* Both planes share the same 1440 × 480 coordinates. Keep the lamp and bench in the central crop. */
+.note-scene{position:relative;left:50%;transform:translateX(-50%);width:clamp(840px,100%,1800px);aspect-ratio:3;margin-top:-42px;pointer-events:none}
+.note-scene img{position:absolute;inset:0;width:100%}
+.note-glow{position:absolute;left:35.69%;top:30.21%;width:14%;aspect-ratio:1;transform:translate(-50%,-50%);background:radial-gradient(closest-side,#fff1b287,#ffad4e36 42%,transparent)}
+.note-scene i{position:absolute;top:23%;left:39%;width:1.3%;aspect-ratio:1.9;opacity:0;background:#e4934c;border-radius:100% 0}
+.note-scene i:nth-of-type(2){left:62%;top:30%;width:1%;background:#ffba69}
+.note-scene i:nth-of-type(3){left:33%;top:35%;width:.9%;background:#c5753f}
+@media(min-width:1801px){
+  .note-scene{mask-image:linear-gradient(to right,transparent,#000 18% 82%,transparent)}
+}
+
+.reader-note h2{font-size:clamp(30px,4vw,42px);line-height:1.15}
+.reader-note h2+p{color:#c1c3cd;line-height:1.65;margin:16px auto 20px;max-width:45ch;text-wrap:pretty}
+.note-app{margin:clamp(38px,5vw,80px) auto 0;max-width:800px;padding:0 24px;display:grid;align-items:center;justify-items:center;gap:24px}
+.note-app .eyebrow{margin-bottom:14px;color:#bcdac7}
+.note-app .link-arrow{display:inline-flex;align-items:center;gap:8px;min-height:48px;color:#bcdac7;font-weight:600}
+.note-app .link-arrow:hover{color:#effff5}
+.note-phone{width:clamp(146px,24vw,178px);border:4px solid #393944;border-radius:24px;box-shadow:0 12px 65px #87cba426}
+.note-share,.note-updates{padding-block:clamp(44px,6vw,84px) 0}
+.note-rule{margin-bottom:clamp(38px,5vw,72px);font-size:11px;color:var(--accent)}
+.note-rule::before,.note-rule::after{width:32%}
+.note-share .btn{margin:5px}
+.note-share .share-note{display:block;color:var(--accent-hi);overflow-wrap:anywhere}
+.note-updates{padding-bottom:clamp(44px,6vw,84px)}
+.note-updates .signup{margin:26px auto 0;max-width:500px;gap:12px}
+.note-updates .signup input[type=email]{border-color:#656a7b;min-width:0;background:var(--bg-2)}
+.note-updates .signup input::placeholder{color:#a9adbb}
+.note-updates .signup input[aria-invalid=true]{border-color:#ff8a8a}
+.note-updates .consent{font-size:14px;cursor:pointer}
+.note-updates .consent input{width:20px;height:20px;margin:0}
+.note-updates .form-status:empty{min-height:0}
+@media(max-width:480px){
+  .note-opening .eyebrow{font-size:11px;gap:12px}
+  .note-opening h1{max-width:10ch;margin-inline:auto}
+  .note-updates .fields{display:grid;grid-template-columns:minmax(0,1fr)}
+  .note-share .btn{display:flex;width:100%;margin:10px 0}
+}
+@media(min-width:640px){
+  .note-app{grid-template-columns:1fr auto;text-align:left;gap:clamp(36px,8vw,100px)}
+  .note-app h2{text-wrap:balance}
+  .note-app h2+p{margin-left:0}
+  .note-opening .narrow{max-width:920px}
+  .note-opening .lead{text-wrap:balance}
+}
+@media(scripting:none){
+  .reader-note [data-share]{display:none}
+}
+
+@media(prefers-reduced-motion:no-preference){
+  .note-glow{animation:reader-light 5s ease-in-out infinite alternate}
+  .note-scene i{animation:reader-leaf 13s ease-in-out -5s infinite}
+  .note-scene i:nth-of-type(2){animation-duration:17s;animation-delay:-10s}
+  .note-scene i:nth-of-type(3){animation-duration:15s;animation-delay:-2s}
+  @supports(animation-timeline:view()){
+    .note-hills{animation:reader-valley linear both;animation-timeline:view();animation-range:cover 25% exit 100%}
+    .note-rule{animation:reader-divider linear both;animation-timeline:view();animation-range:entry 0% cover 26%}
+  }
+}
+@keyframes reader-light{from{opacity:.25}to{opacity:.95}}
+@keyframes reader-leaf{
+  0%,75%,100%{opacity:0}
+  0%{transform:rotate(-12deg)}
+  20%{opacity:.85;transform:translate(220%,370%) rotate(68deg)}
+  45%{transform:translate(-80%,960%) rotate(155deg)}
+  60%{opacity:.75}
+  75%,100%{transform:translate(400%,1700%) rotate(330deg)}
+}
+@keyframes reader-valley{from{transform:translateY(-2%)}to{transform:translateY(6%)}}
+@keyframes reader-divider{from{transform:scaleX(.3);opacity:.4}to{transform:scaleX(1);opacity:1}}
