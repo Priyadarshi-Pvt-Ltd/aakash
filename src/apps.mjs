@@ -56,7 +56,7 @@ export function renderApps({ config, page, webPage, websiteLD, personLD, book, p
     </div></section>
     <section id="catalogue" class="app-section app-catalogue"><div class="container">
       <h2>Thoughtful apps for everyday life</h2>
-      <div class="app-catalogue-list">${config.products.map(product => `<article class="app-product-row"><figure class="app-product-visual" data-app="${esc(product.slug)}">${screenImage('today', 'app-product-image')}</figure><div class="app-product-text">
+      <div class="app-catalogue-list">${config.products.map(product => `<article class="app-product-row"><figure class="app-product-visual" data-app="${esc(product.slug)}"><div class="app-product-screen">${screenImage('today', 'app-product-image')}</div><figcaption class="app-product-caption">A real screen from the DearYou Android app.</figcaption></figure><div class="app-product-text">
         <p class="app-status">${status(product)}</p><h3>${esc(product.name)}</h3><p>${esc(product.tagline)}</p><p>${esc(product.description)}</p>
         ${button(`${appsPath}/${product.slug}`, `Explore ${product.name}`)}</div></article>`).join('')}</div>
     </div></section>
@@ -76,15 +76,14 @@ export function renderApps({ config, page, webPage, websiteLD, personLD, book, p
   const free = ['Curated affirmations', 'Mood-based encouragement', 'Calming live wallpapers', 'Daily check-ins', 'Private journal', 'Basic reflections', 'Offline access', 'Essential wellbeing and safety resources', 'No advertisements'];
   const plus = ['AI-generated affirmations', 'Intelligent Life Memory', 'Context-aware encouragement', 'Personalised follow-ups', 'AI-assisted journal reflections', 'Event-based personalisation'];
   const faq = [
-    ['What is DearYou?', 'A planned Android wellbeing companion for daily encouragement, live wallpapers, private journaling and reflection.'],
+    ['What is DearYou?', 'DearYou is an Android wellbeing companion for daily encouragement, live wallpapers, private journaling and reflection.'],
     ['Is DearYou free?', 'Yes. The planned Free Forever tier covers the core experience. DearYou Plus is an optional AI membership.'],
     ['What does the AI membership include?', 'Planned Plus features include AI-generated affirmations, optional Life Memory, personalised follow-ups and AI-assisted journal reflections.'],
     ['Can I use it without internet access?', 'The core experience is designed for offline use. Optional cloud AI features will need an internet connection.'],
     ['Will it work on my Android lock screen?', 'Live wallpaper support on the lock screen varies by Android version, device and manufacturer. Some devices may only support live wallpapers on the home screen.'],
-    ['How will my private information be handled?', 'DearYou is being designed around local-first storage, permission for optional AI processing and controls for your journal and memories. The launch privacy policy will describe the final implementation.'],
+    ['How will my private information be handled?', 'The first Android release keeps your journal and memories on your device and does not use cloud AI. Read the published DearYou privacy policy for details.'],
     ['Is DearYou a therapy application?', 'DearYou is designed for everyday wellbeing. It does not provide diagnosis, therapy, treatment or crisis support.'],
     ['When will it be available?', play ? 'DearYou is available on Google Play.' : 'DearYou is coming to Android. An exact release date has yet to be announced.'],
-    ['Will it support multiple languages?', 'Supported languages will be confirmed closer to release.']
   ];
 
   function productPage(canSubscribe) {
@@ -145,7 +144,7 @@ export function renderApps({ config, page, webPage, websiteLD, personLD, book, p
   };
   const privacy = info('privacy', 'Privacy policy', 'How DearYou for Android handles your profile, journal and other app data, and how to control, export or delete it.', `
     <p><time datetime="2026-12-13">Last updated 13 December 2026</time></p>
-    <p>This policy covers the first Android release of DearYou. Aakash Priyadarshi develops DearYou under the Google Play publisher name <strong>50 cent games</strong>. For privacy questions, email <a href="${privacyContact}">${esc(config.supportEmail)}</a>.</p>
+    <p>This policy covers the first Android release of DearYou. Aakash Priyadarshi develops DearYou under the Google Play publisher name <strong>50 Cent Apps</strong>. For privacy questions, email <a href="${privacyContact}">${esc(config.supportEmail)}</a>.</p>
     <p>You can use DearYou without creating an app account. This release has no cloud AI, in-app purchases, advertising, analytics or third-party crash reporting. DearYou does not sell personal data.</p>
 
     <h2>What DearYou keeps on your device</h2>
@@ -164,7 +163,7 @@ export function renderApps({ config, page, webPage, websiteLD, personLD, book, p
     <p>Choose <strong>Delete all my data</strong> in the same section to erase DearYou’s records and preferences from this device and stop scheduled check-ins. This cannot be undone. Files you exported are separate copies and must be deleted wherever you saved them.</p>
 
     <h2>Support, website and release emails</h2>
-    <p>If you contact support, Aakash uses your email address and message to respond and keeps the correspondence for as long as it is useful for handling your request. Please leave journal entries and other sensitive information out of support emails. If you ask for a DearYou release email through this website, Kit processes your email address and subscription preference. You can unsubscribe from the email. The <a href="/privacy">website privacy policy</a> explains how this site and its email services handle that information and how to request access, correction or deletion.</p>`);
+    <p>If you contact support, Aakash uses your email address and message to respond and keeps the correspondence for as long as it is useful for handling your request. Please leave journal entries and other sensitive information out of support emails. If you previously subscribed for DearYou release updates through this website, Kit processes your email address and subscription preference. You can unsubscribe from the email. The <a href="/privacy">website privacy policy</a> explains how this site and its email services handle that information and how to request access, correction or deletion.</p>`);
   const terms = info('terms', 'Terms of use', 'Read the pre-release draft terms for the planned DearYou Android app.', `
     <h2>Scope of this draft</h2><p>The launch pages describe the planned Android app, features and prices. Availability and regional pricing will be confirmed through Google Play at launch.</p>
     <h2>Wellbeing</h2><p>DearYou is for general wellbeing and reflection. It does not provide medical advice, diagnosis, therapy, treatment or crisis support. If you are in immediate danger or need urgent help, contact your local emergency services.</p>

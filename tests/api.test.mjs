@@ -129,12 +129,8 @@ test('new subscriber: created inactive, interests stored, added to form (confirm
   assert.equal([...mocks.state.kit.subscribers.values()][0].fields.interests, 'book_launch,events');
 });
 
-test('DearYou release signup is gated and uses its own double opt-in form and topic', async () => {
+test('DearYou launch signup stops when the app is available, even with mail configured', async () => {
   const release = { form: 'dearyou', interests: ['dearyou_release'] };
-  assert.doesNotMatch(await (await fetch(srv.url + '/apps/dearyou')).text(), /data-signup="dearyou"/);
-  assert.equal((await post('/api/subscribe', sub(release))).status, 503);
-  assert.deepEqual(kitCalls(), []);
-
   const app = await startServer({
     NODE_ENV: 'production', EXTRA_HOSTS: '127.0.0.1:{PORT}',
     KIT_API_KEY: 'test-kit', KIT_API_BASE: mocks.base + '/kit', KIT_DEARYOU_FORM_ID: '80001', KIT_TAGS: JSON.stringify({ dearyou_release: 80002 }),
@@ -143,30 +139,13 @@ test('DearYou release signup is gated and uses its own double opt-in form and to
   });
   try {
     const html = await (await fetch(app.url + '/apps/dearyou')).text();
-    assert.match(html, /data-signup="dearyou"[\s\S]+value="dearyou_release"[\s\S]+Email me when DearYou launches/);
+    assert.match(html, /Available on Google Play/);
+    assert.ok(html.includes('href="https://play.google.com/store/apps/details?id=com.fiftycentapps.dearyou"'));
+    assert.doesNotMatch(html, /data-signup="dearyou"/);
     assert.equal((await fetch(app.url + '/.apps/dearyou-signup.html')).status, 404);
     const signup = body => fetch(app.url + '/api/subscribe', { method: 'POST', headers: { Origin: ORIGIN, 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
-    assert.equal((await signup(sub({ ...release, consent: false }))).status, 400);
-    assert.equal((await signup(sub({ ...release, interests: [] }))).status, 400);
-    assert.equal((await signup(sub({ ...release, form: 'home' }))).status, 400);
+    assert.equal((await signup(sub(release))).status, 503);
     assert.deepEqual(kitCalls(), []);
-    const reader = sub({ ...release, first_name: 'Ignored by the release form' });
-    assert.equal((await signup(reader)).status, 200);
-    assert.equal((await signup(reader)).status, 200);
-    assert.equal(kitCalls().filter(c => c.startsWith('POST /forms/')).length, 1);
-    assert.ok(kitCalls().includes('POST /forms/80001/subscribers'));
-    assert.ok(kitCalls().includes('POST /tags/80002/subscribers'));
-    const entry = mocks.state.kit.subscribers.get(reader.email);
-    assert.equal(entry.fields.interests, 'dearyou_release');
-    assert.ok(!entry.first_name);
-
-    mocks.reset();
-    const existing = 'existing-reader@example.com';
-    mocks.state.kit.subscribers.set(existing, { id: 8, email_address: existing, state: 'active', fields: { interests: 'book_launch' }, tags: [{ id: 26496484 }] });
-    assert.equal((await signup(sub({ ...release, email: existing }))).status, 200);
-    assert.ok(kitCalls().every(c => c.startsWith('GET')), 'existing readers retain their preferences until they confirm');
-    assert.match(mocks.state.resend.sent[0].body.text, /DearYou release notifications/);
-    assert.equal(mocks.state.kit.subscribers.get(existing).fields.interests, 'book_launch');
   } finally { await app.stop(); }
 });
 test('[review #1] existing subscriber: nothing changes until the owner confirms by email; same answer as for a new address', async () => {

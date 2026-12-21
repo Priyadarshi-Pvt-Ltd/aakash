@@ -116,14 +116,20 @@ test('quotes have their own share images; articles and the developer side keep t
   assert.match(html['/book'], /og:type" content="book"/);
 });
 
-test('the app catalogue and DearYou pages ship with honest launch metadata and separate signup', () => {
+test('the app catalogue and DearYou pages ship with honest launch metadata and a live Google Play listing', () => {
   const product = html['/apps/dearyou'];
   assert.match(html['/'], /href="\/apps">Apps<\/a>/);
   assert.match(html['/apps'], /og-50-cent-apps\.jpg[\s\S]+href="\/apps\/dearyou"/);
+  assert.match(html['/apps'], /class="app-product-caption">A real screen from the DearYou Android app\.<\/figcaption>/);
   assert.match(html['/book'], /A little kindness beyond the book\.[\s\S]+href="\/apps\/dearyou"/);
-  assert.match(product, /og-dearyou\.jpg[\s\S]+Coming soon to Android/);
+  assert.match(product, /og-dearyou\.jpg[\s\S]+Available on Google Play/);
   assert.match(product, /\$0\.50[\s\S]+\$4\.99/);
-  assert.doesNotMatch(product, /play\.google\.com|data-signup="dearyou"/);
+  assert.match(product, /href="https:\/\/play\.google\.com\/store\/apps\/details\?id=com\.fiftycentapps\.dearyou"/);
+  assert.match(product, /View on Google Play/);
+  assert.doesNotMatch(product, /data-signup="dearyou"/);
+  const dearYou = JSON.parse(fs.readFileSync(path.join(ROOT, 'content/apps.json'), 'utf8')).products.find(p => p.slug === 'dearyou');
+  assert.equal(dearYou.status, 'available');
+  assert.equal(dearYou.playUrl, 'https://play.google.com/store/apps/details?id=com.fiftycentapps.dearyou');
   const app = ld(product)[0]['@graph'].find(n => n['@type'] === 'SoftwareApplication');
   assert.equal(app.operatingSystem, 'Android');
   for (const key of ['aggregateRating', 'datePublished', 'offers', 'downloadUrl']) assert.ok(!(key in app));
@@ -133,6 +139,21 @@ test('the app catalogue and DearYou pages ship with honest launch metadata and s
   for (const file of ['og-50-cent-apps.jpg', 'og-dearyou.jpg', 'dearyou-announcement.jpg', 'dearyou-qr.png', 'dearyou-qr-bookfair.png']) {
     assert.ok(fs.statSync(path.join(DIST, 'assets/img/apps', file)).size > 0, file);
   }
+});
+
+test('DearYou FAQ reflects its current release and privacy policy', () => {
+  const product = html['/apps/dearyou'];
+  assert.ok(product.includes('<summary>What is DearYou?</summary><p>DearYou is an Android wellbeing companion'));
+  assert.ok(product.includes('<summary>How will my private information be handled?</summary><p>The first Android release keeps your journal and memories on your device and does not use cloud AI. Read the published DearYou privacy policy for details.'));
+  assert.doesNotMatch(product, /planned Android wellbeing companion|launch privacy policy will describe|Supported languages will be confirmed closer to release/);
+});
+
+test('expired preference links direct readers to support without asking them to sign up again', () => {
+  const site = fs.readFileSync(path.join(DIST, 'assets/site.js'), 'utf8');
+  assert.ok(site.includes('That link has expired or is not valid. If you need help with your email preferences, contact author@aakashpriyadarshi.com.'));
+  assert.match(site, /var expired = 'That link has expired or is not valid\. If you need help with your email preferences, contact author@aakashpriyadarshi\.com\.';/);
+  assert.ok(site.includes('This address is no longer subscribed, so nothing was changed. If you need help with your email preferences, contact author@aakashpriyadarshi.com.'));
+  assert.doesNotMatch(site, /sign up again/i);
 });
 
 test('DearYou pages render the four supplied app screens with captions and accessible text', () => {
@@ -159,7 +180,7 @@ test('DearYou has a public privacy policy that describes the first Android relea
   assert.ok(routes.find(r => r.route === route && !r.noindex));
   assert.match(html['/apps/dearyou'], /href="\/apps\/dearyou\/privacy">Read the DearYou privacy policy</);
   assert.match(policy, /<h1>Privacy policy<\/h1>/);
-  assert.match(policy, /50 cent games/);
+  assert.match(policy, /50 Cent Apps/);
   assert.match(policy, /no cloud AI, in-app purchases/);
   assert.match(policy, /internet access, DearYou asks first/);
   assert.match(policy, /Settings → Your data[\s\S]+Export all my data[\s\S]+Delete all my data/);

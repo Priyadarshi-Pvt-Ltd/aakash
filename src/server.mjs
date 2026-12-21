@@ -21,6 +21,8 @@ const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const DIST_BASE = path.resolve(process.env.DIST_DIR || path.join(ROOT, 'dist'));
 let DIST = DIST_BASE; // switched to a freshly built sibling directory when a scheduled essay is published
 const site = JSON.parse(fs.readFileSync(path.join(ROOT, 'content/site.json'), 'utf8'));
+const APP_CATALOGUE = JSON.parse(fs.readFileSync(path.join(ROOT, 'content/apps.json'), 'utf8'));
+const DEARYOU_APP = APP_CATALOGUE.products.find(product => product.slug === 'dearyou');
 const PORT = Number(process.env.PORT || 8080);
 const IS_PROD = process.env.NODE_ENV === 'production';
 const env = (k, d = '') => process.env[k] ?? d;
@@ -51,7 +53,7 @@ const MAIL_TO = list(env('CONTACT_TO', 'author@aakashpriyadarshi.com'));
 let resendReady = false;
 
 const TS_SECRET = env('TURNSTILE_SECRET');
-const dearyouSignupReady = () => !!(KIT_KEY && resendReady && (!IS_PROD || TS_SECRET)
+const dearyouSignupReady = () => DEARYOU_APP?.status === 'coming-soon' && !!(KIT_KEY && resendReady && (!IS_PROD || TS_SECRET)
   && /^[1-9]\d*$/.test(DEARYOU_FORM) && DEARYOU_FORM !== KIT_FORM
   && /^[1-9]\d*$/.test(String(TAGS.dearyou_release ?? ''))
   && !Object.entries(TAGS).some(([topic, tag]) => topic !== 'dearyou_release' && Number(tag) === Number(TAGS.dearyou_release)));

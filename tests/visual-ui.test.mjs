@@ -519,6 +519,18 @@ test('apps navigation, product details, and FAQs work at mobile, tablet and desk
       if (await menu.isVisible()) await menu.click();
       await page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: 'Apps', exact: true }).click();
       await page.waitForURL('**/apps');
+      await page.evaluate(() => document.querySelector('.app-product-visual').scrollIntoView({ block: 'center' }));
+      await page.waitForFunction(() => {
+        const image = document.querySelector('.app-product-image');
+        return image?.complete && image.naturalWidth > 0;
+      });
+      const productImage = await page.locator('.app-product-image').evaluate(image => {
+        const rect = image.getBoundingClientRect();
+        return { fit: getComputedStyle(image).objectFit, ratio: rect.width / rect.height, sourceRatio: image.naturalWidth / image.naturalHeight };
+      });
+      assert.equal(productImage.fit, 'contain');
+      assert.equal(await page.locator('.app-product-caption').innerText(), 'A real screen from the DearYou Android app.');
+      assert.ok(Math.abs(productImage.ratio - productImage.sourceRatio) < 0.08, 'the catalogue shows the full portrait screen without cropping');
       await page.getByRole('link', { name: 'Explore DearYou' }).click();
       await page.waitForURL('**/apps/dearyou');
       const faq = page.getByText('Will it work on my Android lock screen?', { exact: true });
@@ -535,13 +547,15 @@ test('apps navigation, product details, and FAQs work at mobile, tablet and desk
       assert.ok(await page.locator('.app-back, .app-resource-links a').evaluateAll(links => links.every(link => link.getBoundingClientRect().height >= 24)));
       assert.equal(await page.locator('.app-device').first().evaluate(el => getComputedStyle(el).animationName), 'none');
       assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
-      assert.equal(await page.getByRole('link', { name: 'View on Google Play' }).count(), 0);
+      const storeLinks = page.getByRole('link', { name: 'View on Google Play' });
+      assert.equal(await storeLinks.count(), 2);
+      assert.ok(await storeLinks.evaluateAll(links => links.every(link => link.getAttribute('href') === 'https://play.google.com/store/apps/details?id=com.fiftycentapps.dearyou')));
       assert.deepEqual(errors, []);
     } finally { await ctx.close(); }
   }
 });
 
-test('DearYou release signup errors meet text contrast in both colour schemes', async () => {
+test('DearYou Google Play link remains available in light and dark colour schemes', async () => {
   const mocks = await startMocks();
   let app;
   try {
@@ -551,24 +565,14 @@ test('DearYou release signup errors meet text contrast in both colour schemes', 
     for (const colorScheme of ['light', 'dark']) {
       const page = await browser.newPage({ colorScheme, reducedMotion: 'reduce' });
       try {
-        await page.route(/challenges\.cloudflare\.com|cloudflareinsights\.com/, r => r.abort());
+        await page.route('https://challenges.cloudflare.com/**', r => r.abort());
+        await page.route('https://static.cloudflareinsights.com/**', r => r.abort());
         await page.goto(app.url + '/apps/dearyou');
-        const form = page.locator('[data-signup="dearyou"]');
-        await form.getByRole('textbox', { name: 'Email address' }).fill('invalid-email');
-        await form.getByRole('button', { name: 'Notify me' }).click();
-        await form.getByText('Please enter a valid email address.', { exact: true }).waitFor();
-        const status = form.getByRole('status');
-        const ratio = await status.evaluate(el => {
-          const luminance = rgb => {
-            const [red, green, blue] = rgb.match(/[\d.]+/g).map(value => Number(value) / 255)
-              .map(channel => channel <= 0.04045 ? channel / 12.92 : ((channel + 0.055) / 1.055) ** 2.4);
-            return red * 0.2126 + green * 0.7152 + blue * 0.0722;
-          };
-          const text = luminance(getComputedStyle(el).color);
-          const background = luminance(getComputedStyle(el.closest('.app-release')).backgroundColor);
-          return (Math.max(text, background) + 0.05) / (Math.min(text, background) + 0.05);
-        });
-        assert.ok(ratio >= 4.5, `${colorScheme} error text contrast: ${ratio.toFixed(2)}:1`);
+        const links = page.getByRole('link', { name: 'View on Google Play' });
+        assert.equal(await links.count(), 2);
+        assert.ok(await links.evaluateAll(items => items.every(link => link.getAttribute('href') === 'https://play.google.com/store/apps/details?id=com.fiftycentapps.dearyou')));
+        assert.equal(await page.locator('[data-signup="dearyou"]').count(), 0);
+        assert.equal(await page.getByRole('heading', { name: 'DearYou is available' }).count(), 1);
       } finally { await page.close(); }
     }
   } finally { await app?.stop(); await mocks.close(); }
