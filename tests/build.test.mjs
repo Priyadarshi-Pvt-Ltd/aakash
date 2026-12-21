@@ -27,7 +27,7 @@ test('every route is generated, plus 404, sitemap, robots, llms.txt and manifest
 test('book reader QR route shows a book-specific thank-you note', () => {
   const route = '/book/a-happy-man-who-didnt-cry/thank-you';
   assert.match(html[route], /<h1 class="h1">Thank you for reading\.<\/h1>/);
-  assert.match(html[route], /Thank you for spending time with <em>A Happy Man Who Didn't Cry<\/em>/);
+  assert.match(html[route], /Thank you for spending time with <em>A Happy Man Who Didn&#39;t Cry<\/em>/);
   const sitemap = fs.readFileSync(path.join(DIST, 'sitemap.xml'), 'utf8');
   assert.match(sitemap, /https:\/\/aakashpriyadarshi\.com\/book\/a-happy-man-who-didnt-cry\/thank-you/);
 });
