@@ -379,6 +379,18 @@ ${appPages.bookNote}
 ${newsletterBand('book')}`
 });
 
+const readerThankYouRoute = '/book/a-happy-man-who-didnt-cry/thank-you';
+const readerThankYouPage = page({
+  route: readerThankYouRoute, current: '/book', title: 'Thank you for reading — Aakash Priyadarshi',
+  desc: `A thank-you note for readers of ${B.title} by Aakash Priyadarshi.`,
+  jsonld: [websiteLD, personLD, webPage(readerThankYouRoute, 'Thank you for reading')],
+  body: `
+<section class="container" style="padding-top:88px;padding-bottom:96px"><div class="narrow prose">
+<p class="eyebrow">A note for readers</p>
+<h1 class="h1">Thank you for reading.</h1>
+<p class="lead">Thank you for spending time with <em>${esc(B.title)}</em>. I hope the story leaves you with something to carry forward, and a little more room for kindness.</p>
+</div></section>`
+});
 const timeline = [
   ['Childhood', 'Patna, Bihar', 'Growing up, I watched Satyamev Jayate and began questioning what society accepted as normal, including what it expected of men and women.'],
   ['2016', 'Where the story began', 'I joined Galgotias College to study Electronics and Instrumentation Engineering, and started writing what would become my first book.'],
@@ -1481,7 +1493,7 @@ const adminSignature = adminPage('/admin/signature', 'Email signature', `<sectio
 /* ---------------- write ---------------- */
 function writeAll() {
   fs.rmSync(OUT, { recursive: true, force: true });
-  const routes = [['/', home], ['/book', bookPage], ...appPages.routes, ['/about', aboutPage], ['/journey', journeyPage], ['/quotes', quotesPage], ...quotePages, ['/journal', journalPage], ['/read', readPage], ['/events', eventsPage], ['/press', pressPage], ['/privacy', privacyPage], ['/subscribed', subscribedPage], ['/preferences', preferencesPage], ['/contact', contactPage('author')], ['/developer', devPage], ['/developer/contact', contactPage('developer')], ...(researchPage ? [['/developer/research', researchPage]] : []), ...(mediaPage ? [['/developer/media', mediaPage]] : []), ...postPages, ...projectPages];
+  const routes = [['/', home], ['/book', bookPage], [readerThankYouRoute, readerThankYouPage], ...appPages.routes, ['/about', aboutPage], ['/journey', journeyPage], ['/quotes', quotesPage], ...quotePages, ['/journal', journalPage], ['/read', readPage], ['/events', eventsPage], ['/press', pressPage], ['/privacy', privacyPage], ['/subscribed', subscribedPage], ['/preferences', preferencesPage], ['/contact', contactPage('author')], ['/developer', devPage], ['/developer/contact', contactPage('developer')], ...(researchPage ? [['/developer/research', researchPage]] : []), ...(mediaPage ? [['/developer/media', mediaPage]] : []), ...postPages, ...projectPages];
   for (const [r, html] of routes) {
     const f = r === '/' ? path.join(OUT, 'index.html') : path.join(OUT, r, 'index.html');
     fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, html);
