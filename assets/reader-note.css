@@ -57,7 +57,7 @@
   .note-opening .lead{text-wrap:balance}
 }
 @media(scripting:none){
-  .reader-note [data-share],.note-updates form{display:none}
+  .reader-note [data-share]{display:none}
 }
 
 @media(prefers-reduced-motion:no-preference){

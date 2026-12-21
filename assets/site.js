@@ -496,6 +496,8 @@
         .catch(function () { say('error', 'Could not reach the server. Check your connection and try again.'); })
         .then(function () { form.classList.remove('is-loading'); btn.removeAttribute('aria-disabled'); ts.reset(); });
     });
+    // The subscription endpoint accepts JSON only. Wait for the handler before allowing input.
+    if (form.getAttribute('data-signup') === 'reader-updates') form.hidden = false;
   });
 
 

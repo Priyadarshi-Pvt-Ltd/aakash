@@ -257,6 +257,7 @@ a.card:hover{transform:translateY(-6px);border-color:var(--accent);box-shadow:0 
 .band-light .timeline li::before{background:#EDEAE3}.band-light .timeline p{color:#454857}.band-light .timeline .when{color:#9A5A12}
 /* forms */
 .signup{display:flex;flex-direction:column;gap:16px;width:100%;max-width:560px}
+.signup[hidden]{display:none}
 .signup .fields{display:flex;flex-wrap:wrap;gap:10px}
 .signup input[type=email],.signup input[type=text]{flex:1 1 220px;min-height:52px;padding:0 20px;border-radius:999px;border:1.5px solid transparent;font:inherit;background:var(--bg);color:var(--fg)}
 .signup input:focus{border-color:var(--accent);outline:none}

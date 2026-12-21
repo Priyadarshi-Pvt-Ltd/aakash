@@ -212,7 +212,8 @@ ${bare ? '' : footer(mode, bookCaption)}
 const INTERESTS = [['book_launch', 'Book launches'], ['author_updates', 'Author updates'], ['events', 'Events'], ['signed_copies', 'Signed copies'], ['technical_articles', 'Technical articles']];
 function signup({ id, choose = ['book_launch', 'author_updates', 'events'], checked = ['book_launch'], hidden = [], button = 'Notify me', names = false, consentText = "I agree to receive emails from Aakash Priyadarshi. You'll get a confirmation email first, and you can unsubscribe at any time." }) {
   const opts = INTERESTS.filter(([k]) => choose.includes(k)).map(([k, l]) => `<label class="check"><input type="checkbox" name="interest" value="${k}"${checked.includes(k) ? ' checked' : ''}> ${l}</label>`).join('');
-  return `<form class="signup" data-signup="${id}"${id === 'dearyou' || id === 'reader-updates' ? ' method="post" action="/api/subscribe"' : ''} novalidate>
+  const readerUpdates = id === 'reader-updates';
+  return `<form class="signup" data-signup="${id}"${id === 'dearyou' || readerUpdates ? ' method="post" action="/api/subscribe"' : ''}${readerUpdates ? ' hidden' : ''} novalidate>
 <div class="fields">
 ${names ? `<label class="sr-only" for="${id}-name">First name (optional)</label><input id="${id}-name" type="text" name="first_name" autocomplete="given-name" placeholder="First name (optional)" maxlength="60">` : ''}
 <label class="sr-only" for="${id}-email">Email address</label><input id="${id}-email" type="email" name="email" autocomplete="email" inputmode="email" placeholder="you@example.com" required maxlength="254">

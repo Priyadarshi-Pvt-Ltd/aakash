@@ -367,6 +367,35 @@ test('before launch, the /read "Notify me when it’s available" form subscribes
 });
 
 const readerNote = '/book/a-happy-man-who-didnt-cry/thank-you';
+test('reader signup is unavailable until the JSON submit handler is ready', async () => {
+  const ctx = await browser.newContext({ viewport: { width: 360, height: 800 } });
+  const page = await ctx.newPage();
+  const { promise, resolve } = Promise.withResolvers();
+  try {
+    await page.route(/challenges\.cloudflare\.com|cloudflareinsights\.com/, r => r.abort());
+    await page.route(/\/assets\/site\.js\?/, async route => { await promise; await route.continue(); });
+    await page.goto(srv.url + readerNote, { waitUntil: 'commit' });
+    const form = page.locator('[data-signup="reader-updates"]');
+    await form.waitFor({ state: 'attached' });
+    assert.ok(await form.isHidden());
+    resolve();
+    await form.waitFor({ state: 'visible' });
+    await form.locator('button').click();
+    assert.match(await form.locator('.form-status').innerText(), /valid email/);
+    assert.equal(page.url(), srv.url + readerNote);
+  } finally { resolve(); await ctx.close(); }
+});
+
+test('without JavaScript the reader sees subscription guidance instead of the form', async () => {
+  const { page, ctx } = await open(readerNote, { javaScriptEnabled: false });
+  try {
+    assert.ok(await page.locator('[data-signup="reader-updates"]').isHidden());
+    const guidance = page.locator('.note-updates noscript p');
+    assert.ok(await guidance.isVisible());
+    assert.equal(await guidance.innerText(), 'To subscribe, please enable JavaScript and reload this page.');
+  } finally { await ctx.close(); }
+});
+
 test('mobile reader shares the book and opts in to book launches only', async () => {
   mocks.reset();
   const { page, ctx, events, errors } = await open(readerNote + '?utm_source=printed', {
