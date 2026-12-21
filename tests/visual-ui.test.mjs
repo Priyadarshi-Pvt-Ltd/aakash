@@ -526,11 +526,21 @@ test('apps navigation, product details, and FAQs work at mobile, tablet and desk
       });
       const productImage = await page.locator('.app-product-image').evaluate(image => {
         const rect = image.getBoundingClientRect();
-        return { fit: getComputedStyle(image).objectFit, ratio: rect.width / rect.height, sourceRatio: image.naturalWidth / image.naturalHeight };
+        const frame = image.parentElement.getBoundingClientRect();
+        return {
+          fit: getComputedStyle(image).objectFit,
+          width: rect.width,
+          height: rect.height,
+          frameWidth: frame.width,
+          frameHeight: frame.height,
+          ratio: rect.width / rect.height,
+          sourceRatio: image.naturalWidth / image.naturalHeight
+        };
       });
       assert.equal(productImage.fit, 'contain');
       assert.equal(await page.locator('.app-product-caption').innerText(), 'A real screen from the DearYou Android app.');
-      assert.ok(Math.abs(productImage.ratio - productImage.sourceRatio) < 0.08, 'the catalogue shows the full portrait screen without cropping');
+      assert.ok(productImage.width <= productImage.frameWidth + 1 && productImage.height <= productImage.frameHeight + 1, `the complete screenshot fits inside its frame (image ${productImage.width}x${productImage.height}, frame ${productImage.frameWidth}x${productImage.frameHeight})`);
+      assert.ok(Math.abs(productImage.ratio - productImage.sourceRatio) < 0.08, 'the catalogue preserves the screenshot proportions');
       await page.getByRole('link', { name: 'Explore DearYou' }).click();
       await page.waitForURL('**/apps/dearyou');
       const faq = page.getByText('Will it work on my Android lock screen?', { exact: true });
