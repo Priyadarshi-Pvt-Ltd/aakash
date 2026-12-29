@@ -346,6 +346,29 @@ test('privacy policy describes the real services and the contact form', () => {
   for (const s of ['Resend', 'Kit', 'Turnstile', 'Cloudflare Web Analytics', 'Railway', 'contact form', 'double opt-in', 'unsubscribe', 'International processing', 'kit.com/privacy', 'resend.com/legal/privacy-policy', 'cloudflare.com/privacypolicy', 'railway.com/legal/privacy']) assert.ok(p.includes(s), s);
 });
 
+test('privacy policy describes optional Analytics cookies only when GA4 is configured', () => {
+  const enabled = html['/privacy'];
+  assert.match(enabled, /Google Analytics cookies are set only after you allow Analytics/);
+  assert.match(enabled, /ap-ga-consent/);
+  assert.doesNotMatch(enabled, /No tracking cookies are set by this site/);
+
+  const sitePath = path.join(ROOT, 'content/site.json');
+  const original = fs.readFileSync(sitePath);
+  const out = fs.mkdtempSync(path.join(os.tmpdir(), 'aakash-ga-disabled-'));
+  try {
+    const config = JSON.parse(original.toString('utf8'));
+    config.analytics.ga4Id = '';
+    fs.writeFileSync(sitePath, JSON.stringify(config, null, 2) + '\n');
+    build({ DIST_DIR: out });
+    const disabled = fs.readFileSync(path.join(out, 'privacy/index.html'), 'utf8');
+    assert.match(disabled, /No tracking cookies are set by this site/);
+    assert.doesNotMatch(disabled, /Google Analytics cookies are set only after you allow Analytics/);
+  } finally {
+    fs.writeFileSync(sitePath, original);
+    fs.rmSync(out, { recursive: true, force: true });
+  }
+});
+
 test('self-hosted fonts only: no Google Fonts requests', () => {
   for (const h of Object.values(html)) assert.doesNotMatch(h, /fonts\.(googleapis|gstatic)\.com/);
   assert.ok(fs.existsSync(path.join(DIST, 'assets/fonts/fraunces.woff2')));
