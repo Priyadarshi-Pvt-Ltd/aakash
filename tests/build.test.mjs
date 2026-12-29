@@ -262,7 +262,7 @@ test('the release note is on both book entry points and the New Year assets load
   }
   const active = book.releaseDateISO === '2027-01-05';
   for (const [route, page] of Object.entries(html)) {
-    assert.equal(page.includes('data-new-year='), route === '/' && active, route);
+    assert.equal(page.includes(' data-new-year>'), route === '/' && active, route);
     assert.equal(page.includes('/assets/new-year.js?'), route === '/' && active, route);
   }
 });

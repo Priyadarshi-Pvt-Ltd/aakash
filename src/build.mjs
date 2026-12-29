@@ -289,7 +289,7 @@ ${signup({ id, names: true })}
 const releaseUpdate = B.launchConfirmed !== true && B.releaseUpdate
   ? `<p class="release-update">${esc(B.releaseUpdate)}</p>` : '';
 const newYearAnnouncement = newYearActive ? `
-<aside class="release-new-year" aria-label="New Year book announcement" data-new-year="${esc(B.releaseDateISO)}"${B.launchConfirmed === true ? ' data-launched' : ''} hidden>
+<aside class="release-new-year" aria-label="New Year book announcement" data-new-year>
   <div class="new-year-sky" aria-hidden="true">
     <div class="new-year-stars"></div>
     <i class="new-year-firework"></i><i class="new-year-firework"></i>
@@ -301,16 +301,20 @@ const newYearAnnouncement = newYearActive ? `
         <p class="new-year-greeting" tabindex="-1">A new year. A new chapter.</p>
         <p class="new-year-title">${esc(B.title)}</p>
         ${B.launchConfirmed === true ? '<p class="new-year-date">Out today</p>' : `<p class="new-year-date"><span>${B.releaseConfirmed ? 'Releasing' : 'Expected'}</span> <time datetime="${esc(B.releaseDateISO)}">${esc(B.releaseDisplay)}</time></p>`}
-        <p class="new-year-countdown" hidden></p>
+        <p class="new-year-countdown"></p>
       </div>
     </div>
     <div class="new-year-cover" aria-hidden="true">${pic('book-cover', '', { w: 640, h: 965, eager: true })}</div>
   </div>
   <button class="new-year-skip" type="button" hidden>Skip animation</button>
 </aside>` : '';
+// Set the seasonal layout before the browser parses the homepage hero.
+const newYearHead = newYearActive ? `
+<script src="/assets/new-year.js?v=${av('new-year.js')}" data-launch-date="${esc(B.releaseDateISO)}"${B.launchConfirmed === true ? ' data-launched' : ''}></script>
+<link rel="stylesheet" href="/assets/new-year.css?v=${av('new-year.css')}">` : '';
 
 const home = page({
-  route: '/', current: '/', head: preloadImg('book-cover') + (newYearActive ? `<link rel="stylesheet" href="/assets/new-year.css?v=${av('new-year.css')}">${script('new-year.js')}` : ''),
+  route: '/', current: '/', head: preloadImg('book-cover') + newYearHead,
   title: `Aakash Priyadarshi — author of ${B.title}`,
   desc: `${B.title}, the debut novella by Aakash Priyadarshi. ${B.subtitleLine} ${REL}.`,
   jsonld: [websiteLD, personLD, bookLD, webPage('/', `Aakash Priyadarshi — author of ${B.title}`, { about: { '@id': BOOK_ID } }), faqLD],

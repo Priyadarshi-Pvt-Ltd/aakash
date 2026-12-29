@@ -100,7 +100,8 @@ test('a visitor who scrolls past the New Year animation can keep reading immedia
   try {
     const page = await ctx.newPage();
     await page.route(/challenges\.cloudflare\.com|cloudflareinsights\.com/, r => r.abort());
-    await page.clock.setFixedTime(new Date('2027-01-02T12:00:00Z'));
+    await page.clock.install({ time: new Date('2027-01-02T11:59:00Z') });
+    await page.clock.pauseAt(new Date('2027-01-02T12:00:00Z'));
     await page.goto(srv.url);
     const announcement = page.locator('[data-new-year]');
     if (BOOK.releaseDateISO !== '2027-01-05') {
@@ -113,9 +114,90 @@ test('a visitor who scrolls past the New Year animation can keep reading immedia
     }
     assert.ok(await announcement.locator('.new-year-skip').isVisible());
     assert.ok(await announcement.evaluate(el => !el.classList.contains('new-year-turning')));
-    await page.evaluate(() => scrollTo({ top: 280, behavior: 'instant' }));
-    await announcement.locator('.new-year-skip').waitFor({ state: 'hidden' });
+    await page.evaluate(() => {
+      scrollTo({ top: 280, behavior: 'instant' });
+      dispatchEvent(new Event('scroll'));
+    });
+    assert.ok(await announcement.locator('.new-year-skip').isHidden());
     assert.equal(await page.evaluate(() => Math.round(scrollY)), 280);
+  } finally { await ctx.close(); }
+});
+
+test('an open New Year announcement updates at midnight and retires the next day', async () => {
+  const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, timezoneId: 'Asia/Kolkata', reducedMotion: 'reduce' });
+  try {
+    const page = await ctx.newPage();
+    await page.route(/challenges\.cloudflare\.com|cloudflareinsights\.com/, r => r.abort());
+    await page.clock.install({ time: new Date('2027-01-04T18:28:55Z') });
+    await page.clock.pauseAt(new Date('2027-01-04T18:29:55Z')); // Jan 4, 23:59:55 in India
+    await page.goto(srv.url);
+    const announcement = page.locator('[data-new-year]');
+    if (BOOK.releaseDateISO !== '2027-01-05') {
+      assert.equal(await announcement.count(), 0);
+      return;
+    }
+    const countdown = announcement.locator('.new-year-countdown');
+    if (!BOOK.launchConfirmed) assert.equal(await countdown.innerText(), '1 day to go');
+    await page.clock.runFor(6000);
+    assert.ok(await announcement.isVisible());
+    assert.ok(await countdown.isHidden());
+    await page.clock.fastForward(24 * 60 * 60 * 1000);
+    assert.ok(await announcement.isHidden());
+    assert.ok(await page.locator('#home .eyebrow').first().isVisible());
+  } finally { await ctx.close(); }
+});
+
+test('the New Year layout is chosen before the homepage hero is parsed', async () => {
+  const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, reducedMotion: 'reduce' });
+  const scriptRequested = Promise.withResolvers();
+  const releaseScript = Promise.withResolvers();
+  try {
+    const page = await ctx.newPage();
+    await page.route(/challenges\.cloudflare\.com|cloudflareinsights\.com/, r => r.abort());
+    await page.route(/\/assets\/new-year\.js\?/, async route => {
+      scriptRequested.resolve();
+      await releaseScript.promise;
+      await route.continue();
+    });
+    await page.clock.setFixedTime(new Date('2027-01-02T12:00:00Z'));
+    await page.goto(srv.url, { waitUntil: 'commit' });
+    if (BOOK.releaseDateISO !== '2027-01-05') {
+      assert.equal(await page.locator('[data-new-year]').count(), 0);
+      return;
+    }
+    await scriptRequested.promise;
+    assert.equal(await page.locator('#home').count(), 0);
+    releaseScript.resolve();
+    await page.waitForLoadState('load');
+    assert.equal(await page.locator('[data-new-year]').isVisible(), !BOOK.launchConfirmed);
+  } finally {
+    releaseScript.resolve();
+    await ctx.close();
+  }
+});
+
+test('the announcement stays static when the New Year session marker cannot be saved', async () => {
+  const ctx = await browser.newContext({ viewport: { width: 390, height: 844 } });
+  try {
+    const page = await ctx.newPage();
+    await page.route(/challenges\.cloudflare\.com|cloudflareinsights\.com/, r => r.abort());
+    await page.addInitScript(() => {
+      const originalSet = Storage.prototype.setItem;
+      Storage.prototype.setItem = function (key, value) {
+        if (key === 'ap-new-year-2027') throw new DOMException('Storage blocked', 'SecurityError');
+        return originalSet.call(this, key, value);
+      };
+    });
+    await page.clock.setFixedTime(new Date('2027-01-02T12:00:00Z'));
+    await page.goto(srv.url);
+    const announcement = page.locator('[data-new-year]');
+    if (BOOK.releaseDateISO !== '2027-01-05') {
+      assert.equal(await announcement.count(), 0);
+      return;
+    }
+    assert.equal(await announcement.isVisible(), !BOOK.launchConfirmed);
+    assert.ok(await announcement.locator('.new-year-skip').isHidden());
+    assert.ok(await announcement.evaluate(el => !el.classList.contains('new-year-playing')));
   } finally { await ctx.close(); }
 });
 

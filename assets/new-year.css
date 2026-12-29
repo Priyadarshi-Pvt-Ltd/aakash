@@ -1,4 +1,5 @@
 .release-new-year {
+  display: none;
   position: relative;
   isolation: isolate;
   overflow: hidden;
@@ -12,8 +13,9 @@
   box-shadow: 0 20px 55px #0d0e15b3;
 }
 
-.release-new-year:not([hidden]) + .eyebrow { display: none; }
-.hero-sec:has(.release-new-year:not([hidden])) h1 { font-size: clamp(38px, 5vw, 68px); }
+[data-new-year-state] .release-new-year { display: block; }
+[data-new-year-state] .release-new-year + .eyebrow { display: none; }
+[data-new-year-state] .hero-sec h1 { font-size: clamp(38px, 5vw, 68px); }
 .new-year-content {
   position: relative;
   display: grid;
@@ -67,7 +69,8 @@
   border-radius: 100%;
   transform-origin: left;
 }
-.new-year-countdown { margin: 13px 0 0; color: #f4cfb2; font-size: .8125rem; }
+.new-year-countdown { display: none; margin: 13px 0 0; color: #f4cfb2; font-size: .8125rem; line-height: 1.5; }
+[data-new-year-state="countdown"] .new-year-countdown { display: block; min-height: 1.5em; }
 .new-year-cover {
   position: relative;
   width: clamp(70px, 10vw, 122px);
@@ -137,7 +140,7 @@
 .new-year-skip:focus-visible { outline: 2px solid #ffdc9e; outline-offset: 1px; }
 
 @media (max-width: 600px) {
-  .hero-sec:has(.release-new-year:not([hidden])) { padding-top: 26px; }
+  [data-new-year-state] .hero-sec { padding-top: 26px; }
   .new-year-greeting { max-width: 14ch; }
 }
 @media (min-width: 1024px) {

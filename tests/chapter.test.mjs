@@ -90,7 +90,7 @@ test('launch-day styling requires official launch confirmation', () => {
   const v = variant(b => { preLaunch(b); b.launchConfirmed = true; b.releaseDateISO = '2027-01-05'; });
   try {
     assert.ok(v.ok, v.stderr);
-    assert.match(v.read('/'), /data-new-year="2027-01-05" data-launched hidden/);
+    assert.match(v.read('/'), /data-launch-date="2027-01-05" data-launched/);
     assert.match(v.read('/'), /class="new-year-date">Out today/);
     assert.match(v.read('/read'), /Read the first chapter for free on launch day./);
   } finally { v.cleanup(); }
