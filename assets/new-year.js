@@ -81,7 +81,10 @@
 
     control.addEventListener('click', () => {
       if (timer !== undefined) finish();
-      else if (canPlay()) play();
+      else if (canPlay()) {
+        void announcement.offsetWidth;
+        play();
+      }
     });
     onDayChange = syncControl;
     motion.addEventListener('change', syncControl);

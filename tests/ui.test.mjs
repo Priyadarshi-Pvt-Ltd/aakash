@@ -75,6 +75,50 @@ test('the New Year page turns on phones, can be skipped and can be replayed', as
   } finally { await ctx.close(); }
 });
 
+test('the second New Year firework stays inside the card at phone and tablet widths', async () => {
+  const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, reducedMotion: 'reduce', timezoneId: 'Asia/Kolkata' });
+  const page = await ctx.newPage();
+  try {
+    await page.route(/challenges\.cloudflare\.com|cloudflareinsights\.com/, r => r.abort());
+    await page.clock.setFixedTime(new Date('2027-01-02T12:00:00Z'));
+    await page.goto(srv.url);
+    const announcement = page.locator('[data-new-year]');
+    if (BOOK.releaseDateISO !== '2027-01-05' || BOOK.launchConfirmed) return;
+    for (const width of [390, 768, 1023]) {
+      await page.setViewportSize({ width, height: 844 });
+      const bounds = await announcement.evaluate(el => {
+        const card = el.getBoundingClientRect();
+        const firework = el.querySelector('.new-year-firework + .new-year-firework').getBoundingClientRect();
+        return { cardLeft: card.left, cardRight: card.right, fireworkLeft: firework.left, fireworkRight: firework.right };
+      });
+      assert.ok(bounds.fireworkLeft >= bounds.cardLeft + 2, width + 'px viewport: left burst inset');
+      assert.ok(bounds.fireworkRight <= bounds.cardRight - 2, width + 'px viewport: right burst inset');
+    }
+  } finally { await ctx.close(); }
+});
+
+test('rapid Skip and Replay clicks restart the page turn from the beginning', async () => {
+  const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, timezoneId: 'Asia/Kolkata' });
+  const page = await ctx.newPage();
+  try {
+    await page.route(/challenges\.cloudflare\.com|cloudflareinsights\.com/, r => r.abort());
+    await page.clock.install({ time: new Date('2026-12-31T15:59:00Z') });
+    await page.clock.pauseAt(new Date('2026-12-31T16:00:00Z'));
+    await page.goto(srv.url);
+    const announcement = page.locator('[data-new-year]');
+    if (BOOK.releaseDateISO !== '2027-01-05' || BOOK.launchConfirmed) return;
+    await page.clock.fastForward(700);
+    await page.evaluate(() => {
+      const control = document.querySelector('.new-year-control');
+      control.click();
+      control.click();
+    });
+    const turnTime = await announcement.evaluate(el => el.getAnimations({ subtree: true }).find(animation => animation.animationName === 'new-year-page')?.currentTime);
+    assert.notEqual(turnTime, undefined);
+    assert.ok(turnTime < 100, 'replayed page turn began at ' + turnTime + 'ms');
+  } finally { await ctx.close(); }
+});
+
 test('New Year countdown follows the visitor’s calendar and ends after January 5', async () => {
   const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, reducedMotion: 'reduce', timezoneId: 'Asia/Kolkata' });
   const page = await ctx.newPage();
