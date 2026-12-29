@@ -765,6 +765,7 @@ details.faq p{margin:14px 0 0;color:var(--muted)}
 
 /* ===== Home hero: the book opens as you scroll ===== */
 .hero-sec{padding-top:88px;padding-bottom:80px}
+.release-update{max-width:55ch;margin:0;padding-left:14px;border-left:2px solid var(--accent);color:var(--muted);font-size:.875rem;line-height:1.65}
 .hero-pin{--pinned:0}
 @media (scripting:enabled) and (prefers-reduced-motion:no-preference) and (min-width:900px) and (min-height:620px){
   .hero-pin{--pinned:1;height:calc(100svh + 95svh)}

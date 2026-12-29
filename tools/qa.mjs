@@ -24,6 +24,7 @@ for (const w of WIDTHS) {
   for (const [name, p] of Object.entries(PAGES)) {
     const page = await ctx.newPage();
     await page.route(/challenges\.cloudflare\.com|cloudflareinsights\.com/, r => r.abort());
+    if (name === 'home') await page.clock.setFixedTime(new Date('2027-01-02T12:00:00Z'));
     await page.goto(srv.url + p, { waitUntil: 'networkidle' });
     // scroll through so scroll-triggered reveals run, then return to the top
     const h = await page.evaluate(() => document.documentElement.scrollHeight);

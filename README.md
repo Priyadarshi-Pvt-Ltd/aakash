@@ -17,7 +17,7 @@ via the Dockerfile, behind Cloudflare. `package.json` devDependencies are only f
 
 | What | Where |
 | --- | --- |
-| Release wording | `content/site.json` → `book.releaseDisplay`; keep `releaseConfirmed: false` for an estimate. Set `true` and fill `releaseDateISO` once the date is official. |
+| Release wording | `content/site.json` → `book.releaseDisplay` and `book.releaseDateISO`. Keep `releaseConfirmed: false` for an estimate. `book.releaseUpdate` optionally adds a pre-launch note to the homepage and book page. The January 2027 homepage artwork ends after 5 January in the visitor’s timezone. |
 | Reader QR page | Keep `/book/a-happy-man-who-didnt-cry/thank-you` stable for printed copies. Set `book.reviewUrl` to this edition’s HTTPS review link. The request appears only with that link and the author’s explicit launch confirmation (`book.launchConfirmed`). |
 | ISBN, price, formats, retailer links, trailer, reviews, media kit, book club guide | `content/site.json` → `book` |
 | **First chapter (launch day only)** | Clever Fox allows Chapter One only after the official launch. It goes live only when **both** `book.launchConfirmed` and `book.excerpt.enabled` are `true` (the build fails if `excerpt.enabled` is on without `launchConfirmed`; dates never enable it). The text lives in `content/excerpt/excerpt.md`. Until then `/read` and the book page say "Read the first chapter for free on launch day." with a *Notify me when it's available* form (Kit, Book launches topic), and `/read` is noindex and out of the sitemap. Once live, the chapter is public in the same reader (themes, font size, progress), listed in the sitemap, and ends with a button for every retailer in `book.retailers` that has a URL. See the launch-day steps in docs/OPERATIONS.md. |

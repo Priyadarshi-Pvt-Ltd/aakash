@@ -20,6 +20,7 @@ const TODAY = new Date().toISOString().slice(0, 10);
 // Release wording: until the date is confirmed, always say "Expected …".
 const REL = B.releaseConfirmed ? B.releaseDisplay : `Expected ${B.releaseDisplay.replace(/^Mid-/, 'mid-')}`;
 const REL_SHORT = B.releaseConfirmed ? B.releaseDisplay : `expected ${B.releaseDisplay.replace(/^Mid-/, 'mid-')}`;
+const newYearActive = B.releaseDateISO === '2027-01-05';
 const ASSET_V = crypto.createHash('sha1').update(fs.readFileSync(path.join(ROOT, 'assets/site.css')) + fs.readFileSync(path.join(ROOT, 'assets/site.js'))).digest('hex').slice(0, 8);
 
 /* ---------------- helpers ---------------- */
@@ -285,14 +286,44 @@ const newsletterBand = (id = 'home') => `<section id="newsletter" class="section
 ${signup({ id, names: true })}
 </div></div></section>`;
 
+const releaseUpdate = B.launchConfirmed !== true && B.releaseUpdate
+  ? `<p class="release-update">${esc(B.releaseUpdate)}</p>` : '';
+const newYearAnnouncement = newYearActive ? `
+<aside class="release-new-year" aria-label="New Year book announcement" data-new-year>
+  <div class="new-year-sky" aria-hidden="true">
+    <div class="new-year-stars"></div>
+    <i class="new-year-firework"></i><i class="new-year-firework"></i>
+  </div>
+  <div class="new-year-content">
+    <div class="new-year-words">
+      <div class="new-year-number" aria-hidden="true">202<span class="new-year-leaf"><span>7</span><span class="new-year-old-digit">6</span></span></div>
+      <div class="new-year-details">
+        <p class="new-year-greeting" tabindex="-1">A new year. A new chapter.</p>
+        <p class="new-year-title">${esc(B.title)}</p>
+        ${B.launchConfirmed === true ? '<p class="new-year-date">Out today</p>' : `<p class="new-year-date"><span>${B.releaseConfirmed ? 'Releasing' : 'Expected'}</span> <time datetime="${esc(B.releaseDateISO)}">${esc(B.releaseDisplay)}</time></p>`}
+        <p class="new-year-countdown"></p>
+      </div>
+    </div>
+    <div class="new-year-cover" aria-hidden="true">${pic('book-cover', '', { w: 640, h: 965, eager: true })}</div>
+  </div>
+  <button class="new-year-skip" type="button" hidden>Skip animation</button>
+</aside>` : '';
+// Set the seasonal layout before the browser parses the homepage hero.
+const newYearHead = newYearActive ? `
+<script src="/assets/new-year.js?v=${av('new-year.js')}" data-launch-date="${esc(B.releaseDateISO)}"${B.launchConfirmed === true ? ' data-launched' : ''}></script>
+<link rel="stylesheet" href="/assets/new-year.css?v=${av('new-year.css')}">` : '';
+
 const home = page({
-  route: '/', current: '/', head: preloadImg('book-cover'), title: `Aakash Priyadarshi — author of ${B.title}`,
+  route: '/', current: '/', head: preloadImg('book-cover') + newYearHead,
+  title: `Aakash Priyadarshi — author of ${B.title}`,
   desc: `${B.title}, the debut novella by Aakash Priyadarshi. ${B.subtitleLine} ${REL}.`,
   jsonld: [websiteLD, personLD, bookLD, webPage('/', `Aakash Priyadarshi — author of ${B.title}`, { about: { '@id': BOOK_ID } }), faqLD],
   body: `
 <div class="hero-pin" data-hero-pin><section id="home" class="container hero-sec"><div class="split">
 <div class="stack">
+${newYearAnnouncement}
 <p class="eyebrow in">Debut novella · <span style="white-space:nowrap">${esc(REL)}</span></p>
+${releaseUpdate}
 <h1 class="h1">${words('What we carry, and never let anyone see.', { load: true, hi: [4, 5, 6, 7], italic: true })}</h1>
 <p class="lead in d5" style="max-width:500px">I spend my days building AI systems and my nights writing fiction. My first book is a novella about silence, love, and the courage to heal.</p>
 <div class="row in d6"><a class="btn btn-primary" href="/book">Discover the book</a><a class="btn btn-ghost" href="#newsletter">Notify me at launch</a></div>
@@ -353,6 +384,7 @@ const bookPage = page({
 <div><dt>Publisher</dt><dd>${esc(B.publisher)}</dd></div>
 ${B.isbn ? `<div><dt>ISBN</dt><dd>${esc(B.isbn)}</dd></div>` : ''}${B.price ? `<div><dt>Price</dt><dd>${esc(B.price)}</dd></div>` : ''}${B.formats.length ? `<div><dt>Formats</dt><dd>${esc(B.formats.join(', '))}</dd></div>` : ''}
 </dl>
+${releaseUpdate}
 <div class="row in d6">${retailerButtons()}</div>
 </div></div></section>
 ${marqueeFacts()}
