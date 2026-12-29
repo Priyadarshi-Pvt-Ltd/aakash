@@ -85,6 +85,17 @@ plans, so this workflow is followed by convention, by CodeRabbit's checks and by
   2. Deploy logs show `start` with no `server_error`, `turnstile_blocked_config` or `scheduled_publish_failed`.
   3. Open the changed pages on the live site (and `/healthz`).
 
+### Book launch analytics
+
+The GA4 web stream ID is public and goes in `analytics.ga4Id` in `content/site.json`. Clear it to disable GA4. In
+the stream settings, turn off Enhanced Measurement for this stream so the site controls which interactions it sends
+and avoids duplicate clicks and form events. The site loads the Google tag only after opt-in on public pages and keeps
+it off private pages and the privacy settings page. It sends one `page_view` per tracked page, plus `excerpt_cta`,
+`excerpt_open`, `excerpt_progress`, `excerpt_end_cta`, `generate_lead` and `retailer_click` when those actions occur.
+Mark `generate_lead` and `excerpt_open` as key events in GA4 and check Realtime after going live. `generate_lead`
+counts newsletter requests accepted by the site. Check Kit separately for confirmed subscribers. Retailer sales are
+reported by the retailers. Use `utm_source=kit&utm_medium=email&utm_campaign=chapter_one` in the launch email link.
+
 ## 4. Testing
 
 | Command | What it covers |

@@ -5,11 +5,15 @@
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
+import fs from 'node:fs';
+import path from 'node:path';
 import { once } from 'node:events';
 import { chromium } from 'playwright';
-import { startMocks, startServer, build } from './helpers.mjs';
+import { startMocks, startServer, build, ROOT } from './helpers.mjs';
+import { ga4IdOf } from '../src/analytics.mjs';
 
 const ORIGIN = 'https://aakashpriyadarshi.com';
+const GA_ID = ga4IdOf(JSON.parse(fs.readFileSync(path.join(ROOT, 'content/site.json'), 'utf8')).analytics);
 let mocks, srv, browser;
 
 before(async () => {
@@ -26,13 +30,16 @@ after(async () => { await browser?.close(); await srv?.stop(); await mocks?.clos
 
 async function open(pathname, viewport = { width: 1280, height: 860 }) {
   const ctx = await browser.newContext({ viewport }); // bypassCSP stays false (the default)
-  const violations = [], errors = [], headers = {};
+  const violations = [], errors = [], headers = {}, analyticsRequests = [];
   await ctx.addInitScript(() => {
     window.__csp = [];
     document.addEventListener('securitypolicyviolation', e => window.__csp.push(`${e.violatedDirective} ${e.blockedURI}`));
   });
   // Third parties (Turnstile, Cloudflare beacon) are allowed by the CSP; abort them so the test is hermetic.
-  await ctx.route(url => !url.href.startsWith(ORIGIN), r => r.abort());
+  await ctx.route(url => !url.href.startsWith(ORIGIN), r => {
+    if (r.request().url().startsWith('https://www.googletagmanager.com/gtag/js?')) analyticsRequests.push(r.request().url());
+    return r.abort();
+  });
   await ctx.route(url => url.href.startsWith(ORIGIN), async route => {
     const req = route.request();
     const u = new URL(req.url());
@@ -50,8 +57,52 @@ async function open(pathname, viewport = { width: 1280, height: 860 }) {
   page.on('console', m => { if (/Content Security Policy|Refused to/i.test(m.text())) violations.push(m.text()); });
   const resp = await page.goto(ORIGIN + pathname, { waitUntil: 'load' });
   await page.waitForTimeout(400);
-  return { page, ctx, resp, headers, errors, violations: async () => [...violations, ...await page.evaluate(() => window.__csp)] };
+  return { page, ctx, resp, headers, errors, analyticsRequests, violations: async () => [...violations, ...await page.evaluate(() => window.__csp)] };
 }
+
+test('GA4 loads after opt-in only, scopes events to the book funnel, and respects withdrawal', { skip: !GA_ID }, async () => {
+  const { page, ctx, analyticsRequests, violations } = await open('/book', { width: 390, height: 800 });
+  try {
+    assert.deepEqual(analyticsRequests, []);
+    await page.getByRole('button', { name: 'Decline analytics' }).click();
+    assert.ok(await page.locator('[data-ga-choice]').isHidden());
+    await page.reload();
+    assert.ok(await page.locator('[data-ga-choice]').isHidden());
+    assert.deepEqual(analyticsRequests, []);
+
+    await page.goto(ORIGIN + '/privacy#analytics-settings');
+    await page.getByRole('button', { name: 'Allow analytics' }).click();
+    assert.equal(await page.locator('[data-ga-status]').textContent(), 'Google Analytics is allowed.');
+    assert.deepEqual(analyticsRequests, [], 'the settings page never loads the Google tag');
+
+    await page.goto(ORIGIN + '/read?utm_source=kit&utm_medium=email&utm_campaign=chapter_one&token=private&extra=reader@example.com');
+    assert.deepEqual(analyticsRequests, ['https://www.googletagmanager.com/gtag/js?id=' + GA_ID]);
+    const events = await page.evaluate(() => {
+      apGaEvent('signup_success', { email: 'reader@example.com', state: 'pending' });
+      apGaEvent('retailer_click', { label: 'Amazon', href: 'https://example.com/?token=private' });
+      apGaEvent('excerpt_progress', { percent: 50 });
+      apGaEvent('excerpt_progress', { percent: 'reader@example.com' });
+      apGaEvent('contact_success', { email: 'reader@example.com' });
+      return dataLayer.map(args => Array.from(args)).filter(args => args[0] === 'event');
+    });
+    const names = events.map(e => e[1]);
+    assert.deepEqual(names, ['page_view', 'excerpt_open', 'generate_lead', 'retailer_click', 'excerpt_progress']);
+    assert.equal(events[0][2].page_location, ORIGIN + '/read?utm_source=kit&utm_medium=email&utm_campaign=chapter_one');
+    assert.deepEqual(events[2][2], { lead_type: 'newsletter' });
+    assert.deepEqual(events[3][2], { retailer: 'amazon' });
+    assert.deepEqual(events[4][2], { percent: 50 });
+    assert.doesNotMatch(JSON.stringify(events), /reader@example\.com|token=private/);
+    assert.deepEqual(await violations(), []);
+
+    await page.goto(ORIGIN + '/preferences?token=private');
+    assert.equal(await page.locator('[data-ga-id]').count(), 0);
+    await page.goto(ORIGIN + '/privacy#analytics-settings');
+    await page.getByRole('button', { name: 'Decline analytics' }).click();
+    await page.goto(ORIGIN + '/read');
+    assert.equal(analyticsRequests.length, 1);
+    assert.equal(await page.evaluate(() => typeof window.gtag), 'undefined');
+  } finally { await ctx.close(); }
+});
 
 test('CSP: production headers are sent and enforced (not bypassed)', async () => {
   const { ctx, headers, violations } = await open('/');

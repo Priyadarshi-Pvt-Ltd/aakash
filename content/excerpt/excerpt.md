@@ -1,4 +1,3 @@
-
 Aarav was eight years old, and like most eight-year-old boys, his world was still small enough to fit inside a toy car.
 
 That afternoon, the living room was not a living room for him.
@@ -73,7 +72,7 @@ The words came like an order, not just to stop crying, but to stop feeling.
 
 Aarav tried to stop.
 
-He really tried.
+He really tried. He pressed both hands over his mouth, trying to silence the sounds coming out of it. But every time he thought he had stopped, another sob slipped out.
 
 But tears are strange. They do not always listen to orders.
 
@@ -207,7 +206,7 @@ His father was quiet for a few seconds.
 
 Then he said, “Yes.”
 
-“You also?”
+“Do you?”
 
 His father looked away for a moment.
 
@@ -261,7 +260,7 @@ His father smiled.
 
 “A little like a magician. He could solve anyone’s problem in minutes. He could explain things to people. Make them laugh. Give them hope.”
 
-Aarav’s eyes became curious.
+Aarav’s eyes widened with curiosity.
 
 “What was his name?”
 
@@ -321,7 +320,7 @@ His father’s smile changed.
 
 Dad looked at Aarav.
 
-“Slowly, we went from strangers to friends. Then from friends to family. In the morning we went to college, and in the evening we sat in our hostel room and shared whatever pain we had. Who was missing home. Who got punished by a professor. Who had not finished an assignment. And who was still not getting a girlfriend.”
+“Slowly, we went from strangers to friends. Then from friends to family. In the morning, we went to college, and in the evening, we sat in our hostel room and shared whatever pain we had. Who was missing home. Who got punished by a professor. Who had not finished an assignment. And who was still not getting a girlfriend.”
 
 Aarav giggled.
 
@@ -341,7 +340,7 @@ Then he continued.
 
 “Revenge?”
 
-“Yes. Everyone was saying, we will show them that we are also men. We are not afraid.”
+“Yes. Everyone was saying that we would show them that we were also men. We were not afraid.”
 
 Aarav listened carefully.
 
@@ -399,7 +398,7 @@ Aarav became quiet.
 
 His father let the line sit for a moment.
 
-Then he said, “That day, Aayan taught us something very simple. Revenge does not prove manhood. Sometimes the strongest person is not the one who can hit back. Sometimes the strongest person is the one who can hit back, but still chooses not to.”
+Then he said, “That day, Aayan taught us something very simple. Revenge does not prove manhood. Sometimes the strongest person is not the one who can hit back. Sometimes the strongest person is the one who can hit back but still chooses not to.”
 
 Aarav looked down at his small hands.
 
@@ -489,7 +488,7 @@ Because he showed us that you can stand up without becoming cruel.
 
 You can answer insult with intelligence.
 
-You can make people laugh and still make them ashamed.
+You can make people laugh and still make them feel ashamed.
 
 You can win without turning into the thing you are fighting.
 
@@ -534,4 +533,3 @@ He looked at the last light of the evening and smiled a little.
 “Then Riya entered Aayan’s life.”
 
 And that is where the real story began.
-

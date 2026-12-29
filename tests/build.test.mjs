@@ -7,6 +7,7 @@ import path from 'node:path';
 import os from 'node:os';
 import { spawnSync } from 'node:child_process';
 import { build, ROOT, DIST } from './helpers.mjs';
+import { ga4IdOf } from '../src/analytics.mjs';
 
 let routes, html = {};
 const fileFor = r => r === '/' ? path.join(DIST, 'index.html') : path.join(DIST, r, 'index.html');
@@ -22,6 +23,18 @@ test('every route is generated, plus 404, sitemap, robots, llms.txt and manifest
   for (const r of routes) assert.ok(fs.existsSync(fileFor(r.route)), r.route);
   for (const f of ['404.html', 'sitemap.xml', 'robots.txt', 'llms.txt', 'llms.md', 'site.webmanifest']) assert.ok(fs.existsSync(path.join(DIST, f)), f);
   for (const r of ['/', '/book', '/book/a-happy-man-who-didnt-cry/thank-you', '/about', '/quotes', '/journal', '/read', '/events', '/press', '/privacy', '/contact', '/developer', '/developer/contact']) assert.ok(routes.some(x => x.route === r), r);
+});
+
+test('GA4 is opt-in on public pages and absent from sensitive routes', () => {
+  const id = ga4IdOf(site().analytics);
+  for (const { route, noindex } of routes) {
+    const page = html[route];
+    if (id && (!noindex || route === '/privacy')) {
+      assert.ok(page.includes(`data-ga-id="${id}"`), route);
+      assert.match(page, /data-ga-choice[^>]* hidden>/);
+    } else assert.doesNotMatch(page, /data-ga-id=|data-ga-choice/, route);
+    assert.doesNotMatch(page, /src="https:\/\/www\.googletagmanager\.com/, route);
+  }
 });
 
 test('book reader QR route shows a book-specific thank-you note', () => {
@@ -232,7 +245,7 @@ test('sitemap lists exactly the indexable pages; noindex pages are excluded and 
   assert.match(robots, /Sitemap: https:\/\/aakashpriyadarshi\.com\/sitemap\.xml/); assert.match(robots, /Disallow: \/api\//); assert.doesNotMatch(robots, /Disallow: \/\s*$/m);
 });
 
-test('the excerpt approval gate controls whether the chapter goes into the output', () => {
+test('the excerpt approval gate controls both HTML and Markdown chapter output', () => {
   const { excerpt, launchConfirmed } = site().book;
   const on = excerpt.enabled && (launchConfirmed || excerpt.earlyReleaseApproved);
   const readHtml = html['/read'];
@@ -242,7 +255,14 @@ test('the excerpt approval gate controls whether the chapter goes into the outpu
     assert.ok(!routes.find(r => r.route === '/read' && !r.noindex));
     assert.match(html['/book'], /Read the first chapter for free on launch day\./);
     assert.doesNotMatch(fs.readFileSync(path.join(DIST, 'llms.txt'), 'utf8'), /\/read/);
-  } else assert.match(readHtml, /class="story"/);
+    assert.ok(!fs.existsSync(path.join(DIST, 'read.md')));
+    assert.doesNotMatch(readHtml, /rel="alternate" type="text\/markdown"/);
+  } else {
+    assert.match(readHtml, /class="story"/);
+    assert.match(readHtml, /rel="alternate" type="text\/markdown" href="[^\"]+\/read\.md"/);
+    const chapter = fs.readFileSync(path.join(ROOT, 'content/excerpt/excerpt.md'), 'utf8').trim();
+    assert.ok(fs.readFileSync(path.join(DIST, 'read.md'), 'utf8').endsWith(chapter + '\n'));
+  }
   assert.match(readHtml, /data-theme-btn="sepia"/); // reader interface stays intact either way
 });
 

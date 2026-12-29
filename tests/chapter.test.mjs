@@ -12,10 +12,11 @@ const chapterText = fs.readFileSync(path.join(ROOT, 'content/excerpt/excerpt.md'
 const marker = chapterText.split(/\n+/).map(l => l.trim()).find(l => l.length > 40 && !l.startsWith('#')).slice(0, 40).replace(/[*_`]/g, '');
 
 // Build a copy of the site with a modified book config; returns { ok, stderr, read(route), file(name) }.
-function variant(mutate) {
+function variant(mutate, { removeExcerpt = false } = {}) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'chapter-'));
   fs.cpSync(path.join(ROOT, 'src'), path.join(dir, 'src'), { recursive: true });
   fs.cpSync(path.join(ROOT, 'content'), path.join(dir, 'content'), { recursive: true });
+  if (removeExcerpt) fs.unlinkSync(path.join(dir, 'content/excerpt/excerpt.md'));
   fs.symlinkSync(path.join(ROOT, 'assets'), path.join(dir, 'assets'));
   const sitePath = path.join(dir, 'content/site.json');
   const site = JSON.parse(fs.readFileSync(sitePath, 'utf8'));
@@ -54,6 +55,7 @@ test('before launch: no chapter text anywhere, the launch-day notice and a Kit n
     assert.doesNotMatch(read + book + v.file('llms.txt') + v.file('llms.md'), new RegExp(marker.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')));
     assert.doesNotMatch(v.file('sitemap.xml'), /\/read</);
     assert.doesNotMatch(v.file('llms.txt'), /\/read/);
+    assert.throws(() => v.file('read.md'), { code: 'ENOENT' });
   } finally { v.cleanup(); }
 });
 
@@ -73,6 +75,27 @@ test('enabling the excerpt without launch confirmation or early approval fails t
   try {
     assert.equal(v.ok, false);
     assert.match(v.stderr, /launchConfirmed/);
+  } finally { v.cleanup(); }
+});
+
+test('enabling an approved excerpt without the chapter file fails the build', () => {
+  const v = variant(b => {
+    preLaunch(b);
+    b.excerpt.earlyReleaseApproved = true;
+    b.excerpt.enabled = true;
+  }, { removeExcerpt: true });
+  try {
+    assert.equal(v.ok, false);
+    assert.match(v.stderr, /book\.excerpt\.enabled requires content\/excerpt\/excerpt\.md/);
+  } finally { v.cleanup(); }
+});
+
+test('the site builds without the chapter file when the excerpt is disabled', () => {
+  const v = variant(preLaunch, { removeExcerpt: true });
+  try {
+    assert.ok(v.ok, v.stderr);
+    assert.match(v.read('/read'), /Read the first chapter for free on launch day\./);
+    assert.doesNotMatch(v.file('sitemap.xml'), /\/read</);
   } finally { v.cleanup(); }
 });
 
@@ -96,6 +119,7 @@ test('publisher approval allows a public chapter preview while the book still aw
     assert.match(v.read('/'), /href="\/read" data-track="excerpt_cta">Read Chapter One/);
     assert.match(v.read('/book'), /href="\/read" data-track="excerpt_cta">Start reading/);
     assert.match(v.file('sitemap.xml'), /<loc>https:\/\/aakashpriyadarshi\.com\/read<\/loc>/);
+    assert.ok(v.file('read.md').endsWith(chapterText.trim() + '\n'));
     assert.doesNotMatch(v.read('/') + v.read(qrRoute), /data-launched|Out today|Leave a review/);
   } finally { v.cleanup(); }
 });

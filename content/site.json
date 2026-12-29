@@ -55,7 +55,7 @@
     "excerpt": {
       "enabled": true,
       "earlyReleaseApproved": true,
-      "title": "Chapter 1 · The answer’s yes.",
+      "title": "Chapter 1 · The Answer’s Yes",
       "note": ""
     },
     "trailerUrl": "",
@@ -86,7 +86,7 @@
     "cloudflareBeaconToken": "66b77c5464f846ecbedf06d235066c1d",
     "posthogKey": "",
     "posthogHost": "https://eu.i.posthog.com",
-    "ga4Id": "",
+    "ga4Id": "G-TR8MHDPCY7",
     "googleSiteVerification": "",
     "turnstileSiteKey": "0x4AAAAAAGV069AwbRZeDbGf"
   }

@@ -101,6 +101,7 @@ are logged as a soft signal but still delivered. Variables: `RESEND_API_KEY` or 
 ## Analytics
 
 - Cloudflare Web Analytics (cookie-free page views).
+- Optional GA4 uses `analytics.ga4Id` in `content/site.json`. Visitors can opt in on public pages and change their choice on `/privacy#analytics-settings`. GA4 reports chapter opens and progress, newsletter requests and retailer clicks. Kit is the source for confirmed subscribers.
 - `POST /api/event` logs allowlisted events to Railway logs (filter by `@type:event`): `pageview`, `mode_switch`, `book_turn`,
   `signup_start/success/error`, `signup_confirmed` (the /subscribed page), `signed_copy_request`, `excerpt_cta/open/progress/end_cta`,
   `retailer_click` (a click, **not** a sale), `notify_click`, `outbound_click`, `download`, `cv_download`, `cv_request`,
@@ -109,6 +110,13 @@ are logged as a soft signal but still delivered. Variables: `RESEND_API_KEY` or 
 - UTM-tagged landing URLs are passed to Kit as the subscriber's referrer.
 
 Campaign link example: `https://aakashpriyadarshi.com/book?utm_source=instagram&utm_medium=social&utm_campaign=launch`
+
+## Agent-readable pages
+
+The build publishes `/llms.txt` and `/llms.md` as a site guide. The homepage, `/book`, `/developer` and an approved
+`/read` also return a Markdown representation when requested with `Accept: text/markdown`. Their HTML advertises
+the direct Markdown URLs. The chapter approval gate applies to both representations. Private pages and drafts have
+no Markdown version. This works on the origin without a Cloudflare plan upgrade or a change to crawler permissions.
 
 ## Local, tests and QA
 
