@@ -247,12 +247,24 @@ test('the launch gate controls the chapter: off means no chapter text anywhere i
 test('the current estimate is labelled as expected until the release date is official', () => {
   const book = site().book;
   const summary = fs.readFileSync(path.join(DIST, 'llms.txt'), 'utf8');
-  assert.doesNotMatch(Object.values(html).join('') + summary, /mid-December 2026|Coming December 2026/i);
+  assert.doesNotMatch(Object.values(html).join('') + summary, /mid-December 2026|Coming December 2026|26 December 2026/i);
   if (book.releaseConfirmed) return;
   const estimate = 'Expected ' + book.releaseDisplay;
   for (const route of ['/', '/book']) assert.ok(html[route].includes(estimate), route);
   assert.ok(html['/'].includes('The expected release date is ' + book.releaseDisplay));
   assert.ok(summary.includes(estimate + ' (exact date not yet confirmed)'));
+});
+
+test('the release note is on both book entry points and the New Year assets load only on the homepage', () => {
+  const book = site().book;
+  if (!book.launchConfirmed && book.releaseUpdate) {
+    for (const route of ['/', '/book']) assert.match(html[route], /class="release-update">[^<]+/);
+  }
+  const active = book.releaseDateISO === '2027-01-05';
+  for (const [route, page] of Object.entries(html)) {
+    assert.equal(page.includes('data-new-year='), route === '/' && active, route);
+    assert.equal(page.includes('/assets/new-year.js?'), route === '/' && active, route);
+  }
 });
 
 test('no private data in the public output: personal email, drafts, unverified career items', () => {

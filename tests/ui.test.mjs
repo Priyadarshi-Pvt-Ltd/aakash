@@ -32,6 +32,93 @@ async function open(pathname, opts = {}) {
   return { page, ctx, events, errors };
 }
 
+test('the New Year announcement flips the year on phones, can be skipped and plays once per session', async () => {
+  const ctx = await browser.newContext({ viewport: { width: 360, height: 800 }, hasTouch: true, isMobile: true, timezoneId: 'Asia/Kolkata' });
+  const page = await ctx.newPage();
+  try {
+    await page.route(/challenges\.cloudflare\.com|cloudflareinsights\.com/, r => r.abort());
+    await page.clock.setFixedTime(new Date('2026-12-31T16:00:00Z'));
+    await page.goto(srv.url);
+    const announcement = page.locator('[data-new-year]');
+    if (BOOK.releaseDateISO !== '2027-01-05') {
+      assert.equal(await announcement.count(), 0);
+      return;
+    }
+    if (BOOK.launchConfirmed) {
+      assert.ok(await announcement.isHidden());
+      return;
+    }
+    assert.ok(await announcement.isVisible());
+    assert.match(await announcement.locator('time').innerText(), /5 January 2027/);
+    assert.ok(await announcement.evaluate(el => el.classList.contains('new-year-turning')));
+    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), 360);
+    await announcement.getByRole('button', { name: 'Skip animation' }).tap();
+    assert.ok(await announcement.locator('.new-year-greeting').isVisible());
+    assert.ok(await announcement.locator('.new-year-skip').isHidden());
+    assert.equal(await announcement.evaluate(el => el.getAnimations({ subtree: true }).some(a => a.animationName === 'new-year-page')), false);
+    await page.reload();
+    assert.ok(await announcement.isVisible());
+    assert.ok(await announcement.locator('.new-year-skip').isHidden());
+  } finally { await ctx.close(); }
+});
+
+test('New Year countdown follows the visitor’s calendar and ends after January 5', async () => {
+  const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, reducedMotion: 'reduce', timezoneId: 'Asia/Kolkata' });
+  const page = await ctx.newPage();
+  try {
+    await page.route(/challenges\.cloudflare\.com|cloudflareinsights\.com/, r => r.abort());
+    for (const [utc, countdown, visible] of [
+      ['2026-12-28T12:00:00Z', '', false],
+      ['2026-12-31T19:30:00Z', '4 days to go', true], // January 1 in India
+      ['2027-01-04T12:00:00Z', '1 day to go', true],
+      ['2027-01-05T12:00:00Z', '', true],
+      ['2027-01-05T19:30:00Z', '', false]
+    ]) {
+      await page.clock.setFixedTime(new Date(utc));
+      await page.goto(srv.url);
+      const announcement = page.locator('[data-new-year]');
+      if (BOOK.releaseDateISO !== '2027-01-05') {
+        assert.equal(await announcement.count(), 0);
+        return;
+      }
+      if (BOOK.launchConfirmed) {
+        assert.equal(await announcement.isVisible(), utc === '2027-01-05T12:00:00Z');
+        continue;
+      }
+      assert.equal(await announcement.isVisible(), visible, utc);
+      assert.ok(await announcement.locator('.new-year-skip').isHidden());
+      assert.equal(await announcement.locator('.new-year-countdown').isVisible(), Boolean(countdown));
+      if (countdown) assert.equal(await announcement.locator('.new-year-countdown').innerText(), countdown);
+      if (visible) assert.equal(await announcement.evaluate(el => el.getAnimations({ subtree: true }).length), 0);
+    }
+    assert.ok(await page.locator('#home .eyebrow').first().isVisible());
+  } finally { await ctx.close(); }
+});
+
+test('a visitor who scrolls past the New Year animation can keep reading immediately', async () => {
+  const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+  try {
+    const page = await ctx.newPage();
+    await page.route(/challenges\.cloudflare\.com|cloudflareinsights\.com/, r => r.abort());
+    await page.clock.setFixedTime(new Date('2027-01-02T12:00:00Z'));
+    await page.goto(srv.url);
+    const announcement = page.locator('[data-new-year]');
+    if (BOOK.releaseDateISO !== '2027-01-05') {
+      assert.equal(await announcement.count(), 0);
+      return;
+    }
+    if (BOOK.launchConfirmed) {
+      assert.ok(await announcement.isHidden());
+      return;
+    }
+    assert.ok(await announcement.locator('.new-year-skip').isVisible());
+    assert.ok(await announcement.evaluate(el => !el.classList.contains('new-year-turning')));
+    await page.evaluate(() => scrollTo({ top: 280, behavior: 'instant' }));
+    await announcement.locator('.new-year-skip').waitFor({ state: 'hidden' });
+    assert.equal(await page.evaluate(() => Math.round(scrollY)), 280);
+  } finally { await ctx.close(); }
+});
+
 test('3D book: click, keyboard and drag turn the book; analytics event sent', async () => {
   const { page, ctx, events, errors } = await open('/');
   const book = page.locator('.b3').first();
