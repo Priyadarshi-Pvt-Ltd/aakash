@@ -7,14 +7,28 @@ export const markdownAlternates = new Map([
 ]);
 
 export function prefersMarkdown(accept = '') {
-  const quality = new Map();
-  for (const range of accept.toLowerCase().split(',')) {
+  const ranges = String(accept || '').toLowerCase().split(',').map(range => {
     const [type, ...parameters] = range.split(';').map(value => value.trim());
-    if (type !== 'text/markdown' && type !== 'text/html') continue;
     const weight = parameters.find(value => value.startsWith('q='));
-    const q = weight ? Number(weight.slice(2)) : 1;
-    if (q >= 0 && q <= 1) quality.set(type, q);
-  }
-  const markdown = quality.get('text/markdown') || 0;
-  return markdown > 0 && markdown >= (quality.get('text/html') || 0);
+    const quality = weight ? Number(weight.slice(2)) : 1;
+    return { type, quality };
+  });
+  const qualityFor = mediaType => {
+    const [major] = mediaType.split('/');
+    let specificity = -1;
+    let quality = 0;
+    for (const range of ranges) {
+      if (!Number.isFinite(range.quality) || range.quality < 0 || range.quality > 1) continue;
+      const match = range.type === mediaType ? 2 : range.type === `${major}/*` ? 1 : range.type === '*/*' ? 0 : -1;
+      if (match < 0) continue;
+      if (match > specificity) {
+        specificity = match;
+        quality = range.quality;
+      } else if (match === specificity) quality = Math.max(quality, range.quality);
+    }
+    return quality;
+  };
+  const markdown = qualityFor('text/markdown');
+  const html = qualityFor('text/html');
+  return markdown > 0 && markdown > html;
 }

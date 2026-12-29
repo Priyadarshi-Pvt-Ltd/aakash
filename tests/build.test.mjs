@@ -8,6 +8,7 @@ import os from 'node:os';
 import { spawnSync } from 'node:child_process';
 import { build, ROOT, DIST } from './helpers.mjs';
 import { ga4IdOf } from '../src/analytics.mjs';
+import { prefersMarkdown } from '../src/markdown.mjs';
 
 let routes, html = {};
 const fileFor = r => r === '/' ? path.join(DIST, 'index.html') : path.join(DIST, r, 'index.html');
@@ -35,6 +36,16 @@ test('GA4 is opt-in on public pages and absent from sensitive routes', () => {
     } else assert.doesNotMatch(page, /data-ga-id=|data-ga-choice/, route);
     assert.doesNotMatch(page, /src="https:\/\/www\.googletagmanager\.com/, route);
   }
+});
+
+test('Markdown negotiation respects the most specific Accept quality and defaults ties to HTML', () => {
+  assert.equal(prefersMarkdown('text/markdown'), true);
+  assert.equal(prefersMarkdown('text/markdown;q=0.5,text/*;q=1'), false);
+  assert.equal(prefersMarkdown('text/markdown;q=0,text/*;q=1'), false);
+  assert.equal(prefersMarkdown('text/markdown;q=0.8,text/html;q=0.5'), true);
+  assert.equal(prefersMarkdown('text/markdown;q=0.5,text/html;q=0.8'), false);
+  assert.equal(prefersMarkdown('text/*'), false);
+  assert.equal(prefersMarkdown('*/*'), false);
 });
 
 test('book reader QR route shows a book-specific thank-you note', () => {

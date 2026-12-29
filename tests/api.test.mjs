@@ -56,6 +56,8 @@ test('selected public pages negotiate Markdown without mixing HTML in caches', a
     assert.equal(md.headers.get('cache-control'), 'no-store');
     assert.equal(await md.text(), await direct.text());
   }
+  const wildcard = await fetch(srv.url + '/book', { headers: { Accept: 'text/markdown;q=0.5, text/*;q=1' } });
+  assert.match(wildcard.headers.get('content-type'), /^text\/html/);
   const disabled = await fetch(srv.url + '/book', { headers: { Accept: 'text/markdown;q=0, */*' } });
   assert.match(disabled.headers.get('content-type'), /^text\/html/);
   const head = await fetch(srv.url + '/book', { method: 'HEAD', headers: { Accept: 'text/markdown' } });
