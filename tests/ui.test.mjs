@@ -80,7 +80,8 @@ test('the second New Year firework stays inside the card at phone and tablet wid
   const page = await ctx.newPage();
   try {
     await page.route(/challenges\.cloudflare\.com|cloudflareinsights\.com/, r => r.abort());
-    await page.clock.setFixedTime(new Date('2027-01-02T12:00:00Z'));
+    await page.clock.install({ time: new Date('2027-01-02T11:59:00Z') });
+    await page.clock.pauseAt(new Date('2027-01-02T12:00:00Z'));
     await page.goto(srv.url);
     const announcement = page.locator('[data-new-year]');
     if (BOOK.releaseDateISO !== '2027-01-05' || BOOK.launchConfirmed) return t.skip('seasonal announcement not active');
