@@ -182,7 +182,8 @@
   background: repeating-conic-gradient(from 15deg, transparent 0 27deg, #fff1bf 28deg 29deg, transparent 31deg 36deg);
   mask-image: radial-gradient(closest-side, transparent 63%, #000 71% 74%, transparent 81%);
 }
-.new-year-firework + .new-year-firework { left: min(91%, calc(100% - clamp(75px, 18vw, 144px) / 2 - 4px)); top: 58%; width: clamp(75px, 18vw, 144px); }
+/* The burst reaches 128% scale, so reserve its largest radius and a 4px inset. */
+.new-year-firework + .new-year-firework { left: min(91%, calc(100% - 97px)); top: 58%; width: clamp(75px, 18vw, 144px); }
 .new-year-control {
   position: absolute;
   inset: auto 9px 3px auto;
