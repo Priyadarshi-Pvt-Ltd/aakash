@@ -214,6 +214,7 @@ test('structured data: one Person entity shared across the whole site, connected
   assert.deepEqual([...ids], ['https://aakashpriyadarshi.com/#person']);
   const book = ld(html['/book'])[0]['@graph'].find(n => n['@type'] === 'Book');
   assert.equal(book.author['@id'], 'https://aakashpriyadarshi.com/#person');
+  assert.equal(book.numberOfPages, Number(site().book.pages));
   assert.ok(!('datePublished' in book), 'no publication date until the release is confirmed');
   const dev = ld(html['/developer'])[0]['@graph'];
   assert.ok(dev.some(n => n['@type'] === 'ProfilePage' && n.mainEntity['@id'].endsWith('/#person')));
@@ -231,8 +232,9 @@ test('sitemap lists exactly the indexable pages; noindex pages are excluded and 
   assert.match(robots, /Sitemap: https:\/\/aakashpriyadarshi\.com\/sitemap\.xml/); assert.match(robots, /Disallow: \/api\//); assert.doesNotMatch(robots, /Disallow: \/\s*$/m);
 });
 
-test('the launch gate controls the chapter: off means no chapter text anywhere in the output', () => {
-  const on = site().book.excerpt.enabled && site().book.launchConfirmed;
+test('the excerpt approval gate controls whether the chapter goes into the output', () => {
+  const { excerpt, launchConfirmed } = site().book;
+  const on = excerpt.enabled && (launchConfirmed || excerpt.earlyReleaseApproved);
   const readHtml = html['/read'];
   if (!on) {
     assert.doesNotMatch(readHtml, /Aarav was eight years old/);

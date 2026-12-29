@@ -598,7 +598,7 @@ test('newsletter form: client validation, then a successful signup through the s
 });
 
 const BOOK = JSON.parse(fs.readFileSync(path.join(ROOT, 'content/site.json'), 'utf8')).book;
-const CHAPTER_LIVE = BOOK.launchConfirmed === true && BOOK.excerpt.enabled === true;
+const CHAPTER_LIVE = BOOK.excerpt.enabled === true && (BOOK.launchConfirmed === true || BOOK.excerpt.earlyReleaseApproved === true);
 test('before launch, the /read "Notify me when it’s available" form subscribes through Kit with the Book launches topic', { skip: CHAPTER_LIVE && 'chapter is live; the pre-launch form is covered by tests/chapter.test.mjs builds' }, async () => {
   mocks.reset();
   const { page, ctx, events, errors } = await open('/read');

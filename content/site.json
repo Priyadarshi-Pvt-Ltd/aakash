@@ -24,7 +24,7 @@
     "tagline": "Some men spend a lifetime learning it's okay to feel.",
     "subtitleLine": "A novella about silence, love, and the courage to heal.",
     "genre": "Literary fiction · Novella",
-    "pages": "about 140",
+    "pages": "314",
     "edition": "International Edition",
     "publisher": "Clever Fox Publishing",
     "releaseStatus": "upcoming",
@@ -53,7 +53,8 @@
       }
     ],
     "excerpt": {
-      "enabled": false,
+      "enabled": true,
+      "earlyReleaseApproved": true,
       "title": "Chapter 1 · The answer’s yes.",
       "note": ""
     },

@@ -13,9 +13,10 @@
 
 ## Content and privacy
 
-- [ ] Nothing under `content/journal/drafts/` is built, linked or quoted, and the first chapter stays disabled until the launch is confirmed
+- [ ] Nothing under `content/journal/drafts/` is built, linked or quoted, and the first chapter has launch or publisher approval if enabled
 - [ ] If an essay is published (moved out of drafts), the author's approval for that essay is stated here
-- [ ] If `book.launchConfirmed` / `book.excerpt.enabled` are turned on, the author's confirmation of the official launch is stated here
+- [ ] If `book.launchConfirmed` is turned on, the author's confirmation of the official launch is stated here
+- [ ] If `book.excerpt.earlyReleaseApproved` is turned on, the author's confirmation of publisher approval is stated here
 - [ ] No secrets, subscriber data or restricted material
 - [ ] Facts, metrics and media mentions are verifiable
 - [ ] Nothing confidential (e.g. SkyGuard submission material) is disclosed

@@ -1,5 +1,4 @@
-// First chapter launch gate: Clever Fox allows Chapter One on the site only after the official launch.
-// The chapter goes live only when book.launchConfirmed AND book.excerpt.enabled are true; dates never enable it.
+// Chapter One needs an explicit approval and the excerpt switch. Release dates never enable it.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -27,14 +26,15 @@ function variant(mutate) {
   const file = n => fs.readFileSync(path.join(out, n), 'utf8');
   return { ok: r.status === 0, stderr: r.stderr, file, read: route => file(path.join(route.replace(/^\//, ''), 'index.html')), cleanup: () => fs.rmSync(dir, { recursive: true, force: true }) };
 }
-const preLaunch = b => { b.launchConfirmed = false; b.excerpt.enabled = false; }; // pre-launch fixtures set their own state, so they keep passing after the real launch
-const liveBook = b => { b.launchConfirmed = true; b.excerpt.enabled = true; b.retailers = [{ name: 'Amazon', url: 'https://www.amazon.in/dp/EXAMPLE' }, { name: 'Kindle', url: 'https://www.amazon.in/dp/EXAMPLEK' }, { name: 'Flipkart', url: '' }]; };
+const preLaunch = b => { b.launchConfirmed = false; b.excerpt.enabled = false; b.excerpt.earlyReleaseApproved = false; };
+const liveBook = b => { preLaunch(b); b.launchConfirmed = true; b.excerpt.enabled = true; b.retailers = [{ name: 'Amazon', url: 'https://www.amazon.in/dp/EXAMPLE' }, { name: 'Kindle', url: 'https://www.amazon.in/dp/EXAMPLEK' }, { name: 'Flipkart', url: '' }]; };
 
-test('repository config: the chapter flags are explicit booleans and the excerpt is never on without a confirmed launch', () => {
+test('repository config: the chapter flags are explicit booleans and the excerpt needs approval', () => {
   const b = JSON.parse(fs.readFileSync(path.join(ROOT, 'content/site.json'), 'utf8')).book;
   assert.equal(typeof b.launchConfirmed, 'boolean');
   assert.equal(typeof b.excerpt.enabled, 'boolean');
-  if (!b.launchConfirmed) assert.equal(b.excerpt.enabled, false);
+  assert.equal(typeof b.excerpt.earlyReleaseApproved, 'boolean');
+  if (!b.launchConfirmed && !b.excerpt.earlyReleaseApproved) assert.equal(b.excerpt.enabled, false);
 });
 
 test('before launch: no chapter text anywhere, the launch-day notice and a Kit notify form instead, /read kept out of the sitemap', () => {
@@ -68,11 +68,44 @@ test('a release date alone never publishes the chapter or the reader review requ
   } finally { v.cleanup(); }
 });
 
-test('enabling the excerpt without confirming the launch fails the build', () => {
-  const v = variant(b => { b.excerpt.enabled = true; b.launchConfirmed = false; });
+test('enabling the excerpt without launch confirmation or early approval fails the build', () => {
+  const v = variant(b => { preLaunch(b); b.excerpt.enabled = true; });
   try {
     assert.equal(v.ok, false);
     assert.match(v.stderr, /launchConfirmed/);
+  } finally { v.cleanup(); }
+});
+
+test('publisher approval allows a public chapter preview while the book still awaits launch', () => {
+  const v = variant(b => {
+    preLaunch(b);
+    b.excerpt.earlyReleaseApproved = true;
+    b.excerpt.enabled = true;
+    b.releaseStatus = 'upcoming';
+    b.releaseConfirmed = false;
+    b.releaseDateISO = '2027-01-05';
+    b.retailers.forEach(r => { r.url = ''; });
+    b.reviewUrl = 'https://example.org/write-review';
+  });
+  try {
+    assert.ok(v.ok, v.stderr);
+    const read = v.read('/read');
+    assert.match(read, /class="story"/);
+    assert.match(read, /href="\/book#newsletter"[^>]*>Notify me at launch/);
+    assert.doesNotMatch(read, /noindex|Buy on /);
+    assert.match(v.read('/'), /href="\/read" data-track="excerpt_cta">Read Chapter One/);
+    assert.match(v.read('/book'), /href="\/read" data-track="excerpt_cta">Start reading/);
+    assert.match(v.file('sitemap.xml'), /<loc>https:\/\/aakashpriyadarshi\.com\/read<\/loc>/);
+    assert.doesNotMatch(v.read('/') + v.read(qrRoute), /data-launched|Out today|Leave a review/);
+  } finally { v.cleanup(); }
+});
+
+test('early approval alone keeps the excerpt off until the author enables it', () => {
+  const v = variant(b => { preLaunch(b); b.excerpt.earlyReleaseApproved = true; });
+  try {
+    assert.ok(v.ok, v.stderr);
+    assert.match(v.read('/read'), /Read the first chapter for free on launch day\./);
+    assert.doesNotMatch(v.file('sitemap.xml'), /\/read</);
   } finally { v.cleanup(); }
 });
 

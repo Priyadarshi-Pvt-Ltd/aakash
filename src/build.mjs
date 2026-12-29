@@ -59,13 +59,13 @@ const book3d = (alt) => `<div class="book3d" data-book3d>
 <p class="b3-hint" aria-hidden="true"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-3-6.7L21 8"/><path d="M21 3v5h-5"/></svg><span>Drag or tap to turn the book</span><span class="b3-hint-open"> · scroll to open it</span></p>
 </div>`;
 const retailersLive = B.retailers.filter(r => r.url);
-/* First chapter: Clever Fox allows it only once the book has officially launched. It goes live only when BOTH
-   book.launchConfirmed (the author's explicit launch confirmation) and book.excerpt.enabled are true. It never turns
-   on from a date: releaseDateISO / releaseDisplay have no effect on it. */
+/* Chapter One requires explicit approval independent of dates. Early approval applies only to the excerpt. */
 const excerptFile = path.join(ROOT, 'content/excerpt/excerpt.md');
-if (B.excerpt.enabled === true && B.launchConfirmed !== true) throw new Error('book.excerpt.enabled needs book.launchConfirmed: true (the first chapter may only be published after the official launch)');
-const chapterLive = B.launchConfirmed === true && B.excerpt.enabled === true && fs.existsSync(excerptFile);
-if (chapterLive && !retailersLive.length) console.warn('warning: the first chapter is live but no retailer links are set in book.retailers');
+const chapterApproved = B.launchConfirmed === true || B.excerpt.earlyReleaseApproved === true;
+if (B.excerpt.enabled === true && !chapterApproved) throw new Error('book.excerpt.enabled requires book.launchConfirmed or book.excerpt.earlyReleaseApproved to be true');
+if (B.excerpt.enabled === true && !fs.existsSync(excerptFile)) throw new Error('book.excerpt.enabled requires content/excerpt/excerpt.md');
+const chapterLive = B.excerpt.enabled === true;
+if (chapterLive && B.launchConfirmed === true && !retailersLive.length) console.warn('warning: the first chapter is live but no retailer links are set in book.retailers');
 const PRELAUNCH_LINE = 'Read the first chapter for free on launch day.';
 const notifyChapter = id => signup({ id, choose: [], hidden: ['book_launch'], button: 'Notify me when it’s available' });
 const eventsUp = site.events;
@@ -241,7 +241,7 @@ const eventCard = e => `<div class="event-card"><p class="event-date">${esc(e.da
 const FAQ = [
   ['When does the book come out?', B.releaseConfirmed ? `It comes out on ${esc(B.releaseDisplay)}.` : `The expected release date is ${esc(B.releaseDisplay)}. Join the list and I'll let you know when the book is available.`],
   ['Where can I buy it?', retailersLive.length ? `It's available on ${retailersLive.map(r => r.name).join(', ')}.` : `On ${B.retailers.filter(r => r.name !== 'Kindle').map(r => r.name).join(' and ')} once it launches. The links will appear here on launch day.`],
-  ['What kind of book is it?', `A short literary novella, ${B.pages} pages, about silence, love, and the courage to heal. You can read it in a weekend.`],
+  ['What kind of book is it?', `A ${B.pages}-page literary novella about silence, love, and the courage to heal.`],
   ['Will there be signed copies?', `Not confirmed yet. If you'd like one, request it on the <a href="/book#signed">book page</a> and you'll be emailed if signed copies become available.`],
   ['Is it available outside India?', `This is the international edition. Availability in each country will be confirmed at launch; join the list to be told when it's out where you live.`]
 ];
@@ -327,7 +327,7 @@ ${newYearAnnouncement}
 ${releaseUpdate}
 <h1 class="h1">${words('What we carry, and never let anyone see.', { load: true, hi: [4, 5, 6, 7], italic: true })}</h1>
 <p class="lead in d5" style="max-width:500px">I spend my days building AI systems and my nights writing fiction. My first book is a novella about silence, love, and the courage to heal.</p>
-<div class="row in d6"><a class="btn btn-primary" href="/book">Discover the book</a><a class="btn btn-ghost" href="#newsletter">Notify me at launch</a></div>
+<div class="row in d6"><a class="btn btn-primary" href="/book">Discover the book</a>${chapterLive ? '<a class="btn btn-ghost" href="/read" data-track="excerpt_cta">Read Chapter One</a>' : '<a class="btn btn-ghost" href="#newsletter">Notify me at launch</a>'}</div>
 <div class="row in" style="animation-delay:.84s;gap:14px">${pic('author-smile', 'Aakash smiling', { w: 52, h: 52, cls: '', eager: false }).replace('<img ', '<img style="width:52px;height:52px;border-radius:50%;object-fit:cover;border:2px solid var(--accent)" ')}<p class="muted" style="margin:0;font-size:14px">Written by <strong style="color:var(--fg)">Aakash Priyadarshi</strong></p></div>
 </div>
 <div class="par" style="position:relative;display:flex;justify-content:center;padding:24px 0"><div class="glow"></div>
