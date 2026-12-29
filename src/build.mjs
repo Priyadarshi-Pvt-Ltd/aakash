@@ -292,6 +292,7 @@ const newYearAnnouncement = newYearActive ? `
 <aside class="release-new-year" aria-label="New Year book announcement" data-new-year>
   <div class="new-year-sky" aria-hidden="true">
     <div class="new-year-stars"></div>
+    <div class="new-year-comet"></div>
     <i class="new-year-firework"></i><i class="new-year-firework"></i>
   </div>
   <div class="new-year-content">
@@ -306,7 +307,7 @@ const newYearAnnouncement = newYearActive ? `
     </div>
     <div class="new-year-cover" aria-hidden="true">${pic('book-cover', '', { w: 640, h: 965, eager: true })}</div>
   </div>
-  <button class="new-year-skip" type="button" hidden>Skip animation</button>
+  <button class="new-year-control" type="button" hidden>Replay animation</button>
 </aside>` : '';
 // Set the seasonal layout before the browser parses the homepage hero.
 const newYearHead = newYearActive ? `

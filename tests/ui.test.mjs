@@ -32,12 +32,13 @@ async function open(pathname, opts = {}) {
   return { page, ctx, events, errors };
 }
 
-test('the New Year announcement flips the year on phones, can be skipped and plays once per session', async () => {
+test('the New Year page turns on phones, can be skipped and can be replayed', async () => {
   const ctx = await browser.newContext({ viewport: { width: 360, height: 800 }, hasTouch: true, isMobile: true, timezoneId: 'Asia/Kolkata' });
   const page = await ctx.newPage();
   try {
     await page.route(/challenges\.cloudflare\.com|cloudflareinsights\.com/, r => r.abort());
-    await page.clock.setFixedTime(new Date('2026-12-31T16:00:00Z'));
+    await page.clock.install({ time: new Date('2026-12-31T15:59:00Z') });
+    await page.clock.pauseAt(new Date('2026-12-31T16:00:00Z'));
     await page.goto(srv.url);
     const announcement = page.locator('[data-new-year]');
     if (BOOK.releaseDateISO !== '2027-01-05') {
@@ -52,13 +53,25 @@ test('the New Year announcement flips the year on phones, can be skipped and pla
     assert.match(await announcement.locator('time').innerText(), /5 January 2027/);
     assert.ok(await announcement.evaluate(el => el.classList.contains('new-year-turning')));
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), 360);
+    const animations = await announcement.evaluate(el => el.getAnimations({ subtree: true }).map(a => a.animationName));
+    for (const name of ['new-year-page', 'new-year-digit', 'new-year-comet', 'new-year-spark']) assert.ok(animations.includes(name), name);
     await announcement.getByRole('button', { name: 'Skip animation' }).tap();
     assert.ok(await announcement.locator('.new-year-greeting').isVisible());
-    assert.ok(await announcement.locator('.new-year-skip').isHidden());
-    assert.equal(await announcement.evaluate(el => el.getAnimations({ subtree: true }).some(a => a.animationName === 'new-year-page')), false);
+    assert.equal(await announcement.evaluate(el => el.getAnimations({ subtree: true }).length), 0);
     await page.reload();
-    assert.ok(await announcement.isVisible());
-    assert.ok(await announcement.locator('.new-year-skip').isHidden());
+    const replay = announcement.getByRole('button', { name: 'Replay animation' });
+    assert.ok(await replay.isVisible());
+    await replay.focus();
+    await page.keyboard.press('Enter');
+    const skip = announcement.getByRole('button', { name: 'Skip animation' });
+    assert.ok(await skip.evaluate(el => el === document.activeElement));
+    assert.ok(await announcement.evaluate(el => el.getAnimations({ subtree: true }).some(a => a.animationName === 'new-year-page')));
+    await page.keyboard.press('Enter');
+    assert.ok(await replay.evaluate(el => el === document.activeElement));
+    await page.keyboard.press('Enter');
+    await page.clock.fastForward(4500);
+    assert.ok(await replay.isVisible());
+    assert.equal(await announcement.evaluate(el => el.getAnimations({ subtree: true }).length), 0);
   } finally { await ctx.close(); }
 });
 
@@ -86,7 +99,7 @@ test('New Year countdown follows the visitor’s calendar and ends after January
         continue;
       }
       assert.equal(await announcement.isVisible(), visible, utc);
-      assert.ok(await announcement.locator('.new-year-skip').isHidden());
+      assert.ok(await announcement.locator('.new-year-control').isHidden());
       assert.equal(await announcement.locator('.new-year-countdown').isVisible(), Boolean(countdown));
       if (countdown) assert.equal(await announcement.locator('.new-year-countdown').innerText(), countdown);
       if (visible) assert.equal(await announcement.evaluate(el => el.getAnimations({ subtree: true }).length), 0);
@@ -112,13 +125,13 @@ test('a visitor who scrolls past the New Year animation can keep reading immedia
       assert.ok(await announcement.isHidden());
       return;
     }
-    assert.ok(await announcement.locator('.new-year-skip').isVisible());
+    assert.ok(await announcement.getByRole('button', { name: 'Skip animation' }).isVisible());
     assert.ok(await announcement.evaluate(el => !el.classList.contains('new-year-turning')));
     await page.evaluate(() => {
       scrollTo({ top: 280, behavior: 'instant' });
       dispatchEvent(new Event('scroll'));
     });
-    assert.ok(await announcement.locator('.new-year-skip').isHidden());
+    assert.ok(await announcement.getByRole('button', { name: 'Replay animation' }).isVisible());
     assert.equal(await page.evaluate(() => Math.round(scrollY)), 280);
   } finally { await ctx.close(); }
 });
@@ -176,7 +189,7 @@ test('the New Year layout is chosen before the homepage hero is parsed', async (
   }
 });
 
-test('the announcement stays static when the New Year session marker cannot be saved', async () => {
+test('the announcement only plays on request when the New Year session marker cannot be saved', async () => {
   const ctx = await browser.newContext({ viewport: { width: 390, height: 844 } });
   try {
     const page = await ctx.newPage();
@@ -196,8 +209,16 @@ test('the announcement stays static when the New Year session marker cannot be s
       return;
     }
     assert.equal(await announcement.isVisible(), !BOOK.launchConfirmed);
-    assert.ok(await announcement.locator('.new-year-skip').isHidden());
     assert.ok(await announcement.evaluate(el => !el.classList.contains('new-year-playing')));
+    if (BOOK.launchConfirmed) return;
+    await announcement.getByRole('button', { name: 'Replay animation' }).click();
+    const skip = announcement.getByRole('button', { name: 'Skip animation' });
+    assert.ok(await skip.isVisible());
+    await skip.focus();
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    await page.waitForFunction(() => document.activeElement?.matches('.new-year-greeting'));
+    assert.ok(await announcement.locator('.new-year-control').isHidden());
+    assert.equal(await announcement.evaluate(el => el.getAnimations({ subtree: true }).length), 0);
   } finally { await ctx.close(); }
 });
 
