@@ -372,7 +372,8 @@ function sendAdmin(req, res, name, status = 200, swap = s => s, { index = false 
   const entry = load(path.join(DIST, '.admin', name + '.html'));
   if (!entry) return json(res, 500, { error: 'Server error' });
   // The built pages say "noindex"; a page that is public right now says so in its HTML as well as in its headers.
-  const html = swap(entry.body.toString('utf8'));
+  let html = swap(entry.body.toString('utf8'));
+  if (!index && name === 'buy') html = html.replace(/<script src="\/assets\/ga\.js[^>]*><\/script>/, '');
   const body = Buffer.from(index ? html.replace('<meta name="robots" content="noindex, follow">', '<meta name="robots" content="index, follow, max-image-preview:large, max-snippet:-1">') : html);
   res.writeHead(status, { ...SECURITY, 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store', ...(index ? {} : { 'X-Robots-Tag': 'noindex, nofollow' }), 'Referrer-Policy': 'same-origin', 'Content-Length': body.length });
   res.end(req.method === 'HEAD' ? undefined : body);
@@ -859,8 +860,8 @@ async function contact(req, res) {
 /* ---------- POST /api/event: allowlisted names and properties only ---------- */
 const EVENTS = new Set(['pageview', 'mode_switch', 'book_turn', 'yay_click', 'signup_start', 'signup_success', 'signup_error', 'confirm_page_view', 'prefs_page_view', 'signed_copy_request',
   'excerpt_cta', 'excerpt_open', 'excerpt_progress', 'excerpt_end_cta', 'retailer_click', 'notify_click', 'outbound_click', 'download', 'cv_download', 'cv_request',
-  'contact_start', 'contact_topic', 'contact_success', 'contact_error', 'project_filter', 'project_view', 'share', 'quote_view', 'article_view']);
-const PROP_KEYS = new Set(['label', 'href', 'form', 'interests', 'code', 'to', 'how', 'percent', 'topic', 'filter', 'slug', 'network', 'kind', 'state', 'partial']);
+  'contact_start', 'contact_topic', 'contact_success', 'contact_error', 'project_filter', 'project_view', 'reader_letter_sent', 'card_download', 'review_click', 'copy_link', 'share', 'quote_view', 'article_view']);
+const PROP_KEYS = new Set(['label', 'href', 'form', 'interests', 'code', 'to', 'how', 'percent', 'topic', 'filter', 'slug', 'network', 'kind', 'shape', 'state', 'partial']);
 function cleanHref(v) {
   try { const u = new URL(v); return (u.origin + u.pathname).slice(0, 200); } catch { return ''; } // no query strings: they can carry personal data
 }

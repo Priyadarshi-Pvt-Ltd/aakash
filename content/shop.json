@@ -14,14 +14,14 @@
       "name": "Paperback",
       "kind": "retail",
       "blurb": "The everyday edition, from your favourite bookshop.",
-      "retailers": ["Amazon", "Flipkart"]
+      "retailers": ["Amazon Paperback", "Ziffybees Paperback"]
     },
     {
       "id": "kindle",
       "image": "shop-kindle",
       "name": "Kindle",
       "kind": "retail",
-      "blurb": "Read it tonight, on any Kindle or the Kindle app.",
+      "blurb": "The digital edition for Kindle and the Kindle app.",
       "retailers": ["Kindle"]
     },
     {
@@ -30,7 +30,7 @@
       "name": "Hardcover",
       "kind": "retail",
       "blurb": "The hardbound edition, fulfilled by the publisher.",
-      "retailers": ["Clever Fox Publishing"]
+      "retailers": ["Amazon Hardcover", "Ziffybees Hardcover"]
     },
     {
       "id": "collector",

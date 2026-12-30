@@ -5,7 +5,7 @@
   const key = 'ap-ga-consent';
   const disable = 'ga-disable-' + gaId;
   const adsOff = { ad_storage: 'denied', ad_user_data: 'denied', ad_personalization: 'denied' };
-  const retailers = new Map([['Amazon', 'amazon'], ['Kindle', 'kindle'], ['Flipkart', 'flipkart'], ['Clever Fox Publishing', 'clever_fox']]);
+  const retailers = new Map([['Amazon', 'amazon'], ['Amazon Paperback', 'amazon'], ['Amazon Hardcover', 'amazon'], ['Kindle', 'kindle'], ['Flipkart', 'flipkart'], ['Clever Fox Publishing', 'clever_fox'], ['Ziffybees', 'ziffybees'], ['Ziffybees Paperback', 'ziffybees'], ['Ziffybees Hardcover', 'ziffybees']]);
   let started = false;
 
   function savedChoice() {
@@ -87,7 +87,19 @@
     }
     if (name === 'retailer_click') {
       const retailer = retailers.get(props.label);
-      window.gtag('event', name, retailer ? { retailer } : {});
+      const params = retailer ? { retailer } : {};
+      const format = / (Paperback|Hardcover)$/.exec(props.label)?.[1].toLowerCase();
+      const placement = new Map([['/', 'home'], ['/book', 'book'], ['/read', 'chapter_end'], ['/book/buy', 'shop']]).get(gaPage);
+      if (retailer && format) params.format = format;
+      if (placement) params.placement = placement;
+      window.gtag('event', name, params);
+    }
+    if (['reader_letter_sent', 'review_click'].includes(name)) window.gtag('event', name);
+    if (['card_download', 'share', 'copy_link'].includes(name)) {
+      const params = {};
+      if (['letter', 'launch', 'finished'].includes(props.kind)) params.card_type = props.kind;
+      if (['story', 'post'].includes(props.shape)) params.shape = props.shape;
+      window.gtag('event', name, params);
     }
   };
   syncChoice();

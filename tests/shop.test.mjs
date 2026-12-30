@@ -370,7 +370,7 @@ test('shop: switched off, the public sees nothing; a signed-in admin can preview
     const c = await (await fetch(off.url + '/api/shop/config')).json();
     assert.equal(c.on, false); assert.deepEqual(c.products, [], 'no staged prices or links while off'); assert.equal(c.key, undefined);
     const pv = await fetch(off.url + '/book/buy', { headers: { Cookie: sessionFor(ADMIN) } });
-    assert.equal(pv.status, 200); assert.match(pv.headers.get('x-robots-tag'), /noindex/);
+    assert.equal(pv.status, 200); assert.match(pv.headers.get('x-robots-tag'), /noindex/); assert.doesNotMatch(await pv.text(), /data-ga-id=/);
     const pc = await (await fetch(off.url + '/api/shop/config', { headers: { Cookie: sessionFor(ADMIN) } })).json();
     assert.equal(pc.preview, true); assert.ok(pc.products.find(p => p.id === 'collector').contents.length > 0);
     assert.equal(pc.products.find(p => p.id === 'hardcover').buyable, true, 'test keys: the admin can rehearse');

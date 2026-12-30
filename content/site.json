@@ -24,20 +24,38 @@
     "tagline": "Some men spend a lifetime learning it's okay to feel.",
     "subtitleLine": "A novella about silence, love, and the courage to heal.",
     "genre": "Literary fiction · Novella",
-    "pages": "314",
+    "pages": "316",
     "edition": "International Edition",
     "publisher": "Clever Fox Publishing",
-    "releaseStatus": "upcoming",
-    "releaseDisplay": "5 January 2027",
-    "releaseDateISO": "2027-01-05",
-    "releaseUpdate": "An operational delay means the book will be a little later than planned. I’m sorry for the extra wait. Thank you for your patience. — Aakash",
-    "isbn": "",
-    "price": "",
-    "formats": [],
+    "releaseStatus": "released",
+    "releaseDisplay": "Out now",
+    "releaseDateISO": "2026-12-29",
+    "releaseUpdate": "",
+    "editions": [
+      { "id": "paperback", "name": "Paperback", "isbn": "9788166213984", "price": 499, "published": "2026-12-29" },
+      { "id": "hardcover", "name": "Hardcover", "isbn": "9788166214264", "price": 799, "published": "2026-12-30" },
+      { "id": "kindle", "name": "eBook", "isbn": "9788166213991" }
+    ],
+    "formats": [
+      "Paperback",
+      "Hardcover"
+    ],
     "retailers": [
       {
-        "name": "Amazon",
-        "url": ""
+        "name": "Amazon Paperback",
+        "url": "https://amzn.in/d/07DaddF5"
+      },
+      {
+        "name": "Amazon Hardcover",
+        "url": "https://amzn.in/d/02dZoap4"
+      },
+      {
+        "name": "Ziffybees Paperback",
+        "url": "https://ziffybees.com/products/a-happy-man-who-didnt-cry-8627911618?variant=Paperback"
+      },
+      {
+        "name": "Ziffybees Hardcover",
+        "url": "https://ziffybees.com/products/a-happy-man-who-didnt-cry-8627911618?variant=Hardback"
       },
       {
         "name": "Kindle",
@@ -59,13 +77,13 @@
       "note": ""
     },
     "trailerUrl": "",
-    "reviewUrl": "",
+    "reviewUrl": "https://www.amazon.in/review/create-review?asin=B0HYDKVRXS",
     "reviews": [],
     "bookClubGuide": "",
     "mediaKit": "",
     "pressRelease": "",
-    "releaseConfirmed": false,
-    "launchConfirmed": false
+    "releaseConfirmed": true,
+    "launchConfirmed": true
   },
   "events": [
     {

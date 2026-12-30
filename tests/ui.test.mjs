@@ -669,7 +669,7 @@ test('mobile reader shares the book and opts in to book launches only', async ()
 });
 
 test('reader page pauses the lamp and falling leaves off screen and offers a copy fallback', async () => {
-  const { page, ctx } = await open(readerNote, { permissions: ['clipboard-read', 'clipboard-write'], viewport: { width: 390, height: 844 } });
+  const { page, ctx, events } = await open(readerNote, { permissions: ['clipboard-read', 'clipboard-write'], viewport: { width: 390, height: 844 } });
   try {
     const glow = page.locator('.note-glow');
     assert.equal(await glow.evaluate(el => getComputedStyle(el).animationName), 'reader-light');
@@ -677,6 +677,8 @@ test('reader page pauses the lamp and falling leaves off screen and offers a cop
     await page.locator('[data-share]').click();
     await page.waitForFunction(() => document.querySelector('.share-note').textContent === 'Link copied');
     assert.equal(await page.evaluate(() => navigator.clipboard.readText()), 'https://aakashpriyadarshi.com/book');
+    assert.ok(await sawEvents(events, 'copy_link'));
+    assert.ok(!events.includes('share'));
     await page.evaluate(() => window.scrollTo({ top: document.body.scrollHeight, behavior: 'instant' }));
     await page.locator('.note-scene.idle').waitFor({ state: 'attached' });
     assert.equal(await glow.evaluate(el => getComputedStyle(el).animationPlayState), 'paused');
@@ -771,4 +773,124 @@ test('[review] /preferences with malformed percent-encoding shows the invalid-li
   assert.equal(new URL(page.url()).hash, '');
   assert.deepEqual(errors, []);
   await ctx.close();
+});
+
+test('reader letters stay private through preview, a mail failure, retry and optional selection', async () => {
+  mocks.reset();
+  const { page, ctx, events, errors } = await open(readerNote, { viewport: { width: 360, height: 800 }, reducedMotion: 'reduce' });
+  const analytics = [];
+  page.on('request', r => { if (r.url().endsWith('/api/event')) analytics.push(r.postData()); });
+  try {
+    const letter = 'A kind gesture. My private memory <b>stays private</b>.';
+    await page.click('#write');
+    await page.fill('#draft textarea', 'A discarded line.');
+    await page.click('#clear-draft');
+    assert.equal(await page.inputValue('#draft textarea'), '');
+    await page.fill('#draft [name=name]', 'Reader Pen');
+    await page.fill('#draft [name=email]', 'pen@example.com');
+    await page.fill('#draft textarea', letter);
+    await page.click('#draft button[type=submit]');
+    assert.ok((await page.innerText('#private-preview')).includes(letter));
+    assert.equal(await page.locator('#private-preview b').count(), 0);
+    await page.click('#edit');
+    assert.equal(await page.inputValue('#draft textarea'), letter);
+    await page.click('#draft button[type=submit]');
+    assert.equal(mocks.state.resend.started, 0);
+    mocks.state.resend.failTimes = 3;
+    await page.click('#send');
+    await page.waitForSelector('#send:enabled');
+    assert.match(await page.innerText('#letter-status'), /try again/);
+    assert.ok(!events.includes('reader_letter_sent'));
+    assert.ok((await page.innerText('#private-preview')).includes(letter));
+    mocks.state.resend.failTimes = 0;
+    await page.click('#send');
+    await page.waitForSelector('#sent-body');
+    assert.equal(mocks.state.resend.sent.length, 1);
+    assert.equal(mocks.state.resend.sent[0].body.reply_to, 'Reader Pen <pen@example.com>');
+    assert.ok(mocks.state.resend.sent[0].body.text.includes(letter));
+    assert.ok(await sawEvents(events, 'reader_letter_sent'));
+    assert.equal(mocks.state.calls.filter(c => c.svc === 'kit').length, 0);
+    assert.equal(await page.inputValue('#snippet'), '');
+    await page.locator('#sent-body').evaluate(el => el.setSelectionRange(0, 15));
+    await page.click('#use-selection');
+    assert.equal(await page.inputValue('#snippet'), 'A kind gesture.');
+    await page.waitForSelector('#save:enabled');
+    assert.doesNotMatch(await page.getAttribute('#poster', 'aria-label'), /private memory|Reader Pen|pen@/);
+    assert.doesNotMatch(await page.evaluate(() => JSON.stringify([location.href, localStorage, sessionStorage])), /private memory|Reader Pen|pen@/);
+    assert.doesNotMatch(analytics.join(''), /private memory|Reader Pen|pen@|kind gesture/);
+    await page.click('#erase');
+    await page.click('#write');
+    assert.ok(await page.isVisible('#draft'));
+    assert.equal(await page.textContent('#letter-status'), '');
+    assert.equal(await page.evaluate(() => document.activeElement.name), 'name');
+    for (const selector of ['#sent-body', '#snippet', '#draft textarea', '#draft [name=email]']) assert.equal(await page.inputValue(selector), '');
+    assert.deepEqual(errors, []);
+  } finally { await ctx.close(); }
+});
+
+test('reader cards export both sizes, guard private details and respect cancelled shares', async () => {
+  const { page, ctx, events, errors } = await open(readerNote, { viewport: { width: 360, height: 800 }, reducedMotion: 'reduce', permissions: ['clipboard-read', 'clipboard-write'] });
+  try {
+    assert.equal(await page.evaluate(() => performance.getEntriesByType('resource').some(r => r.name.includes('reader-art.js'))), false);
+    await page.click('#finished');
+    await page.waitForSelector('#save:enabled');
+    const download = page.waitForEvent('download');
+    await page.click('#save');
+    const data = fs.readFileSync(await (await download).path());
+    assert.deepEqual([data.readUInt32BE(16), data.readUInt32BE(20)], [1080, 1920]);
+    await page.click('[data-card=letter]');
+    assert.equal(await page.isDisabled('#save'), true);
+    await page.fill('#snippet', 'Do not send private@example.com');
+    assert.match(await page.innerText('#card-status'), /contact details/);
+    assert.equal(await page.isDisabled('#save'), true);
+    await page.fill('#snippet', 'W'.repeat(180));
+    await page.click('[data-size-card=post]');
+    await page.waitForFunction(() => !document.querySelector('#save').disabled || /Shorten/.test(document.querySelector('#card-status').textContent));
+    await page.fill('#snippet', 'A quiet bench reminded me of home.');
+    await page.waitForSelector('#save:enabled');
+    assert.deepEqual(await page.locator('#poster').evaluate(c => [c.width, c.height]), [1080, 1350]);
+    await page.click('#discard');
+    assert.equal(await page.inputValue('#snippet'), '');
+    assert.ok(await page.isHidden('#poster'));
+    await page.evaluate(() => {
+      Object.defineProperty(navigator, 'canShare', { value: () => true });
+      Object.defineProperty(navigator, 'share', { value: async ({ files }) => {
+        if (!window.attempt) { window.attempt = true; throw new DOMException('Cancelled', 'AbortError'); }
+        window.sharedFile = files[0].name;
+      } });
+    });
+    await page.click('[data-card=launch]');
+    await page.click('#share-image');
+    assert.ok(!events.includes('share'));
+    await page.click('#share-image');
+    assert.equal(await page.evaluate(() => window.sharedFile), 'a-happy-man-launch-post.png');
+    await page.click('#copy-link');
+    assert.ok(await sawEvents(events, 'share', 'card_download', 'copy_link'));
+    assert.match(await page.evaluate(() => navigator.clipboard.readText()), /^https:\/\/aakashpriyadarshi.com\/book\?utm_source=reader.*launch_post$/);
+    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), 360);
+    assert.deepEqual(errors, []);
+  } finally { await ctx.close(); }
+});
+
+test('a failed cover load after switching cards can retry on the first valid excerpt', async () => {
+  const { page, ctx, errors } = await open(readerNote, { reducedMotion: 'reduce' });
+  try {
+    await page.evaluate(() => {
+      const decode = HTMLImageElement.prototype.decode;
+      HTMLImageElement.prototype.decode = function () {
+        if (!this.src.includes('book-cover.jpg')) return decode.call(this);
+        HTMLImageElement.prototype.decode = decode;
+        return new Promise((_, reject) => { window.failCover = () => reject(new Error('offline')); });
+      };
+    });
+    await page.click('#finished');
+    await page.waitForFunction(() => !!window.failCover, null, { timeout: 5000 });
+    await page.click('[data-card=letter]');
+    await page.evaluate(() => window.failCover());
+    assert.match(await page.innerText('#card-status'), /Write a line/);
+    await page.fill('#snippet', 'A sentence to share.');
+    await page.waitForSelector('#save:enabled', { timeout: 5000 });
+    assert.ok(await page.isVisible('#poster'));
+    assert.deepEqual(errors, []);
+  } finally { await ctx.close(); }
 });

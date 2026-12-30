@@ -165,7 +165,8 @@ const CRUMB = { '/developer': 'Developer', '/quotes': 'Thoughts', '/journal': 'J
 function page({ mode = 'author', title, desc, route, og = mode === 'author' ? 'og-book.jpg' : 'og-developer.jpg', ogType, jsonld = [], body, current, noindex = false, bare = false, head = '', bookCaption }) {
   const canonical = URL0 + (route === '/' ? '/' : route);
   const markdown = noindex ? '' : markdownAlternates.get(route);
-  const gaPage = GA4_ID && !noindex && route !== '/privacy';
+  // The shop's public state is decided at request time, independently of checkout.
+  const gaPage = GA4_ID && (!noindex || route === '/book/buy') && route !== '/privacy';
   const gaTopChoice = gaPage && GA4_TOP_CHOICE.has(route);
   const gaScript = GA4_ID && (gaPage || route === '/privacy')
     ? `<script src="/assets/ga.js?v=${av('ga.js')}" data-ga-id="${GA4_ID}"${gaPage ? ` data-ga-page="${esc(route)}"` : ''} defer></script>` : '';
@@ -247,22 +248,44 @@ ${hidden.map(h => `<input type="hidden" name="interest" value="${h}">`).join('')
 <p class="form-status" role="status" aria-live="polite"></p>
 </form>`;
 }
-const marqueeFacts = () => {
-  const f = [REL, ...B.retailers.map(r => r.name), ...eventsUp.map(e => `${e.name} · ${e.dateDisplay}`), `A novella · ${B.pages} pages`, B.edition].filter(Boolean);
-  const items = f.map(t => `<p>${esc(t)}<span aria-hidden="true">✦</span></p>`).join('') + f.map(t => `<p class="dup">${esc(t)}<span aria-hidden="true">✦</span></p>`).join('');
-  return `<section class="marquee-wrap" aria-label="Release highlights"><div class="marquee">${items}</div><p class="sr-only">${f.map(esc).join('. ')}</p></section>`;
-};
-function retailerButtons() {
-  if (retailersLive.length) return retailersLive.map((r, i) => `<a class="btn ${i ? 'btn-ghost' : 'btn-primary'}" href="${esc(r.url)}" rel="noopener" data-track="retailer_click" data-label="${esc(r.name)}">Buy on ${esc(r.name)}</a>`).join('');
-  return `<a class="btn btn-primary" href="#newsletter" data-track="notify_click" data-label="retailer-pending">Notify me when it's on ${esc(B.retailers.map(r => r.name).filter(n => n !== 'Kindle').join(' & '))}</a>`;
+// Keep the shop, chapter, press kit, and search data on the same edition map.
+const editions = B.editions.map(e => {
+  const product = SHOP.products.find(p => p.id === e.id && p.kind === 'retail');
+  if (!product) throw new Error(`Missing retail product for ${e.id}`);
+  const stores = retailersLive.filter(r => product.retailers.includes(r.name));
+  return { ...e, stores };
+});
+const available = editions.filter(e => e.stores.length);
+const storeName = r => r.name.replace(/ (Paperback|Hardcover)$/, '');
+const storeNames = [...new Set(available.flatMap(e => e.stores.map(storeName)))];
+const prices = available.filter(e => e.price).map(e => `${e.name} ₹${e.price}`).join(' · ');
+const launchPrices = prices ? `<p class="launch-prices"><span>Special launch prices</span>${esc(prices)}</p>` : '';
+const editionLine = `<p class="edition-line">${[REL, B.genre, B.pages + ' pages', B.publisher].map(esc).join(' · ')}</p>`;
+const editionFacts = editions.map(e => `<div><dt>${esc(e.name)}</dt><dd>ISBN ${esc(e.isbn)}${e.price ? ' · ₹' + e.price : ''}${e.published && B.launchConfirmed ? ' · ' + fmtDate(e.published) : ''}</dd></div>`).join('');
+const upcoming = B.retailers.filter(r => !r.url && ['Flipkart', 'Kindle'].includes(r.name)).map(r => r.name);
+const comingSoon = upcoming.length ? `Coming soon to ${upcoming.join(' and ')}.` : '';
+function storeLink(r, css, shop = false) {
+  return `<a class="${css}" href="${esc(r.url)}" rel="noopener" data-track="retailer_click" data-label="${esc(r.name)}"${shop ? ` target="_blank" data-retailer="${esc(r.name)}"` : ''} aria-label="Buy on ${esc(r.name)}">${r.name === 'Kindle' ? 'Buy on Kindle' : esc(storeName(r))} <span aria-hidden="true">↗</span></a>`;
+}
+function retailerButtons(reader = false) {
+  const primary = reader ? 'end-btn' : 'btn btn-primary';
+  const secondary = reader ? 'end-btn ghost' : 'btn btn-ghost';
+  if (!retailersLive.length) return reader ? '<a class="end-btn" href="/book#newsletter" data-track="excerpt_end_cta">Notify me at launch</a>' : '<a class="btn btn-primary" href="#newsletter" data-track="notify_click" data-label="retailer-pending">Notify me at launch</a>';
+  const rows = available.map(e => `<div class="edition-row" id="${esc(e.id)}"><div><strong>${esc(e.name)}${e.price ? ' · ₹' + e.price : ''}</strong>${reader ? '' : `<small>ISBN ${esc(e.isbn)}</small>`}</div><div class="row">${e.stores.map((r, i) => storeLink(r, i ? secondary : primary)).join('')}</div></div>`);
+  // A general store link can be published before individual formats are mapped.
+  for (const r of retailersLive) if (!available.some(e => e.stores.includes(r))) {
+    rows.push(`<a class="${primary}" href="${esc(r.url)}" rel="noopener" data-track="retailer_click" data-label="${esc(r.name)}">Buy on ${esc(r.name)}</a>`);
+  }
+  return `<div class="edition-list">${rows.join('')}</div>`;
 }
 const eventCard = e => `<div class="event-card"><p class="event-date">${esc(e.dateDisplay.split(' ')[0].slice(0, 3))}<small>${esc(e.dateDisplay.split(' ').slice(-1)[0])}</small></p><p style="margin:0;font-size:15px"><strong>${esc(e.name)}</strong>${e.location ? ` · ${esc(e.location)}` : ''}<br><span class="muted">${esc(e.description)}${e.authorAttending ? '' : ''}</span></p></div>`;
 const FAQ = [
-  ['When does the book come out?', B.releaseConfirmed ? `It comes out on ${esc(B.releaseDisplay)}.` : `The expected release date is ${esc(B.releaseDisplay)}. Join the list and I'll let you know when the book is available.`],
-  ['Where can I buy it?', retailersLive.length ? `It's available on ${retailersLive.map(r => r.name).join(', ')}.` : `On ${B.retailers.filter(r => r.name !== 'Kindle').map(r => r.name).join(' and ')} once it launches. The links will appear here on launch day.`],
+  B.launchConfirmed ? ['Which editions can I buy?', `${esc(prices)}. ${comingSoon}`] : ['When does the book come out?', B.releaseConfirmed ? `It comes out on ${esc(B.releaseDisplay)}.` : `The expected release date is ${esc(B.releaseDisplay)}. Join the list and I'll let you know when the book is available.`],
+  ['Where can I buy it?', retailersLive.length ? `<a href="/book#editions">Choose your edition</a> on ${esc((storeNames.length ? storeNames : retailersLive.map(storeName)).join(' or '))}.` : `On ${B.retailers.filter(r => r.name !== 'Kindle').map(r => r.name).join(' and ')} once it launches. The links will appear here on launch day.`],
+  ...(chapterLive ? [['Can I read a sample?', '<a href="/read">Read Chapter One free</a> without signing up.']] : []),
   ['What kind of book is it?', `A ${B.pages}-page literary novella about silence, love, and the courage to heal.`],
   ['Will there be signed copies?', `Not confirmed yet. If you'd like one, request it on the <a href="/book#signed">book page</a> and you'll be emailed if signed copies become available.`],
-  ['Is it available outside India?', `This is the international edition. Availability in each country will be confirmed at launch; join the list to be told when it's out where you live.`]
+  ['Is it available outside India?', `This is the international edition. Check the retailer’s delivery options for your country.`]
 ];
 const faqLD = { '@type': 'FAQPage', '@id': URL0 + '/#faq', mainEntity: FAQ.map(([q, a]) => ({ '@type': 'Question', name: q, acceptedAnswer: { '@type': 'Answer', text: a.replace(/<[^>]+>/g, '').replace(/&#39;/g, "'").replace(/&amp;/g, '&') } })) };
 const faqHtml = FAQ.map(([q, a]) => `<details class="faq rv"><summary>${esc(q)}<span class="plus" aria-hidden="true">+</span></summary><p>${a}</p></details>`).join('');
@@ -282,10 +305,18 @@ const personLD = {
 const bookLD = {
   '@type': 'Book', '@id': BOOK_ID, name: B.title, url: URL0 + '/book',
   author: { '@id': PERSON_ID }, publisher: { '@type': 'Organization', name: B.publisher },
-  image: URL0 + '/assets/img/book-cover.jpg', description: `${B.tagline} ${B.subtitleLine}`, inLanguage: 'en', genre: 'Literary fiction', bookFormat: 'https://schema.org/Paperback',
-  bookEdition: B.edition, ...(B.pages && /^\d+$/.test(B.pages) ? { numberOfPages: Number(B.pages) } : {}),
-  ...(B.isbn ? { isbn: B.isbn } : {}), ...(B.releaseConfirmed && B.releaseDateISO ? { datePublished: B.releaseDateISO } : {}),
-  ...(retailersLive.length && B.price ? { offers: retailersLive.map(r => ({ '@type': 'Offer', url: r.url, price: B.price.replace(/[^\d.]/g, ''), priceCurrency: /₹|INR/.test(B.price) ? 'INR' : 'USD', availability: 'https://schema.org/InStock' })) } : {})
+  image: URL0 + '/assets/img/book-cover.jpg', description: `${B.tagline} ${B.subtitleLine}`, inLanguage: 'en', genre: 'Literary fiction',
+  bookEdition: B.edition, numberOfPages: Number(B.pages),
+  workExample: editions.map(e => ({
+    '@type': 'Book', '@id': URL0 + '/book#' + e.id, name: B.title, isbn: e.isbn,
+    author: { '@id': PERSON_ID }, publisher: { '@type': 'Organization', name: B.publisher },
+    bookFormat: 'https://schema.org/' + ({ paperback: 'Paperback', hardcover: 'Hardcover', kindle: 'EBook' })[e.id],
+    ...(e.id !== 'kindle' && { numberOfPages: Number(B.pages) }),
+    ...(e.published && B.launchConfirmed && { datePublished: e.published }),
+    ...(e.price && e.stores.length && B.launchConfirmed && { offers: e.stores.map(r => ({
+      '@type': 'Offer', url: r.url, price: e.price, priceCurrency: 'INR'
+    })) })
+  }))
 };
 const websiteLD = { '@type': 'WebSite', '@id': SITE_ID, name: 'Aakash Priyadarshi', url: URL0 + '/', inLanguage: 'en', author: { '@id': PERSON_ID }, publisher: { '@id': PERSON_ID } };
 // A WebPage node for each page, tied to the site, plus whatever the page is about.
@@ -300,9 +331,9 @@ const aboutPills = (withDev = true) => `<div class="row">
 ${withDev ? `<span class="pw" style="--i:2;animation-delay:.3s"><a class="pill pill-dark" href="/developer" data-mode-link="developer">See my developer side <span class="arr" aria-hidden="true">→</span></a></span>` : ''}
 </div>`;
 const newsletterBand = (id = 'home') => `<section id="newsletter" class="section-sm"><div class="container"><div class="cta-band grow">
-<h2 class="h2" style="max-width:720px">Be the first to read <em>${esc(B.title)}</em></h2>
-<p style="margin:0;max-width:560px">Launch news, the book fair, and occasional letters about writing. No spam, ever.</p>
-${signup({ id, names: true })}
+<h2 class="h2" style="max-width:720px">Letters from Aakash</h2>
+<p style="margin:0;max-width:560px">News about my books, events and the stories behind the writing.</p>
+${signup({ id, names: true, button: 'Subscribe' })}
 </div></div></section>`;
 
 const releaseUpdate = B.launchConfirmed !== true && B.releaseUpdate
@@ -336,7 +367,7 @@ const newYearHead = newYearActive ? `
 const home = page({
   route: '/', current: '/', head: preloadImg('book-cover') + newYearHead,
   title: `Aakash Priyadarshi — author of ${B.title}`,
-  desc: `${B.title}, the debut novella by Aakash Priyadarshi. ${B.subtitleLine} ${REL}.`,
+  desc: `Meet Aakash Priyadarshi, ${chapterLive ? 'read Chapter One free, ' : ''}and discover his debut novella ${B.title}. ${REL}. ${prices}`,
   jsonld: [websiteLD, personLD, bookLD, webPage('/', `Aakash Priyadarshi — author of ${B.title}`, { about: { '@id': BOOK_ID } }), faqLD],
   body: `
 <div class="hero-pin" data-hero-pin><section id="home" class="container hero-sec"><div class="split">
@@ -344,24 +375,25 @@ const home = page({
 ${newYearAnnouncement}
 <p class="eyebrow in">Debut novella · <span style="white-space:nowrap">${esc(REL)}</span></p>
 ${releaseUpdate}
-<h1 class="h1">${words('What we carry, and never let anyone see.', { load: true, hi: [4, 5, 6, 7], italic: true })}</h1>
-<p class="lead in d5" style="max-width:500px">I spend my days building AI systems and my nights writing fiction. My first book is a novella about silence, love, and the courage to heal.</p>
-<div class="row in d6"><a class="btn btn-primary" href="/book">Discover the book</a>${chapterLive ? '<a class="btn btn-ghost" href="/read" data-track="excerpt_cta">Read Chapter One</a>' : '<a class="btn btn-ghost" href="#newsletter">Notify me at launch</a>'}</div>
+<h1 class="h1">${words(B.title, { load: true, hi: [3, 4, 5], italic: true })}</h1>
+<p class="lead in d5" style="max-width:500px">${esc(B.tagline)}</p>
+${launchPrices}
+<div class="row in d6"><a class="btn btn-primary" href="/book#editions">Choose your edition</a>${chapterLive ? '<a class="btn btn-ghost" href="/read" data-track="excerpt_cta">Read Chapter One free</a>' : '<a class="btn btn-ghost" href="#newsletter">Notify me at launch</a>'}</div>
 <div class="row in" style="animation-delay:.84s;gap:14px">${pic('author-smile', 'Aakash smiling', { w: 52, h: 52, cls: '', eager: false }).replace('<img ', '<img style="width:52px;height:52px;border-radius:50%;object-fit:cover;border:2px solid var(--accent)" ')}<p class="muted" style="margin:0;font-size:14px">Written by <strong style="color:var(--fg)">Aakash Priyadarshi</strong></p></div>
 </div>
 <div class="par" style="position:relative;display:flex;justify-content:center;padding:24px 0"><div class="glow"></div>
 ${book3d(`Cover of ${B.title} by Aakash Priyadarshi`)}
 </div></div></section></div>
 ${GA4_ID ? gaChoice() : ''}
-${marqueeFacts()}
+${editionLine}
 <section class="section"><div class="container split">
 <div class="opn" style="display:flex;justify-content:center"><a href="/book" style="width:min(320px,78%)" class="cover-hover" aria-label="Read more about the book">${pic('book-cover', '', { w: 640, h: 965, cls: 'cover' })}</a></div>
 <div class="stack">
 <p class="eyebrow rv">My first book</p>
-<h2 class="h2">${words(B.title)}</h2>
+<h2 class="h2">${words('What we carry, and never let anyone see.')}</h2>
 <p class="rv italic" style="margin:0;font-family:var(--font-display);font-size:22px;line-height:1.4;color:var(--accent)">${esc(B.tagline)}</p>
 <p class="lead rv">He's the one who makes everyone laugh. He spreads happiness wherever he goes and chooses kindness every time, while carrying a pain he has never let anyone see.</p>
-<div class="row rv">${retailerButtons()}<a class="btn btn-ghost" href="/book">More about the book</a></div>
+<div class="stack rv">${retailerButtons()}<a class="btn btn-ghost" href="/book">More about the book</a></div>
 ${eventsUp.map(e => `<div class="rv">${eventCard(e)}</div>`).join('')}
 </div></div></section>
 <section id="about" class="band-light"><div class="container section split">
@@ -384,16 +416,21 @@ ${newsletterBand('home')}`
 const themes = ['masculinity', 'friendship', 'family', 'love', 'grief', 'emotional suppression', 'kindness', 'healing'];
 const appPages = renderApps({ config: APP_CATALOGUE, page, webPage, websiteLD, personLD, book: B, pic, signup, esc, origin: URL0, assetVersion: av });
 const bookPage = page({
-  route: '/book', current: '/book', title: `${B.title} — a novella by Aakash Priyadarshi`,
-  desc: `${B.tagline} ${B.subtitleLine} The debut novella by Aakash Priyadarshi from ${B.publisher}, ${REL_SHORT}.`,
-  jsonld: [websiteLD, personLD, bookLD, webPage('/book', `${B.title} — a novella by Aakash Priyadarshi`, { mainEntity: { '@id': BOOK_ID } })],
+  route: '/book', current: '/book', title: `${B.title} by Aakash Priyadarshi`,
+  desc: `Discover Aayan’s story of friendship, grief and the courage to feel. ${chapterLive ? "Read Chapter One free. " : ""}${REL}. ${prices}`,
+  jsonld: [websiteLD, personLD, bookLD, webPage('/book', `${B.title} by Aakash Priyadarshi`, { mainEntity: { '@id': BOOK_ID } })],
   body: `
-<section class="container" style="padding-top:88px;padding-bottom:96px"><div class="split">
+<section class="container" style="padding-top:88px;padding-bottom:96px"><div class="split book-intro">
 <div class="par" style="position:relative;display:flex;justify-content:center"><div class="glow"></div>${book3d(`Cover of ${B.title}`)}</div>
 <div class="stack">
 <p class="eyebrow in">${esc(B.genre)}</p>
 <h1 class="h1">${words(B.title, { load: true })}</h1>
 <p class="italic tagline-moment">${words(B.tagline, { load: true, base: 0.75 })}</p>
+<div id="editions" class="stack">
+<p class="eyebrow">${prices ? 'Special launch prices' : 'Choose your edition'}</p>
+${retailerButtons()}
+<p class="muted" style="margin:0">${comingSoon} ${chapterLive ? '<a class="link-arrow" href="/read" data-track="excerpt_cta">Read Chapter One free</a>' : ''}</p>
+</div>
 <div class="prose in d5">
 <p>He's the one who makes everyone laugh. He spreads happiness wherever he goes and chooses kindness every time, while carrying a pain he has never let anyone see.</p>
 <p><em>${esc(B.title)}</em> is a novella about silence, love, and the courage to heal. It explores masculinity, friendship, family, grief and emotional suppression, and questions the expectation that men must stay strong no matter what they are going through inside.</p>
@@ -403,12 +440,11 @@ const bookPage = page({
 <div><dt>Length</dt><dd>Novella · ${esc(B.pages)} pages</dd></div>
 <div><dt>Edition</dt><dd>${esc(B.edition)}</dd></div>
 <div><dt>Publisher</dt><dd>${esc(B.publisher)}</dd></div>
-${B.isbn ? `<div><dt>ISBN</dt><dd>${esc(B.isbn)}</dd></div>` : ''}${B.price ? `<div><dt>Price</dt><dd>${esc(B.price)}</dd></div>` : ''}${B.formats.length ? `<div><dt>Formats</dt><dd>${esc(B.formats.join(', '))}</dd></div>` : ''}
+${editions.filter(e => !e.stores.length).map(e => `<div id="${esc(e.id)}"><dt>${esc(e.name)}</dt><dd>ISBN ${esc(e.isbn)}</dd></div>`).join('')}${B.formats.length ? `<div><dt>Formats</dt><dd>${esc(B.formats.join(', '))}</dd></div>` : ''}
 </dl>
 ${releaseUpdate}
-<div class="row in d6">${retailerButtons()}</div>
 </div></div></section>
-${marqueeFacts()}
+${editionLine}
 <section class="section"><div class="container">
 <div class="head-row"><h2 class="h2">${words('What the story holds')}</h2></div>
 <div class="row" style="gap:10px">${themes.map((t, i) => `<span class="chip fly" style="--x:${[-80, 60, -40, 90, -60, 40, -90, 70][i]}px;--y:${80 + (i % 3) * 30}px;--r:${[-8, 6, -4, 9, -6, 4, -9, 7][i]}deg;font-size:16px;padding:10px 18px">${esc(t)}</span>`).join('')}</div>
@@ -423,6 +459,10 @@ ${eventsUp.map(eventCard).join('')}
 </div></section>
 ${B.trailerUrl ? `<section class="section" style="padding-top:0"><div class="narrow"><h2 class="h2 rv" style="margin-bottom:24px">The trailer</h2><div class="rv" style="aspect-ratio:16/9;border-radius:18px;overflow:hidden;border:1px solid var(--line)"><iframe src="${esc(B.trailerUrl)}" title="Book trailer" style="width:100%;height:100%;border:0" loading="lazy" allow="encrypted-media; picture-in-picture" allowfullscreen></iframe></div></div></section>` : ''}
 ${B.reviews.length ? `<section class="section" style="padding-top:0"><div class="container"><h2 class="h2 rv" style="margin-bottom:32px">What readers say</h2><div class="grid">${B.reviews.map(r => `<figure class="card rv" style="margin:0"><blockquote style="margin:0;font-family:var(--font-display);font-size:19px">“${esc(r.quote)}”</blockquote><figcaption class="muted">${esc(r.name)}${r.source ? ` · ${esc(r.source)}` : ''}</figcaption></figure>`).join('')}</div></div></section>` : ''}
+<section class="section-sm"><div class="narrow stack">
+<h2 class="h2">Reading together?</h2>
+<p>Start a conversation about Aayan’s story with <a class="link-arrow" href="/book/discussion">five questions for your book club</a>.</p>
+</div></section>
 <section id="signed" class="section" style="padding-top:0"><div class="narrow"><div class="panel stack">
 <p class="eyebrow">Signed copies</p><h2 class="h3" style="font-size:28px">Would you like a signed copy?</h2>
 <p class="muted" style="margin:0">Signed copies aren't confirmed yet. Leave your email and you'll hear first if they become available.</p>
@@ -455,25 +495,99 @@ const readerThankYouPage = page({
       <p class="note-signature">— Aakash</p>
     </div>
     <div class="note-scene" aria-hidden="true">
-      <img class="note-hills" src="${brandAsset('reader-hills.svg')}" width="1440" height="480" alt="">
-      <img src="${brandAsset('reader-bench.svg')}" width="1440" height="480" alt="">
+      <img id="hills" class="note-hills" src="${brandAsset('reader-hills.svg')}" width="1440" height="480" alt="">
+      <img id="bench" src="${brandAsset('reader-bench.svg')}" width="1440" height="480" alt="">
       <span class="note-glow"></span><i></i><i></i><i></i>
     </div>
   </header>
-  <section class="note-app">
-    <div>
-      <p class="eyebrow">${esc(dearYou.name)}</p>
-      <h2 class="h2">${esc(dearYou.tagline)}</h2>
-      <p>It can be hard to put a feeling into words. I made DearYou so you can start with a tap, read a little encouragement or write a private journal entry.</p>
-      <a class="link-arrow" href="/apps/dearyou">Explore DearYou</a>
+  <section class="narrow note-actions">
+    <h2 class="h2">What stayed with you?</h2>
+    <p>Was there a moment when you recognised someone you love in Aayan? If you’d like to tell me, I’d love to hear from you.</p>
+    <div class="row" id="reader-tools" hidden>
+      <button type="button" class="btn btn-primary" id="write" aria-controls="letter" aria-expanded="false">Write to Aakash</button>
+      <button type="button" class="btn btn-ghost" id="finished" aria-controls="cards" aria-expanded="false">Share that I finished</button>
     </div>
-    <img class="note-phone" src="${brandAsset('apps/dearyou-screen-today.png')}" width="1080" height="2160" loading="lazy" decoding="async" alt="DearYou’s mood check-in and daily note on Android.">
+    <noscript><a href="mailto:${esc(P.email)}">Write to Aakash by email</a></noscript>
+    <div class="letter-panel" id="letter" hidden>
+      <form id="reader-letter" action="/api/contact" method="post" autocomplete="off">
+        <p class="eyebrow">A private letter</p>
+        <p>I’ll reply to the email you give me. You won’t be added to a mailing list. <a href="/privacy">Privacy policy</a></p>
+        <div id="draft">
+          <label>Name or pen name<input name="name" minlength="2" maxlength="80" required></label>
+          <label>Reply email<input name="email" type="email" maxlength="254" required></label>
+          <label>Dear Aakash,<textarea name="message" minlength="10" maxlength="3000" rows="6" required placeholder="The moment that stayed with me was…"></textarea></label>
+          <small>10 to 3,000 characters</small>
+          <div class="hp" aria-hidden="true"><label>Leave this empty<input name="website" tabindex="-1"></label></div>
+          <div class="row">
+            <button type="submit" class="btn btn-primary">Preview private letter</button>
+            <button type="button" class="btn btn-ghost" id="clear-draft">Discard draft</button>
+          </div>
+        </div>
+        <div id="confirmation" hidden>
+          <p id="private-preview" tabindex="-1"></p>
+          <div class="row">
+            <button type="button" class="btn btn-ghost" id="edit">Edit letter</button>
+            <button type="button" class="btn btn-primary" id="send">Send privately</button>
+          </div>
+        </div>
+        <div class="ts-slot" data-action="contact"></div>
+      </form>
+      <p role="status" tabindex="-1" id="letter-status"></p>
+      <div id="sent" hidden>
+        <p>Want to share a sentence? Select up to 180 characters below or write a new line for a public card.</p>
+        <label>Your private letter<textarea id="sent-body" autocomplete="off" rows="4" readonly></textarea></label>
+        <div class="row">
+          <button type="button" class="btn btn-primary" id="use-selection">Use selected words</button>
+          <button type="button" class="btn btn-ghost" id="new-excerpt">Start a blank card</button>
+          <button type="button" class="btn btn-ghost" id="erase">Clear letter</button>
+        </div>
+        <p role="status" id="selection-status"></p>
+      </div>
+    </div>
   </section>
+  <section id="cards" hidden class="narrow" data-art="${av('reader-art.js')}" data-stores="${esc(storeNames.join(' or '))}" data-prices="${esc(prices)}" data-url="${URL0}/book" data-cover="/assets/img/book-cover.jpg?v=${iv('book-cover.jpg')}">
+    <div class="note-rule" aria-hidden="true">◆</div>
+    <h2 class="h2" tabindex="-1">Share your reading</h2>
+    <p>Choose a card to save or share. Only the image you preview will go to the app you choose.</p>
+    <div class="card-layout">
+      <div>
+        <div class="row switches" role="group" aria-label="Card">
+          <button type="button" data-card="finished" aria-pressed="true">I finished</button>
+          <button type="button" data-card="letter" aria-pressed="false">My letter</button>
+          <button type="button" data-card="launch" aria-pressed="false">Out now</button>
+        </div>
+        <div id="public-area" hidden>
+          <label>Words to share publicly<textarea id="snippet" maxlength="180" rows="4" autocomplete="off"></textarea></label>
+          <p>Up to 180 characters. Leave out names, contact details and spoilers. The card is signed “A reader”.</p>
+          <button type="button" class="link-arrow" id="discard">Discard excerpt</button>
+        </div>
+        <div class="row switches" role="group" aria-label="Image size">
+          <button type="button" data-size-card="story" aria-pressed="true">Story · 9∶16</button>
+          <button type="button" data-size-card="post" aria-pressed="false">Post · 4∶5</button>
+        </div>
+        <p id="card-status" role="status"></p>
+        <p>For Instagram, save the image and add it to a Story or post. Add the book link as a sticker on Stories.</p>
+      </div>
+      <div class="card-art">
+        <canvas id="poster" role="img" aria-label="Share card preview" hidden></canvas>
+        <div class="row">
+          <button type="button" class="btn btn-primary" id="save" disabled>Save image</button>
+          <button type="button" class="btn btn-ghost" id="share-image" hidden>Share image</button>
+        </div>
+      </div>
+    </div>
+    <div class="row card-copy">
+      <button type="button" class="link-arrow" id="copy-link">Copy book link</button>
+      <button type="button" class="link-arrow" id="copy-caption">Copy caption</button>
+    </div>
+    <p role="status" id="copy-status"></p>
+  </section>
+  ${script('reader-note.js')}
   <section class="note-share narrow">
     <div class="note-rule" aria-hidden="true">◆</div>
-    ${reviewUrl ? `<h2 class="h2">If this story stayed with you, would you consider leaving an honest review?</h2>
-    <p>Your words can help another reader find the book.</p>
-    <a class="btn btn-primary" href="${esc(reviewUrl.href)}" rel="noreferrer">Leave a review</a>` :
+    ${reviewUrl ? `<h2 class="h2">If you enjoyed the book, would you consider leaving an honest review?</h2>
+    <p>A few words on Amazon can help another reader decide whether this story is for them. If someone came to mind as you read, share the book with them.</p>
+    <a class="btn btn-primary" data-track="review_click" data-label="amazon" href="${esc(reviewUrl.href)}" rel="noreferrer">Leave a review</a>` :
     `<h2 class="h2">Who came to mind?</h2>
     <p>If you thought of someone while you were reading, you can send them a link to the book.</p>`}
     <button class="btn btn-ghost" type="button" data-share data-url="${esc(URL0)}/book" data-title="${esc(B.title)}" data-slug="a-happy-man-who-didnt-cry">
@@ -483,14 +597,45 @@ const readerThankYouPage = page({
     <span class="share-note" role="status"></span>
     <noscript><a href="/book">Open the book page to copy its link</a></noscript>
   </section>
+  <div class="row note-social narrow">
+    ${chapterLive ? `<a href="https://wa.me/?text=${encodeURIComponent('I thought of you while reading ' + B.title + '. Read Chapter One free ' + URL0 + '/read?utm_source=whatsapp&utm_medium=share&utm_campaign=book_launch')}" rel="noreferrer">Send Chapter One on WhatsApp</a>` : ''}
+    ${[['Facebook','https://www.facebook.com/sharer/sharer.php?u='],['X','https://twitter.com/intent/tweet?url='],['LinkedIn','https://www.linkedin.com/sharing/share-offsite/?url=']].map(([name, base]) => `<a href="${base}${encodeURIComponent(URL0 + '/book?utm_source=' + name.toLowerCase() + '&utm_medium=share&utm_campaign=book_launch')}" rel="noreferrer">${name}</a>`).join('')}
+    <a href="/book/discussion">Book club questions</a>
+  </div>
+  <section class="note-app">
+    <div>
+      <p class="eyebrow">${esc(dearYou.name)}</p>
+      <h2 class="h2">${esc(dearYou.tagline)}</h2>
+      <p>It can be hard to put a feeling into words. I made DearYou so you can start with a tap, read a little encouragement or write a private journal entry.</p>
+      <a class="link-arrow" href="/apps/dearyou">Explore DearYou</a>
+    </div>
+    <img class="note-phone" src="${brandAsset('apps/dearyou-screen-today.png')}" width="1080" height="2160" loading="lazy" decoding="async" alt="DearYou’s mood check-in and daily note on Android.">
+  </section>
   <section class="note-updates narrow">
     <div class="note-rule" aria-hidden="true">◆</div>
-    <h2 class="h2">Get updates from Aakash</h2>
+    <h2 class="h2">Letters from Aakash</h2>
     <p>I’ll send you a note when my next book comes out.</p>
     ${signup({ id: 'reader-updates', choose: [], hidden: ['book_launch'], button: 'Subscribe', consentText: 'Email me about book launches. I’ll confirm by email and can unsubscribe anytime.' })}
     <noscript><p>To subscribe, please enable JavaScript and reload this page.</p></noscript>
   </section>
 </article>`
+});
+const discussion = page({
+  route: '/book/discussion', current: '/book', title: `${B.title} — book club questions`,
+  desc: `Five spoiler-free questions for readers discussing ${B.title} by Aakash Priyadarshi.`,
+  jsonld: [websiteLD, personLD, webPage('/book/discussion', 'Book club questions', { about: { '@id': BOOK_ID } })],
+  body: `<article class="section narrow stack">
+    <p class="eyebrow">Book club guide</p><h1 class="h2">Five questions about Aayan</h1>
+    <p class="lead">Reading <a href="/book"><em>${esc(B.title)}</em></a> together? Choose one question to begin. Give everyone time to think and room to pass.</p>
+    <ol class="prose stack">
+      <li>What did you assume about Aayan from his sense of humour? Did that change as you read?</li>
+      <li>How does the child’s opening question change the way you listen to his father’s story?</li>
+      <li>Where do you see the difference between offering someone comfort and giving them space to speak?</li>
+      <li>Which moment would you want to discuss with a friend who had just finished reading?</li>
+      <li>What would you write to Aayan if you could send him a letter?</li>
+    </ol>
+    <div class="row">${chapterLive ? '<a href="/read" class="btn btn-primary" data-track="excerpt_cta">Read Chapter One free</a>' : ''}
+    <a class="btn btn-ghost" href="${readerThankYouRoute}">Write to Aakash</a></div></article>`
 });
 const timeline = [
   ['Childhood', 'Patna, Bihar', 'Growing up, I watched Satyamev Jayate and began questioning what society accepted as normal, including what it expected of men and women.'],
@@ -528,7 +673,7 @@ const chapters = [
     tlFig.photo('dev-graduation', 'Aakash in graduation robes, arms wide, on the steps of Liverpool Metropolitan Cathedral', 'Graduation, Liverpool', 640, 800)],
   ['2025', 'Learning what love is', ['In 2025 I met Rabita, and with her I learned what love really is.', 'That year I also travelled to Muktinath, high in the Himalayas of Nepal. Both found their way into the book.'],
     tlFig.print('journey-muktinath', 'Aakash and Rabita smiling in sunglasses at Muktinath, with the Himalayas of Nepal behind them', 'Muktinath, Nepal · October 2025')],
-  ['2026', 'Becoming an author', [`Nearly ten years after the first pages, <em>${esc(B.title)}</em> begins its publishing journey with ${esc(B.publisher)}. ${esc(REL)}.`, '<a href="/book">About the book</a>'],
+  ['2026', 'Becoming an author', [`Nearly ten years after the first pages, <em>${esc(B.title)}</em> is published by ${esc(B.publisher)}. ${esc(REL)}.`, '<a href="/book">About the book</a>'],
     `<figure class="tl-media tl-book"><div class="tl-frame">${pic('book-cover', `Cover of ${B.title} by Aakash Priyadarshi`, { w: 640, h: 965 })}</div></figure>`]
 ];
 const ROMAN = ['I', 'II', 'III', 'IV', 'V', 'VI', 'VII', 'VIII', 'IX', 'X'];
@@ -576,7 +721,7 @@ const aboutPage = page({
 <p class="rv">As a child, I watched <em>Satyamev Jayate</em>, hosted by Aamir Khan. Its conversations about gender inequality, social injustice and the expectations placed on men and women made me question things that many people around me accepted as normal.</p>
 <p class="rv">When I joined Galgotias College in 2016, I began discovering different aspects of my personality. I became a club head, built meaningful connections, made friends, made mistakes and learned from them. It was also the year I started writing what would become my first book.</p>
 <p class="rv">Over time, I developed a belief that difficult experiences can help us recognise what needs to change, both within ourselves and in society. Rather than allowing those experiences to make me bitter, I wanted to understand them. I began documenting my observations, writing philosophical reflections and exploring human emotions through literature. Some of those early reflections are collected in <a href="/quotes">Thoughts Across the Years</a>.</p>
-<p class="rv">Those thoughts eventually became part of the foundation of my debut book, <a href="/book"><em>${esc(B.title)}</em></a>, a novella about masculinity, friendship, family, love, grief and the courage to feel. It has taken nearly a decade for the story to travel from its beginnings in 2016 to publication with ${esc(B.publisher)}.</p>
+<p class="rv">Those thoughts eventually became part of the foundation of my debut book, <a href="/book"><em>${esc(B.title)}</em></a>, a novella about masculinity, friendship, family, love, grief and the courage to feel. It has taken nearly a decade for the story to travel from its beginnings in 2016 to publication with ${esc(B.publisher)}. ${chapterLive ? `<a href="/read" data-track="excerpt_cta">Read the opening chapter of ${esc(B.title)}</a>.` : ''}</p>
 <p class="rv">Alongside writing, I became an engineer. My GitHub activity begins in 2017, and my work has moved from software development and computer vision to full-stack engineering, artificial intelligence, autonomous agents and reinforcement learning. In December 2024 I completed my MSc in Computer Science at the University of Liverpool, and I have taught computer science in the United Kingdom. Today I live in India and travel between India and the UK for work.</p>
 <p class="rv">My writing is influenced by Indian culture, Buddhist philosophy, compassion and what I notice in everyday life. I believe kindness is not a weakness, that vulnerability does not diminish strength, and that difficult experiences do not have to turn people bitter.</p>
 <p class="rv">Through engineering, I explore what technology can become. Through literature, I explore what human beings can become. Both are important parts of who I am.</p>
@@ -728,6 +873,7 @@ const quotePages = quotes.map((q, i) => {
 <div class="in d2">${quoteBlock(q, true)}</div>
 <p class="muted in d3" style="margin:0">— Aakash Priyadarshi, <time datetime="${q.date}">${esc(fmtDate(q.date))}</time>${quoteSource(q) ? ` · ${quoteSource(q)}` : ''}</p>
 ${quoteReflection(q)}
+${['Compassion', 'Self-awareness', 'Happiness and sadness'].includes(q.theme) ? `<p>These questions also run through my novella, <a href="/book"><em>${esc(B.title)}</em></a>. ${chapterLive ? '<a href="/read" data-track="excerpt_cta">Read Chapter One free</a>.' : ''}</p>` : ''}
 ${quoteRelated(q).length ? `<section class="related" style="margin-top:32px"><h2 class="h3" style="margin:0 0 16px">Related essays</h2><div class="grid">${quoteRelated(q).map(postCard).join('')}</div></section>` : ''}
 ${shareRow(url, `“${quoteText(q).slice(0, 120)}” — Aakash Priyadarshi`, q.slug)}
 <nav class="row q-nav" aria-label="More thoughts">${prev ? `<a class="btn btn-ghost" href="/quotes/${esc(prev.slug)}">← ${esc(fmtDate(prev.date))}</a>` : ''}<a class="btn btn-ghost" href="/quotes">All thoughts</a>${next ? `<a class="btn btn-ghost" href="/quotes/${esc(next.slug)}">${esc(fmtDate(next.date))} →</a>` : ''}</nav>
@@ -737,8 +883,8 @@ ${shareRow(url, `“${quoteText(q).slice(0, 120)}” — Aakash Priyadarshi`, q.
 
 const hasExcerpt = chapterLive;
 const readPage = page({
-  route: '/read', title: hasExcerpt ? `Read the first chapter — ${B.title}` : `First chapter on launch day — ${B.title}`,
-  desc: hasExcerpt ? `Read the first chapter of ${B.title} by Aakash Priyadarshi, free.` : `The first chapter of ${B.title} will be free to read here on launch day.`, bare: true, noindex: !hasExcerpt,
+  route: '/read', og: hasExcerpt ? 'og-chapter.jpg' : 'og-book.jpg', title: hasExcerpt ? `Read Chapter One Free — ${B.title}` : `First chapter on launch day — ${B.title}`,
+  desc: hasExcerpt ? `Read “The Answer’s Yes”, the opening chapter of ${B.title} by Aakash Priyadarshi, free. Continue in paperback or hardcover.` : `The first chapter of ${B.title} will be free to read here on launch day.`, bare: true, noindex: !hasExcerpt,
   body: `<div class="reader" data-theme="light">
 <div class="reader-bar"><div class="inner"><a href="/book">← The book</a>
 <div class="row" style="gap:6px" role="group" aria-label="Reading settings">
@@ -750,7 +896,9 @@ const readPage = page({
 ${hasExcerpt ? `<p class="sub read-time">${Math.max(1, Math.round(excerptText.split(/\s+/).filter(Boolean).length / 230))} min read · free sample</p>` : ''}
 ${hasExcerpt ? (B.excerpt.note ? `<p class="sub" style="font-style:italic">${esc(B.excerpt.note)}</p>` : '') + `<div class="story">${md(excerptText)}</div>`
     : `<div class="reader-end reader-soon" style="border:0;margin:0"><p style="font-size:22px;font-family:var(--font-display);margin:0 0 8px">${esc(PRELAUNCH_LINE)}</p><p style="margin:0 0 22px">Chapter One will appear here, free, from the day the book launches. Leave your email and you’ll get one note when it’s available.</p>${notifyChapter('chapter-read')}</div>`}
-${hasExcerpt ? `<div class="reader-end"><p class="end-mark" aria-hidden="true">❦</p><p style="font-size:24px;font-family:var(--font-display);margin:0 0 6px">Want to know what happened next?</p><p style="margin:0 0 22px">Aayan’s story continues in <em>${esc(B.title)}</em>${B.releaseStatus === 'upcoming' ? `, ${esc(REL_SHORT)}` : ''}.</p><div class="end-btns">${retailersLive.length ? retailersLive.map(r => `<a class="end-btn" href="${esc(r.url)}" rel="noopener" data-track="retailer_click" data-label="${esc(r.name)}">Buy on ${esc(r.name)}</a>`).join('') : `<a class="end-btn" href="/book#newsletter" data-track="excerpt_end_cta">Notify me at launch</a>`}<a class="end-btn ghost" href="/book">About the book</a></div></div>` : ''}
+${hasExcerpt ? `<div class="reader-end"><p class="end-mark" aria-hidden="true">❦</p><p style="font-size:24px;font-family:var(--font-display);margin:0 0 6px">Continue Aayan’s story</p><p>${esc(B.title)} · ${esc(REL)}</p>${retailerButtons(true)}
+<div class="end-btns"><a class="end-btn ghost" href="/book">About the book</a>
+<button type="button" class="end-btn ghost" data-share data-title="${esc(B.title)}" data-url="${URL0}/read?utm_source=reader&amp;utm_medium=share&amp;utm_campaign=book_launch&amp;utm_content=chapter">Send the first chapter to a friend</button><span class="share-note" role="status"></span></div></div>` : ''}
 </article></div>`
 });
 
@@ -781,7 +929,9 @@ const pressPage = page({
 <section class="section" style="padding-top:32px"><div class="narrow stack">
 <div class="panel stack rv"><p class="eyebrow">Short bio</p><p style="margin:0">${esc(P.name)} is a software engineer, AI researcher and entrepreneur born in Patna, Bihar. His debut novella, <em>${esc(B.title)}</em>, ${esc(B.subtitleLine.toLowerCase().replace(/^a novella /, 'is a story '))}</p></div>
 <div class="panel stack rv"><p class="eyebrow">Longer bio</p><p style="margin:0">${esc(P.name)} was born in Patna, Bihar, and works internationally across India and the United Kingdom as a software engineer, AI researcher and entrepreneur. He began writing his first book in 2016 while studying engineering at Galgotias College, and completed his MSc in Computer Science at the University of Liverpool in 2024. Influenced by Indian culture, Buddhist philosophy and an interest in human psychology, his writing explores the gap between what people show the world and what they carry privately. His debut novella, <em>${esc(B.title)}</em>, explores masculinity, friendship, family, love, grief and healing, and is published by ${esc(B.publisher)}.</p></div>
-<div class="panel stack rv"><p class="eyebrow">Book facts</p><dl class="facts" style="border:0;padding:0"><div><dt>Title</dt><dd>${esc(B.title)}</dd></div><div><dt>Publisher</dt><dd>${esc(B.publisher)}</dd></div><div><dt>Release</dt><dd>${esc(REL)}</dd></div><div><dt>Length</dt><dd>${esc(B.pages)} pages</dd></div>${B.isbn ? `<div><dt>ISBN</dt><dd>${esc(B.isbn)}</dd></div>` : ''}</dl></div>
+<div class="panel stack rv"><p class="eyebrow">Book facts</p><dl class="facts" style="border:0;padding:0"><div><dt>Title</dt><dd>${esc(B.title)}</dd></div><div><dt>Publisher</dt><dd>${esc(B.publisher)}</dd></div><div><dt>Release</dt><dd>${esc(REL)}</dd></div><div><dt>Length</dt><dd>${esc(B.pages)} pages</dd></div>${editionFacts}</dl>
+<p>Aayan is the one who makes everyone laugh. What happens when someone finally asks about the pain he carries?</p>
+<a class="link-arrow" href="/book#editions">Find the book and choose an edition</a></div>
 <div class="panel stack rv"><p class="eyebrow">Images</p><p class="muted" style="margin:0">Free to use for coverage of the book, with credit.</p><div class="row">
 <a class="btn btn-ghost" href="/assets/press/book-cover-front.png" download data-track="download" data-label="front-cover">Front cover (PNG)</a><a class="btn btn-ghost" href="/assets/press/book-cover-full.png" download data-track="download" data-label="full-cover-wrap">Full cover wrap (PNG)</a><a class="btn btn-ghost" href="/assets/press/book-back-full.jpg" download data-track="download" data-label="back-cover">Back cover (JPG)</a>
 <a class="btn btn-ghost" href="/assets/press/author-portrait.jpg" download data-track="download" data-label="author-portrait">Author portrait (JPG)</a><a class="btn btn-ghost" href="/assets/press/author-photo.jpg" download data-track="download" data-label="author-photo">Author photo, outdoors (JPG)</a>
@@ -791,7 +941,7 @@ ${site.press.length ? `<div class="panel stack rv"><p class="eyebrow">Coverage</
 </div></section>`
 });
 
-const PRIVACY_UPDATED = '2026-12-29';
+const PRIVACY_UPDATED = '2026-12-30';
 const h2p = t => `<h2 class="h3" style="color:var(--fg);margin:40px 0 12px">${t}</h2>`;
 const privacyPage = page({
   route: '/privacy', title: 'Privacy policy — Aakash Priyadarshi', desc: 'What this website collects through its forms and analytics, which services process it, how long it is kept, and how to unsubscribe or ask for deletion.',
@@ -809,7 +959,8 @@ ${h2p('The short version')}
 <li>You can unsubscribe from emails at any time, and you can ask me to delete what I hold about you.</li>
 </ul>
 
-${h2p('1. The contact form')}
+${h2p('1. The contact form and reader letters')}
+<p>When you write a private letter after finishing the book, I can reply by email. Sending a letter does not subscribe you to updates. The site keeps a draft only while you’re on the page. A share card is made in your browser using only the words you put in its separate public field. Check the preview for identifying details before sharing. A saved image stays on your device and any app you choose to share it with will receive it.</p>
 <p><strong>What is collected:</strong> the topic you choose, your name, your email address and your message. The form also sends the page you wrote from and the first page you arrived on (its address and any campaign tags such as <code>utm_source</code>), so I know the context of your message.</p>
 <p><strong>Why:</strong> to read your message and reply to you. The legal basis is my legitimate interest in answering messages people choose to send me.</p>
 <p><strong>How it is processed:</strong> the website server checks the form (including the spam check described below) and passes the message to <strong>Resend</strong>, an email delivery service, which emails it to my author address. That address forwards to my personal mailbox using Cloudflare Email Routing, and the mailbox is provided by Google (Gmail). The website itself does not store your message in a database. Its server logs only record that a message was sent and the topic, never your name, email or message.</p>
@@ -828,8 +979,8 @@ ${h2p('3. Spam protection: Cloudflare Turnstile')}
 
 ${h2p('4. Visit statistics')}
 <p><strong>Cloudflare Web Analytics</strong> counts page views without cookies and without tracking you across other websites.</p>
-<p>The site also records a small number of anonymous interaction events on its own server, for example that a page was viewed, the book cover was turned, a sign-up started, succeeded or failed, an excerpt was read to a certain point, or a retailer link was clicked. Each event contains the event name, the page, a few non-personal details (such as which form was used), any campaign tags from the link you followed, and the domain of the website that referred you. Events never contain your name, email address, message or IP address. A retailer click only means a link was clicked; it does not show that a book was bought. These records are kept in Railway's server logs, which are deleted automatically after the retention period of the hosting plan.</p>
-${GA4_ID ? `<div id="analytics-settings"><h3>Google Analytics</h3><p>If you allow it, Google Analytics uses cookies on public pages to measure views, reading progress, newsletter requests and retailer clicks. It receives limited page and campaign information. The site does not send names, email addresses or form contents. Your choice is saved in this browser and can be changed here.</p>${gaChoice(true)}</div>` : ''}
+<p>The site also records a small number of anonymous interaction events on its own server, for example that a page was viewed, the book cover was turned, a sign-up started, succeeded or failed, an excerpt was read to a certain point, or a retailer or review link was clicked, a reader letter was sent or a card was saved or shared. Each event contains the event name, the page, a few non-personal details (such as which form was used), any campaign tags from the link you followed, and the domain of the website that referred you. Events never contain your name, email address, message or IP address. A retailer click only means a link was clicked; it does not show that a book was bought. These records are kept in Railway's server logs, which are deleted automatically after the retention period of the hosting plan.</p>
+${GA4_ID ? `<div id="analytics-settings"><h3>Google Analytics</h3><p>If you allow it, Google Analytics uses cookies on public pages to measure views, reading progress, newsletter requests, retailer and review clicks, letter submissions and sharing actions. It receives limited page and campaign information. The site does not send names, email addresses or form contents. Your choice is saved in this browser and can be changed here.</p>${gaChoice(true)}</div>` : ''}
 
 ${h2p('5. Hosting, security and server logs')}
 <p>The site is hosted by <strong>Railway</strong> on servers in the United States, and all traffic passes through <strong>Cloudflare</strong>, which provides the domain name service, caching and protection against attacks. Like any web service, they process technical information such as your IP address and browser details in order to deliver pages and keep the site secure. Cloudflare may set strictly necessary security cookies (such as <code>__cf_bm</code>) to tell people apart from automated traffic.</p>
@@ -1245,6 +1396,12 @@ const insideBox = (() => {
 </div></section>`;
 })();
 // The wrapper carries the scroll-in (.fly); the card itself carries the pointer tilt, so the two transforms never fight.
+function retailFooter(p) {
+  const e = editions.find(e => e.id === p.id);
+  const links = e.stores.map(r => storeLink(r, 'btn btn-ghost', true)).join('');
+  return `<p class="shop-price" data-price>${links ? (e.price ? '₹' + e.price + ' <small>launch price</small>' : '') : 'Coming soon'}</p>
+    <small>ISBN ${esc(e.isbn)}</small>${links ? `<div class="shop-retail">${links}</div>` : ''}`;
+}
 const fmtCard = (p, i) => `<div class="shop-cell fly${p.id === 'collector' ? ' shop-cell-hero' : ''}" style="--x:${p.id === 'collector' ? 0 : (i - 1) * 50}px;--y:${p.id === 'collector' ? 140 : 110}px"><article class="shop-card${p.id === 'collector' ? ' shop-card-hero' : ''}" data-format="${esc(p.id)}" data-tilt>
 <span class="shop-glare" aria-hidden="true"></span>
 ${stageOf(p)}
@@ -1253,10 +1410,10 @@ ${stageOf(p)}
 <h2 class="shop-name">${esc(p.name)}</h2>
 <p class="muted shop-blurb">${esc(p.blurb)}</p>
 ${p.id === 'collector' ? '<ul class="shop-contents" data-contents hidden></ul><a class="link-arrow shop-more" href="/book/collectors-edition">Watch the box open</a>' : ''}
-<div class="shop-foot" data-foot><p class="shop-price" data-price>${p.kind === 'retail' ? '' : 'Price coming soon'}</p></div>
+<div class="shop-foot" data-foot>${p.kind === 'retail' ? retailFooter(p) : '<p class="shop-price" data-price>Price coming soon</p>'}</div>
 </div>
 </article></div>`;
-const buyPage = shopPage('/book/buy', `Buy ${B.title}`, `Order the limited Collector's Box from Aakash or find the paperback, Kindle and hardcover editions through the publisher.`, `<section class="section shop">
+const buyPage = shopPage('/book/buy', `Buy ${B.title}`, `Choose your edition of ${B.title}. ${prices}. ${comingSoon}`, `<section class="section shop">
 <div class="container">
 <div class="shop-preview" data-preview hidden><strong>Preview.</strong> Only you can see this page; it goes live when the shop is switched on.</div>
 <div class="shop-hero">
@@ -1421,7 +1578,7 @@ const collectorsPage = shopPage('/book/collectors-edition', `The Collector’s E
 <p class="lead muted rv">Every box is numbered and packed by hand by Aakash. After you order, you can write to him privately about what’s on your heart. He’ll write back and seal his reply in your box. If you’d rather skip it, your box will carry his letter to readers.</p>
 <details class="pa-terms ce-keepsake-details"><summary>What’s inside the box</summary><dl>${CE_ITEMS.map(([, , , name, line]) => `<div><dt>${esc(name)}</dt><dd>${esc(line)}</dd></div>`).join('')}</dl></details>
 <div class="row rv ce-cta" data-ce-cta><a class="btn btn-primary" href="/book/buy#editions">See all editions</a><a class="btn btn-ghost" href="/#newsletter">Tell me when it opens</a></div>
-<p class="muted rv ce-note" data-ce-note>Orders open at launch. ${esc(REL)}.</p>
+<p class="muted rv ce-note" data-ce-note>Collector’s Box orders are coming soon.</p>
 </div></section>`, { index: !!SHOP.visible });
 /* Shop terms. The two numbers (__SHIP_DAYS__, __RETURN_DAYS__) are set in /admin/settings and filled in by the server. */
 const termsPage = shopPage('/shop/terms', 'Shop terms', 'Shipping, returns, cancellations and privacy for orders from aakashpriyadarshi.com.', `<section class="section"><div class="container shop-narrow prose">
@@ -1441,7 +1598,7 @@ const partnerDash = page({ route: '/partner', title: 'Partner dashboard', desc: 
 <div class="adm-main"><section class="container" data-partner>
 <p class="eyebrow">Partner</p><h1 class="h2" data-p-hello>Your dashboard</h1>
 <p class="muted" data-p-terms></p>
-<p class="shop-preview" data-p-off hidden>The shop opens at launch. Your link and codes are ready now, so you can plan your posts; sales will appear here once it opens.</p>
+<p class="shop-preview" data-p-off hidden>Collector’s Box orders are coming soon. Your link and codes are ready now, so you can plan your posts; sales will appear here once it opens.</p>
 <div class="adm-stats" data-p-stats></div>
 <h2 class="h3 adm-h">Your codes and links</h2>
 <div class="adm-codes" data-p-codes></div>
@@ -1595,7 +1752,7 @@ const adminSignature = adminPage('/admin/signature', 'Email signature', `<sectio
 /* ---------------- write ---------------- */
 function writeAll() {
   fs.rmSync(OUT, { recursive: true, force: true });
-  const routes = [['/', home], ['/book', bookPage], [readerThankYouRoute, readerThankYouPage], ...appPages.routes, ['/about', aboutPage], ['/journey', journeyPage], ['/quotes', quotesPage], ...quotePages, ['/journal', journalPage], ['/read', readPage], ['/events', eventsPage], ['/press', pressPage], ['/privacy', privacyPage], ['/subscribed', subscribedPage], ['/preferences', preferencesPage], ['/contact', contactPage('author')], ['/developer', devPage], ['/developer/contact', contactPage('developer')], ...(researchPage ? [['/developer/research', researchPage]] : []), ...(mediaPage ? [['/developer/media', mediaPage]] : []), ...postPages, ...projectPages];
+  const routes = [['/', home], ['/book', bookPage], ['/book/discussion', discussion], [readerThankYouRoute, readerThankYouPage], ...appPages.routes, ['/about', aboutPage], ['/journey', journeyPage], ['/quotes', quotesPage], ...quotePages, ['/journal', journalPage], ['/read', readPage], ['/events', eventsPage], ['/press', pressPage], ['/privacy', privacyPage], ['/subscribed', subscribedPage], ['/preferences', preferencesPage], ['/contact', contactPage('author')], ['/developer', devPage], ['/developer/contact', contactPage('developer')], ...(researchPage ? [['/developer/research', researchPage]] : []), ...(mediaPage ? [['/developer/media', mediaPage]] : []), ...postPages, ...projectPages];
   for (const [r, html] of routes) {
     const f = r === '/' ? path.join(OUT, 'index.html') : path.join(OUT, r, 'index.html');
     fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, html);
@@ -1627,8 +1784,7 @@ function writeAll() {
 - Length: ${B.pages ? `${B.pages} pages` : 'not yet announced'}
 - Publisher: ${B.publisher}
 - Release: ${REL}${B.releaseConfirmed ? '' : ' (exact date not yet confirmed)'}
-- ISBN: ${B.isbn || 'not yet announced'}
-- Price: ${B.price || 'not yet announced'}
+${editions.map(e => `- ${e.name} · ISBN ${e.isbn}${e.price ? ' · ₹' + e.price : ''}${e.published && B.launchConfirmed ? ' · ' + e.published : ''}${e.stores.length ? '' : ' · coming soon'}`).join('\n')}
 - Where to buy: ${live.length ? live.map(r => `[${r.name}](${r.url})`).join(', ') : `${B.retailers.map(r => r.name).join(', ')} (links will be added at launch)`}
 - Book page: ${URL0}/book
 
@@ -1648,7 +1804,7 @@ Public facts and sources for aakashpriyadarshi.com. Release dates, availability 
 
 ## Markdown pages
 
-- [Book details](${URL0}/book.md): Edition, page count, release status and retailer links.
+- [Book details](${URL0}/book.md): ${B.pages} pages. ${prices}. ${editions.map(e => e.name + ' ISBN ' + e.isbn).join(', ')}. ${live.map(r => `[${r.name}](${r.url})`).join(', ')}.
 ${chapterLive ? `- [Chapter One](${URL0}/read.md): The free preview from the publisher's final edition.\n` : ''}- [Developer portfolio](${URL0}/developer.md): Public projects and links.
 - [Sitemap](${URL0}/sitemap.xml): Index of public website pages.
 

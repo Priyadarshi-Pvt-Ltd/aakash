@@ -80,18 +80,33 @@ test('GA4 loads after opt-in only, scopes events to the book funnel, and respect
     const events = await page.evaluate(() => {
       apGaEvent('signup_success', { email: 'reader@example.com', state: 'pending' });
       apGaEvent('retailer_click', { label: 'Amazon', href: 'https://example.com/?token=private' });
+      apGaEvent('retailer_click', { label: 'Amazon Paperback' });
+      apGaEvent('retailer_click', { label: 'Amazon Hardcover' });
+      apGaEvent('retailer_click', { label: 'Ziffybees' });
       apGaEvent('excerpt_progress', { percent: 50 });
       apGaEvent('excerpt_progress', { percent: 'reader@example.com' });
+      apGaEvent('reader_letter_sent', { email: 'reader@example.com' });
+      apGaEvent('card_download', { kind: 'letter', shape: 'post', snippet: 'private words' });
+      apGaEvent('share', { kind: 'private words', shape: 'reader@example.com' });
+      apGaEvent('review_click');
+      apGaEvent('copy_link');
+      apGaEvent('retailer_click', { label: 'Ziffybees Hardcover' });
       apGaEvent('contact_success', { email: 'reader@example.com' });
       return dataLayer.map(args => Array.from(args)).filter(args => args[0] === 'event');
     });
     const names = events.map(e => e[1]);
-    assert.deepEqual(names, ['page_view', 'excerpt_open', 'generate_lead', 'retailer_click', 'excerpt_progress']);
+    assert.deepEqual(names, ['page_view', 'excerpt_open', 'generate_lead', 'retailer_click', 'retailer_click', 'retailer_click', 'retailer_click', 'excerpt_progress', 'reader_letter_sent', 'card_download', 'share', 'review_click', 'copy_link', 'retailer_click']);
     assert.equal(events[0][2].page_location, ORIGIN + '/read?utm_source=kit&utm_medium=email&utm_campaign=chapter_one');
     assert.deepEqual(events[2][2], { lead_type: 'newsletter' });
-    assert.deepEqual(events[3][2], { retailer: 'amazon' });
-    assert.deepEqual(events[4][2], { percent: 50 });
-    assert.doesNotMatch(JSON.stringify(events), /reader@example\.com|token=private/);
+    assert.deepEqual(events[3][2], { retailer: 'amazon', placement: 'chapter_end' });
+    assert.deepEqual(events[4][2], { retailer: 'amazon', placement: 'chapter_end', format: 'paperback' });
+    assert.deepEqual(events[5][2], { retailer: 'amazon', placement: 'chapter_end', format: 'hardcover' });
+    assert.deepEqual(events[6][2], { retailer: 'ziffybees', placement: 'chapter_end' });
+    assert.deepEqual(events[7][2], { percent: 50 });
+    assert.deepEqual(events[9][2], { card_type: 'letter', shape: 'post' });
+    assert.deepEqual(events[10][2], {});
+    assert.deepEqual(events[13][2], { retailer: 'ziffybees', placement: 'chapter_end', format: 'hardcover' });
+    assert.doesNotMatch(JSON.stringify(events), /private words|reader@example\.com|token=private/);
     assert.deepEqual(await violations(), []);
 
     await page.goto(ORIGIN + '/preferences?token=private');
@@ -176,4 +191,15 @@ test('production: non-canonical hosts redirect to the canonical origin', async (
   r.resume();
   assert.equal(r.statusCode, 301);
   assert.equal(r.headers.location, ORIGIN + '/book');
+});
+
+test('CSP permits lazy share artwork on the printed QR page without third-party requests', async () => {
+  const { page, ctx, errors, analyticsRequests, violations } = await open('/book/a-happy-man-who-didnt-cry/thank-you');
+  try {
+    await page.click('#finished');
+    await page.waitForSelector('#save:enabled', { timeout: 8000 });
+    assert.deepEqual(analyticsRequests, []);
+    assert.deepEqual(await violations(), []);
+    assert.deepEqual(errors, []);
+  } finally { await ctx.close(); }
 });

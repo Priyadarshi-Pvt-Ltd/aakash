@@ -92,6 +92,11 @@ the stream settings, turn off Enhanced Measurement for this stream so the site c
 and avoids duplicate clicks and form events. The site loads the Google tag only after opt-in on public pages and keeps
 it off private pages and the privacy settings page. It sends one `page_view` per tracked page, plus `excerpt_cta`,
 `excerpt_open`, `excerpt_progress`, `excerpt_end_cta`, `generate_lead` and `retailer_click` when those actions occur.
+Retail clicks carry store, binding and placement where known. `review_click` measures a visit to the review form.
+`reader_letter_sent` counts acceptance by the mail provider. Reader letters use the existing private contact route
+and Reply-To. They are independent of Kit and Collector’s Box orders. `card_download`, `copy_link` and `share`
+record actions on the reader’s device. A share handoff cannot confirm that someone published a post.
+Check the public card preview before saving. Never add free text from a letter or a card to event properties.
 Mark `generate_lead` and `excerpt_open` as key events in GA4 and check Realtime after going live. `generate_lead`
 counts newsletter requests accepted by the site. Check Kit separately for confirmed subscribers. Retailer sales are
 reported by the retailers. Use `utm_source=kit&utm_medium=email&utm_campaign=chapter_one` in the launch email link.

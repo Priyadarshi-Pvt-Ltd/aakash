@@ -147,12 +147,7 @@
       cfg.products.forEach(function (p) {
         var card = $('.shop-card[data-format="' + p.id + '"]'); if (!card) return;
         var foot = card.querySelector('[data-foot]'), price = card.querySelector('[data-price]');
-        if (p.kind === 'retail') {
-          var links = p.retailers.map(function (x) { return x.url ? '<a class="btn btn-ghost" href="' + esc(x.url) + '" target="_blank" rel="noopener" data-retailer="' + esc(x.name) + '">' + esc(x.name) + ' <span aria-hidden="true">↗</span></a>' : ''; }).join('');
-          price.textContent = links ? '' : 'Coming soon';
-          if (links) foot.insertAdjacentHTML('beforeend', '<div class="shop-retail">' + links + '</div>');
-          return;
-        }
+        if (p.kind === 'retail') return; // The build renders the public bookstore links, even without JavaScript.
         if (p.contents && p.contents.length) { var ul = card.querySelector('[data-contents]'); if (ul) { ul.innerHTML = p.contents.map(function (x, i) { return '<li style="--i:' + i + '">' + esc(x) + '</li>'; }).join(''); ul.hidden = false; } }
         if (p.price) price.innerHTML = esc(inr(p.price)) + (p.shipping ? ' <small>+ ' + esc(inr(p.shipping)) + ' shipping</small>' : ' <small>free shipping</small>');
         if (p.left !== null && p.left !== undefined) {

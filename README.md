@@ -17,9 +17,10 @@ via the Dockerfile, behind Cloudflare. `package.json` devDependencies are only f
 
 | What | Where |
 | --- | --- |
-| Release wording | `content/site.json` → `book.releaseDisplay` and `book.releaseDateISO`. Keep `releaseConfirmed: false` for an estimate. `book.releaseUpdate` optionally adds a pre-launch note to the homepage and book page. The January 2027 homepage artwork ends after 5 January in the visitor’s timezone. |
+| Release wording | `content/site.json` → `book.releaseDisplay` and `book.releaseDateISO`. Keep `releaseConfirmed: false` for an estimate. `book.releaseUpdate` optionally adds a pre-launch note to the homepage and book page. The launch uses “Out now” and the separate print publication dates in `book.editions`. |
 | Reader QR page | Keep `/book/a-happy-man-who-didnt-cry/thank-you` stable for printed copies. Set `book.reviewUrl` to this edition’s HTTPS review link. The request appears only with that link and the author’s explicit launch confirmation (`book.launchConfirmed`). |
-| ISBN, price, formats, retailer links, trailer, reviews, media kit, book club guide | `content/site.json` → `book` |
+| ISBNs, launch prices and store links | `content/site.json` → `book.editions` and `book.retailers`. Match the retailer names to each product in `content/shop.json`. Use a separate link for each binding and leave unverified links blank. The public shop, search metadata, reader cards and Markdown use this data. |
+| Reader letters and sharing | Letters use the contact endpoint and its reader topic. Reply from the author inbox. Only the reader’s separate public field goes on an image. The card generator loads on demand. |
 | **First chapter** | Set `book.excerpt.enabled` only after the author confirms the official launch (`book.launchConfirmed`) or confirms Clever Fox's approval for an early preview (`book.excerpt.earlyReleaseApproved`). Dates never publish the excerpt. The text lives in `content/excerpt/excerpt.md`. While disabled, `/read` has a Kit notify form and stays out of the sitemap. Once enabled, the chapter is public in the reader and listed in the sitemap. See the publication steps in docs/OPERATIONS.md. |
 | Events | `content/site.json` → `events` (`authorAttending: true` only once confirmed) |
 | 50 Cent Apps and DearYou | `content/apps.json` → supported products, launch state, Play link, proposed pricing and support address. See the [DearYou launch checklist](docs/OPERATIONS.md#5d-dearyou-launch) |

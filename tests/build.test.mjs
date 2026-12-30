@@ -48,6 +48,18 @@ test('Markdown negotiation respects the most specific Accept quality and default
   assert.equal(prefersMarkdown('*/*'), false);
 });
 
+test('book retailer links are distinct by format and render on the public book pages', () => {
+  const expected = [["Amazon Paperback","https://amzn.in/d/07DaddF5"],["Amazon Hardcover","https://amzn.in/d/02dZoap4"],["Ziffybees Paperback","https://ziffybees.com/products/a-happy-man-who-didnt-cry-8627911618?variant=Paperback"],["Ziffybees Hardcover","https://ziffybees.com/products/a-happy-man-who-didnt-cry-8627911618?variant=Hardback"]];
+  assert.deepEqual(site().book.retailers.filter(r => r.url).map(r => [r.name, r.url]), expected);
+  assert.deepEqual(site().book.formats, ['Paperback', 'Hardcover']);
+  assert.match(html['/book'], /<dt>Formats<\/dt><dd>Paperback, Hardcover<\/dd>/);
+  for (const [name, url] of expected) {
+    for (const route of ['/', '/book', '/read']) {
+      assert.ok(html[route].includes(`href="${url}" rel="noopener" data-track="retailer_click" data-label="${name}"`), `${route}: ${name}`);
+    }
+  }
+});
+
 test('book reader QR route shows a book-specific thank-you note', () => {
   const route = '/book/a-happy-man-who-didnt-cry/thank-you';
   assert.match(html[route], /<h1 class="h1">Thank you for reading\.<\/h1>/);
@@ -493,10 +505,11 @@ test('social profiles: a profile URL with HTML-sensitive characters is escaped i
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
 
-test("home headline and footer line are the author's own line, not the template line", () => {
+test("home leads with the book title and keeps the author’s own lines", () => {
   const home = fs.readFileSync(path.join(DIST, 'index.html'), 'utf8');
   const h1 = home.match(/<h1[^>]*>([\s\S]*?)<\/h1>/)[1].replace(/<[^>]+>/g, '').replace(/\s+/g, ' ').trim();
-  assert.equal(h1, 'What we carry, and never let anyone see.');
+  assert.equal(h1.replaceAll('&#39;', "'"), site().book.title);
+  assert.ok(home.replace(/<[^>]+>/g, '').includes('What we carry, and never let anyone see.'));
   assert.match(home, /<p class="foot-line">Engineer by day, storyteller by night\.<\/p>/);
   assert.doesNotMatch(home, /reading all night/);
 });
@@ -522,4 +535,38 @@ test('SEO: breadcrumbs on inner pages, FAQ data on the home page, preview-friend
 test('the italic display font is preloaded only on pages whose main heading uses it', () => {
   const pre = f => /rel="preload" href="\/assets\/fonts\/fraunces-italic\.woff2"/.test(fs.readFileSync(path.join(DIST, f), 'utf8'));
   assert.equal(pre('index.html'), true); assert.equal(pre('privacy/index.html'), false); assert.equal(pre('developer/index.html'), false);
+});
+
+test('the launch is consistent across HTML, search data, public Markdown and the no-script shop', () => {
+  const shop = fs.readFileSync(path.join(DIST, '.admin/buy.html'), 'utf8');
+  const editions = ld(html['/book'])[0]['@graph'].find(n => n['@type'] === 'Book').workExample;
+  assert.equal(editions.length, 3);
+  const facts = [html['/book'], html['/press'], ...['book.md', 'llms.txt'].map(f => fs.readFileSync(path.join(DIST, f), 'utf8'))];
+  for (const page of facts) assert.match(page, /316 pages/);
+  for (const page of [...facts, html['/'], html['/read'], shop]) {
+    assert.doesNotMatch(page, /314 pages|5 January 2027|operational delay|Be the first to read|new-year\.js|new-year\.css|Notify me at launch/);
+    assert.match(page, /₹499/);
+    assert.match(page, /₹799/);
+  }
+  for (const [isbn, format, price, date] of [['9788166213984', 'Paperback', 499, '2026-12-29'], ['9788166214264', 'Hardcover', 799, '2026-12-30'], ['9788166213991', 'EBook']]) {
+    const edition = editions.find(e => e.isbn === isbn);
+    for (const page of [...facts, shop]) assert.ok(page.includes(isbn));
+    assert.equal(edition.bookFormat, 'https://schema.org/' + format);
+    assert.equal(edition.datePublished, date);
+    assert.equal(edition.numberOfPages, price ? 316 : undefined);
+    if (!price) { assert.equal(edition.offers, undefined); continue; }
+    assert.equal(edition.offers.length, 2);
+    for (const offer of edition.offers) {
+      assert.equal(offer.price, price);
+      assert.equal(offer.priceCurrency, 'INR');
+      assert.ok(shop.includes(`href="${offer.url}"`));
+      assert.equal(offer.availability, undefined);
+    }
+  }
+  assert.match(html['/read'], /Send the first chapter to a friend/);
+  assert.match(html['/read'], /og-chapter\.jpg\?v=/);
+  if (ga4IdOf(site().analytics)) assert.match(shop, /data-ga-page="\/book\/buy"/);
+  assert.match(html['/quotes/2023-10-27-smile-and-cry'], /href="\/read" data-track="excerpt_cta"/);
+  assert.match(html['/book/discussion'], /Write to Aakash/);
+  assert.match(html['/book/a-happy-man-who-didnt-cry/thank-you'], /review\/create-review\?asin=B0HYDKVRXS/);
 });
