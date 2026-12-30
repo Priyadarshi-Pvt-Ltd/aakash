@@ -33,7 +33,10 @@
     "releaseUpdate": "An operational delay means the book will be a little later than planned. I’m sorry for the extra wait. Thank you for your patience. — Aakash",
     "isbn": "",
     "price": "",
-    "formats": [],
+    "formats": [
+      "Paperback",
+      "Hardcover"
+    ],
     "retailers": [
       {
         "name": "Amazon Paperback",
