@@ -16,6 +16,8 @@ import { openStore } from './store.mjs';
 import { createShop, loadShopConfig } from './shop.mjs';
 import { keyRegistry, keyView, checkKeys } from './keys.mjs';
 import { escHtml, mailButton, renderMail } from './mail.mjs';
+import { ga4IdOf } from './analytics.mjs';
+import { markdownAlternates, prefersMarkdown } from './markdown.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const DIST_BASE = path.resolve(process.env.DIST_DIR || path.join(ROOT, 'dist'));
@@ -94,11 +96,14 @@ function clientIp(req) {
 const TYPES = { '.html': 'text/html; charset=utf-8', '.css': 'text/css; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.json': 'application/json', '.webmanifest': 'application/manifest+json', '.xml': 'application/xml; charset=utf-8', '.txt': 'text/plain; charset=utf-8', '.md': 'text/markdown; charset=utf-8', '.svg': 'image/svg+xml', '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.webp': 'image/webp', '.avif': 'image/avif', '.ico': 'image/x-icon', '.pdf': 'application/pdf', '.woff2': 'font/woff2', '.mp4': 'video/mp4', '.webm': 'video/webm' };
 const COMPRESSIBLE = /^(text\/|application\/(json|xml|manifest)|image\/svg)/;
 const A = site.analytics || {};
-const scriptSrc = ["'self'", 'https://static.cloudflareinsights.com', 'https://challenges.cloudflare.com', 'https://checkout.razorpay.com', ...(A.ga4Id ? ['https://www.googletagmanager.com'] : []), ...(A.posthogKey ? [new URL(A.posthogHost).origin.replace('.i.', '-assets.i.'), new URL(A.posthogHost).origin] : [])];
-const connectSrc = ["'self'", 'https://cloudflareinsights.com', 'https://challenges.cloudflare.com', 'https://api.razorpay.com', 'https://lumberjack.razorpay.com', ...(A.ga4Id ? ['https://*.google-analytics.com', 'https://*.googletagmanager.com'] : []), ...(A.posthogKey ? [new URL(A.posthogHost).origin] : [])];
+const ga4 = Boolean(ga4IdOf(A));
+const gaTag = 'https://www.googletagmanager.com';
+const gaEndpoints = ga4 ? [gaTag, 'https://*.google-analytics.com'] : [];
+const scriptSrc = ["'self'", 'https://static.cloudflareinsights.com', 'https://challenges.cloudflare.com', 'https://checkout.razorpay.com', ...(ga4 ? [gaTag] : []), ...(A.posthogKey ? [new URL(A.posthogHost).origin.replace('.i.', '-assets.i.'), new URL(A.posthogHost).origin] : [])];
+const connectSrc = ["'self'", 'https://cloudflareinsights.com', 'https://challenges.cloudflare.com', 'https://api.razorpay.com', 'https://lumberjack.razorpay.com', ...gaEndpoints, ...(ga4 ? ['https://*.google.com'] : []), ...(A.posthogKey ? [new URL(A.posthogHost).origin] : [])];
 const CSP = [
   "default-src 'self'", `script-src ${scriptSrc.join(' ')}`, "style-src 'self' 'unsafe-inline'", "font-src 'self'",
-  "img-src 'self' data:", "media-src 'self'", `connect-src ${connectSrc.join(' ')}`, "frame-src https://challenges.cloudflare.com https://www.youtube-nocookie.com https://player.vimeo.com https://api.razorpay.com https://checkout.razorpay.com",
+  `img-src ${["'self'", 'data:', ...gaEndpoints].join(' ')}`, "media-src 'self'", `connect-src ${connectSrc.join(' ')}`, "frame-src https://challenges.cloudflare.com https://www.youtube-nocookie.com https://player.vimeo.com https://api.razorpay.com https://checkout.razorpay.com",
   "worker-src 'none'", "manifest-src 'self'", "base-uri 'self'", "form-action 'self'", "frame-ancestors 'none'", "object-src 'none'", ...(IS_PROD ? ['upgrade-insecure-requests'] : [])
 ].join('; ');
 const SECURITY = {
@@ -914,12 +919,17 @@ const server = http.createServer(async (req, res) => {
     if (shop && await shop.handle(req, res, url)) return;
     if (p === '/login' || p.startsWith('/login/')) return await loginRoute(req, res, url);
     if (p === '/admin' || p.startsWith('/admin/')) return adminRoute(req, res, url);
+    const alternate = markdownAlternates.get(p);
+    const markdown = alternate && load(path.join(DIST, alternate));
+    const negotiated = { Vary: 'Accept, Accept-Encoding', 'Cache-Control': 'no-store' };
+    if (markdown && prefersMarkdown(req.headers.accept)) return sendFile(req, res, markdown, 200, negotiated);
     const dearyou = p === '/apps/dearyou' || p === '/apps/dearyou/index.html';
     const file = dearyou && dearyouSignupReady() ? path.join(DIST, '.apps', 'dearyou-signup.html') : resolve(p);
     const entry = file && load(file);
     if (entry) {
       const isAsset = p.startsWith('/assets/');
       const headers = { 'Cache-Control': isAsset ? (url.search ? 'public, max-age=31536000, immutable' : 'public, max-age=86400') : 'public, max-age=0, must-revalidate' };
+      if (markdown) Object.assign(headers, negotiated);
       if (EMAIL_IMAGES.has(p)) headers['Cross-Origin-Resource-Policy'] = 'cross-origin';
       return sendFile(req, res, entry, 200, headers);
     }

@@ -7,6 +7,8 @@ import path from 'node:path';
 import os from 'node:os';
 import { spawnSync } from 'node:child_process';
 import { build, ROOT, DIST } from './helpers.mjs';
+import { ga4IdOf } from '../src/analytics.mjs';
+import { prefersMarkdown } from '../src/markdown.mjs';
 
 let routes, html = {};
 const fileFor = r => r === '/' ? path.join(DIST, 'index.html') : path.join(DIST, r, 'index.html');
@@ -22,6 +24,28 @@ test('every route is generated, plus 404, sitemap, robots, llms.txt and manifest
   for (const r of routes) assert.ok(fs.existsSync(fileFor(r.route)), r.route);
   for (const f of ['404.html', 'sitemap.xml', 'robots.txt', 'llms.txt', 'llms.md', 'site.webmanifest']) assert.ok(fs.existsSync(path.join(DIST, f)), f);
   for (const r of ['/', '/book', '/book/a-happy-man-who-didnt-cry/thank-you', '/about', '/quotes', '/journal', '/read', '/events', '/press', '/privacy', '/contact', '/developer', '/developer/contact']) assert.ok(routes.some(x => x.route === r), r);
+});
+
+test('GA4 is opt-in on public pages and absent from sensitive routes', () => {
+  const id = ga4IdOf(site().analytics);
+  for (const { route, noindex } of routes) {
+    const page = html[route];
+    if (id && (!noindex || route === '/privacy')) {
+      assert.ok(page.includes(`data-ga-id="${id}"`), route);
+      assert.match(page, /data-ga-choice[^>]* hidden>/);
+    } else assert.doesNotMatch(page, /data-ga-id=|data-ga-choice/, route);
+    assert.doesNotMatch(page, /src="https:\/\/www\.googletagmanager\.com/, route);
+  }
+});
+
+test('Markdown negotiation respects the most specific Accept quality and defaults ties to HTML', () => {
+  assert.equal(prefersMarkdown('text/markdown'), true);
+  assert.equal(prefersMarkdown('text/markdown;q=0.5,text/*;q=1'), false);
+  assert.equal(prefersMarkdown('text/markdown;q=0,text/*;q=1'), false);
+  assert.equal(prefersMarkdown('text/markdown;q=0.8,text/html;q=0.5'), true);
+  assert.equal(prefersMarkdown('text/markdown;q=0.5,text/html;q=0.8'), false);
+  assert.equal(prefersMarkdown('text/*'), false);
+  assert.equal(prefersMarkdown('*/*'), false);
 });
 
 test('book reader QR route shows a book-specific thank-you note', () => {
@@ -214,6 +238,7 @@ test('structured data: one Person entity shared across the whole site, connected
   assert.deepEqual([...ids], ['https://aakashpriyadarshi.com/#person']);
   const book = ld(html['/book'])[0]['@graph'].find(n => n['@type'] === 'Book');
   assert.equal(book.author['@id'], 'https://aakashpriyadarshi.com/#person');
+  assert.equal(book.numberOfPages, Number(site().book.pages));
   assert.ok(!('datePublished' in book), 'no publication date until the release is confirmed');
   const dev = ld(html['/developer'])[0]['@graph'];
   assert.ok(dev.some(n => n['@type'] === 'ProfilePage' && n.mainEntity['@id'].endsWith('/#person')));
@@ -231,8 +256,9 @@ test('sitemap lists exactly the indexable pages; noindex pages are excluded and 
   assert.match(robots, /Sitemap: https:\/\/aakashpriyadarshi\.com\/sitemap\.xml/); assert.match(robots, /Disallow: \/api\//); assert.doesNotMatch(robots, /Disallow: \/\s*$/m);
 });
 
-test('the launch gate controls the chapter: off means no chapter text anywhere in the output', () => {
-  const on = site().book.excerpt.enabled && site().book.launchConfirmed;
+test('the excerpt approval gate controls both HTML and Markdown chapter output', () => {
+  const { excerpt, launchConfirmed } = site().book;
+  const on = excerpt.enabled && (launchConfirmed || excerpt.earlyReleaseApproved);
   const readHtml = html['/read'];
   if (!on) {
     assert.doesNotMatch(readHtml, /Aarav was eight years old/);
@@ -240,7 +266,14 @@ test('the launch gate controls the chapter: off means no chapter text anywhere i
     assert.ok(!routes.find(r => r.route === '/read' && !r.noindex));
     assert.match(html['/book'], /Read the first chapter for free on launch day\./);
     assert.doesNotMatch(fs.readFileSync(path.join(DIST, 'llms.txt'), 'utf8'), /\/read/);
-  } else assert.match(readHtml, /class="story"/);
+    assert.ok(!fs.existsSync(path.join(DIST, 'read.md')));
+    assert.doesNotMatch(readHtml, /rel="alternate" type="text\/markdown"/);
+  } else {
+    assert.match(readHtml, /class="story"/);
+    assert.match(readHtml, /rel="alternate" type="text\/markdown" href="[^\"]+\/read\.md"/);
+    const chapter = fs.readFileSync(path.join(ROOT, 'content/excerpt/excerpt.md'), 'utf8').trim();
+    assert.ok(fs.readFileSync(path.join(DIST, 'read.md'), 'utf8').endsWith(chapter + '\n'));
+  }
   assert.match(readHtml, /data-theme-btn="sepia"/); // reader interface stays intact either way
 });
 
@@ -322,6 +355,29 @@ test('[review #6] the public /subscribed page does not claim a verified confirma
 test('privacy policy describes the real services and the contact form', () => {
   const p = html['/privacy'];
   for (const s of ['Resend', 'Kit', 'Turnstile', 'Cloudflare Web Analytics', 'Railway', 'contact form', 'double opt-in', 'unsubscribe', 'International processing', 'kit.com/privacy', 'resend.com/legal/privacy-policy', 'cloudflare.com/privacypolicy', 'railway.com/legal/privacy']) assert.ok(p.includes(s), s);
+});
+
+test('privacy policy describes optional Analytics cookies only when GA4 is configured', () => {
+  const enabled = html['/privacy'];
+  assert.match(enabled, /Google Analytics cookies are set only after you allow Analytics/);
+  assert.match(enabled, /ap-ga-consent/);
+  assert.doesNotMatch(enabled, /No tracking cookies are set by this site/);
+
+  const sitePath = path.join(ROOT, 'content/site.json');
+  const original = fs.readFileSync(sitePath);
+  const out = fs.mkdtempSync(path.join(os.tmpdir(), 'aakash-ga-disabled-'));
+  try {
+    const config = JSON.parse(original.toString('utf8'));
+    config.analytics.ga4Id = '';
+    fs.writeFileSync(sitePath, JSON.stringify(config, null, 2) + '\n');
+    build({ DIST_DIR: out });
+    const disabled = fs.readFileSync(path.join(out, 'privacy/index.html'), 'utf8');
+    assert.match(disabled, /No tracking cookies are set by this site/);
+    assert.doesNotMatch(disabled, /Google Analytics cookies are set only after you allow Analytics/);
+  } finally {
+    fs.writeFileSync(sitePath, original);
+    fs.rmSync(out, { recursive: true, force: true });
+  }
 });
 
 test('self-hosted fonts only: no Google Fonts requests', () => {

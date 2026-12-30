@@ -41,6 +41,33 @@ test('pages return 200, unknown pages a real 404 with the 404 page', async () =>
   assert.equal(r.status, 404);
   assert.match(await r.text(), /<title>Page not found/);
 });
+test('selected public pages negotiate Markdown without mixing HTML in caches', async () => {
+  for (const [route, alternate] of [['/', '/llms.md'], ['/book', '/book.md'], ['/developer', '/developer.md']]) {
+    const html = await fetch(srv.url + route, { headers: { Accept: 'text/html, text/markdown;q=0.4' } });
+    assert.match(html.headers.get('content-type'), /^text\/html/);
+    assert.match(html.headers.get('vary'), /\bAccept\b/);
+    assert.equal(html.headers.get('cache-control'), 'no-store');
+    assert.ok((await html.text()).includes(`type="text/markdown" href="${ORIGIN}${alternate}"`));
+
+    const md = await fetch(srv.url + route + '?utm_source=kit', { headers: { Accept: 'text/markdown, text/html;q=0.8' } });
+    const direct = await fetch(srv.url + alternate);
+    assert.match(md.headers.get('content-type'), /^text\/markdown/);
+    assert.equal(md.headers.get('vary'), 'Accept, Accept-Encoding');
+    assert.equal(md.headers.get('cache-control'), 'no-store');
+    assert.equal(await md.text(), await direct.text());
+  }
+  const wildcard = await fetch(srv.url + '/book', { headers: { Accept: 'text/markdown;q=0.5, text/*;q=1' } });
+  assert.match(wildcard.headers.get('content-type'), /^text\/html/);
+  const disabled = await fetch(srv.url + '/book', { headers: { Accept: 'text/markdown;q=0, */*' } });
+  assert.match(disabled.headers.get('content-type'), /^text\/html/);
+  const head = await fetch(srv.url + '/book', { method: 'HEAD', headers: { Accept: 'text/markdown' } });
+  assert.match(head.headers.get('content-type'), /^text\/markdown/);
+  assert.equal(await head.text(), '');
+  for (const route of ['/preferences', '/subscribed', '/login', '/not-a-page']) {
+    const response = await fetch(srv.url + route, { headers: { Accept: 'text/markdown' } });
+    assert.match(response.headers.get('content-type'), /^text\/html/, route);
+  }
+});
 test('files outside the public folder and dotfiles cannot be served', async () => {
   for (const p of ['/../content/site.json', '/..%2fcontent%2fsite.json', '/%2e%2e/src/server.mjs', '/.build/routes.json', '/.routes.json', '/.schedule.json', '/assets/../../package.json', '/%00', '/assets/..%5c..%5cpackage.json'])
     assert.equal((await fetch(srv.url + p)).status, 404, p);

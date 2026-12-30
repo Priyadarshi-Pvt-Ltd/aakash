@@ -4,6 +4,8 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { renderApps } from './apps.mjs';
+import { ga4IdOf } from './analytics.mjs';
+import { markdownAlternates } from './markdown.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const OUT = path.resolve(process.env.DIST_DIR || path.join(ROOT, 'dist'));
@@ -59,23 +61,30 @@ const book3d = (alt) => `<div class="book3d" data-book3d>
 <p class="b3-hint" aria-hidden="true"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-3-6.7L21 8"/><path d="M21 3v5h-5"/></svg><span>Drag or tap to turn the book</span><span class="b3-hint-open"> · scroll to open it</span></p>
 </div>`;
 const retailersLive = B.retailers.filter(r => r.url);
-/* First chapter: Clever Fox allows it only once the book has officially launched. It goes live only when BOTH
-   book.launchConfirmed (the author's explicit launch confirmation) and book.excerpt.enabled are true. It never turns
-   on from a date: releaseDateISO / releaseDisplay have no effect on it. */
+/* Chapter One requires explicit approval independent of dates. Early approval applies only to the excerpt. */
 const excerptFile = path.join(ROOT, 'content/excerpt/excerpt.md');
-if (B.excerpt.enabled === true && B.launchConfirmed !== true) throw new Error('book.excerpt.enabled needs book.launchConfirmed: true (the first chapter may only be published after the official launch)');
-const chapterLive = B.launchConfirmed === true && B.excerpt.enabled === true && fs.existsSync(excerptFile);
-if (chapterLive && !retailersLive.length) console.warn('warning: the first chapter is live but no retailer links are set in book.retailers');
+const chapterApproved = B.launchConfirmed === true || B.excerpt.earlyReleaseApproved === true;
+if (B.excerpt.enabled === true && !chapterApproved) throw new Error('book.excerpt.enabled requires book.launchConfirmed or book.excerpt.earlyReleaseApproved to be true');
+if (B.excerpt.enabled === true && !fs.existsSync(excerptFile)) throw new Error('book.excerpt.enabled requires content/excerpt/excerpt.md');
+const chapterLive = B.excerpt.enabled === true;
+const excerptText = chapterLive ? fs.readFileSync(excerptFile, 'utf8') : '';
+if (chapterLive && B.launchConfirmed === true && !retailersLive.length) console.warn('warning: the first chapter is live but no retailer links are set in book.retailers');
 const PRELAUNCH_LINE = 'Read the first chapter for free on launch day.';
 const notifyChapter = id => signup({ id, choose: [], hidden: ['book_launch'], button: 'Notify me when it’s available' });
 const eventsUp = site.events;
 
 /* ---------------- analytics snippets (only when configured) ---------------- */
 const A = site.analytics || {};
+const GA4_ID = ga4IdOf(A);
+const GA4_TOP_CHOICE = new Set(['/book', '/read']);
 let analytics = '';
 if (A.cloudflareBeaconToken) analytics += `<script defer src="https://static.cloudflareinsights.com/beacon.min.js" data-cf-beacon='${JSON.stringify({ token: A.cloudflareBeaconToken })}'></script>`;
-if (A.ga4Id) analytics += `<script async src="https://www.googletagmanager.com/gtag/js?id=${esc(A.ga4Id)}"></script><script src="/assets/ga.js"></script>`;
 if (A.posthogKey) analytics += `<script src="/assets/ph.js" defer></script>`;
+const gaChoice = (settings = false) => `<section class="ga-choice${settings ? '' : ' container'}" data-ga-choice aria-label="Optional analytics" hidden>
+<p>${settings ? 'Choose whether to allow Google Analytics on public pages.' : 'May I use Google Analytics to understand how readers find the book?'} ${settings ? '' : '<a href="/privacy#analytics-settings">Analytics settings</a>'}</p>
+<div class="row"><button type="button" class="btn btn-ghost" data-ga-consent="denied">Decline analytics</button><button type="button" class="btn btn-ghost" data-ga-consent="granted">Allow analytics</button></div>
+<p class="muted" data-ga-status role="status"></p>
+</section>`;
 
 const preloadImg = n => `<link rel="preload" as="image" type="image/webp" href="/assets/img/${n}.webp?v=${iv(n + '.webp')}" fetchpriority="high">`;
 const pageMeta = new Map(); // route → { noindex, title, desc, og }, used for the sitemap and tests
@@ -155,6 +164,11 @@ ${book}</div>
 const CRUMB = { '/developer': 'Developer', '/quotes': 'Thoughts', '/journal': 'Journal', '/book': 'The book', '/apps': 'Apps', '/apps/dearyou': 'DearYou', '/about': 'About', '/journey': 'Journey', '/press': 'Press', '/events': 'Events', '/contact': 'Contact' };
 function page({ mode = 'author', title, desc, route, og = mode === 'author' ? 'og-book.jpg' : 'og-developer.jpg', ogType, jsonld = [], body, current, noindex = false, bare = false, head = '', bookCaption }) {
   const canonical = URL0 + (route === '/' ? '/' : route);
+  const markdown = noindex ? '' : markdownAlternates.get(route);
+  const gaPage = GA4_ID && !noindex && route !== '/privacy';
+  const gaTopChoice = gaPage && GA4_TOP_CHOICE.has(route);
+  const gaScript = GA4_ID && (gaPage || route === '/privacy')
+    ? `<script src="/assets/ga.js?v=${av('ga.js')}" data-ga-id="${GA4_ID}"${gaPage ? ` data-ga-page="${esc(route)}"` : ''} defer></script>` : '';
   const ogPath = og.startsWith('/') ? og : `/assets/img/${og}`;
   const ogFile = ogPath.replace(/^\/assets\/img\//, '').split('?')[0];
   const ogUrl = /^https?:/.test(og) ? og : `${URL0}${ogPath}${ogPath.includes('?') ? '' : `?v=${iv(ogFile)}`}`;
@@ -176,6 +190,7 @@ function page({ mode = 'author', title, desc, route, og = mode === 'author' ? 'o
 <title>${esc(title)}</title>
 <meta name="description" content="${esc(desc)}">
 ${route === '/404' ? '' : `<link rel="canonical" href="${canonical}">`}
+${markdown ? `<link rel="alternate" type="text/markdown" href="${URL0}/${markdown}">` : ''}
 ${noindex ? '<meta name="robots" content="noindex, follow">' : '<meta name="robots" content="index, follow, max-image-preview:large, max-snippet:-1">'}
 <meta name="author" content="${esc(P.name)}">
 <meta name="theme-color" content="${mode === 'author' ? '#12141C' : '#0B0F14'}">
@@ -195,15 +210,19 @@ ${mode === 'author' ? '<link rel="preload" href="/assets/fonts/fraunces.woff2" a
 <link rel="stylesheet" href="/assets/site.css?v=${ASSET_V}">
 ${head}
 ${ldOf()}
+${gaScript}
 <script src="/assets/site.js?v=${ASSET_V}" defer></script>
 ${analytics}
 </head>
 <body>
 <a class="skip" href="#main">Skip to content</a>
 ${bare ? '' : header(mode, current)}
-<main id="main">
+${gaTopChoice ? gaChoice() : ''}
+<main id="main"${gaPage ? ' tabindex="-1"' : ''}>
 ${body}
+${gaPage && !gaTopChoice && route !== '/' ? gaChoice() : ''}
 </main>
+${gaPage && bare ? '<footer class="container ga-reader-settings"><a href="/privacy#analytics-settings">Analytics settings</a></footer>' : ''}
 ${bare ? '' : footer(mode, bookCaption)}
 </body>
 </html>`;
@@ -241,7 +260,7 @@ const eventCard = e => `<div class="event-card"><p class="event-date">${esc(e.da
 const FAQ = [
   ['When does the book come out?', B.releaseConfirmed ? `It comes out on ${esc(B.releaseDisplay)}.` : `The expected release date is ${esc(B.releaseDisplay)}. Join the list and I'll let you know when the book is available.`],
   ['Where can I buy it?', retailersLive.length ? `It's available on ${retailersLive.map(r => r.name).join(', ')}.` : `On ${B.retailers.filter(r => r.name !== 'Kindle').map(r => r.name).join(' and ')} once it launches. The links will appear here on launch day.`],
-  ['What kind of book is it?', `A short literary novella, ${B.pages} pages, about silence, love, and the courage to heal. You can read it in a weekend.`],
+  ['What kind of book is it?', `A ${B.pages}-page literary novella about silence, love, and the courage to heal.`],
   ['Will there be signed copies?', `Not confirmed yet. If you'd like one, request it on the <a href="/book#signed">book page</a> and you'll be emailed if signed copies become available.`],
   ['Is it available outside India?', `This is the international edition. Availability in each country will be confirmed at launch; join the list to be told when it's out where you live.`]
 ];
@@ -327,12 +346,13 @@ ${newYearAnnouncement}
 ${releaseUpdate}
 <h1 class="h1">${words('What we carry, and never let anyone see.', { load: true, hi: [4, 5, 6, 7], italic: true })}</h1>
 <p class="lead in d5" style="max-width:500px">I spend my days building AI systems and my nights writing fiction. My first book is a novella about silence, love, and the courage to heal.</p>
-<div class="row in d6"><a class="btn btn-primary" href="/book">Discover the book</a><a class="btn btn-ghost" href="#newsletter">Notify me at launch</a></div>
+<div class="row in d6"><a class="btn btn-primary" href="/book">Discover the book</a>${chapterLive ? '<a class="btn btn-ghost" href="/read" data-track="excerpt_cta">Read Chapter One</a>' : '<a class="btn btn-ghost" href="#newsletter">Notify me at launch</a>'}</div>
 <div class="row in" style="animation-delay:.84s;gap:14px">${pic('author-smile', 'Aakash smiling', { w: 52, h: 52, cls: '', eager: false }).replace('<img ', '<img style="width:52px;height:52px;border-radius:50%;object-fit:cover;border:2px solid var(--accent)" ')}<p class="muted" style="margin:0;font-size:14px">Written by <strong style="color:var(--fg)">Aakash Priyadarshi</strong></p></div>
 </div>
 <div class="par" style="position:relative;display:flex;justify-content:center;padding:24px 0"><div class="glow"></div>
 ${book3d(`Cover of ${B.title} by Aakash Priyadarshi`)}
 </div></div></section></div>
+${GA4_ID ? gaChoice() : ''}
 ${marqueeFacts()}
 <section class="section"><div class="container split">
 <div class="opn" style="display:flex;justify-content:center"><a href="/book" style="width:min(320px,78%)" class="cover-hover" aria-label="Read more about the book">${pic('book-cover', '', { w: 640, h: 965, cls: 'cover' })}</a></div>
@@ -727,8 +747,8 @@ const readPage = page({
 </div></div><div class="reader-progress" aria-hidden="true"></div></div>
 <article class="reader-text">
 <h1>${esc(B.title)}</h1><p class="sub">${hasExcerpt ? esc(B.excerpt.title) : 'Chapter One'} · Aakash Priyadarshi</p>
-${hasExcerpt ? `<p class="sub read-time">${Math.max(1, Math.round(fs.readFileSync(excerptFile, 'utf8').split(/\s+/).filter(Boolean).length / 230))} min read · free sample</p>` : ''}
-${hasExcerpt ? (B.excerpt.note ? `<p class="sub" style="font-style:italic">${esc(B.excerpt.note)}</p>` : '') + `<div class="story">${md(fs.readFileSync(excerptFile, 'utf8'))}</div>`
+${hasExcerpt ? `<p class="sub read-time">${Math.max(1, Math.round(excerptText.split(/\s+/).filter(Boolean).length / 230))} min read · free sample</p>` : ''}
+${hasExcerpt ? (B.excerpt.note ? `<p class="sub" style="font-style:italic">${esc(B.excerpt.note)}</p>` : '') + `<div class="story">${md(excerptText)}</div>`
     : `<div class="reader-end reader-soon" style="border:0;margin:0"><p style="font-size:22px;font-family:var(--font-display);margin:0 0 8px">${esc(PRELAUNCH_LINE)}</p><p style="margin:0 0 22px">Chapter One will appear here, free, from the day the book launches. Leave your email and you’ll get one note when it’s available.</p>${notifyChapter('chapter-read')}</div>`}
 ${hasExcerpt ? `<div class="reader-end"><p class="end-mark" aria-hidden="true">❦</p><p style="font-size:24px;font-family:var(--font-display);margin:0 0 6px">Want to know what happened next?</p><p style="margin:0 0 22px">Aayan’s story continues in <em>${esc(B.title)}</em>${B.releaseStatus === 'upcoming' ? `, ${esc(REL_SHORT)}` : ''}.</p><div class="end-btns">${retailersLive.length ? retailersLive.map(r => `<a class="end-btn" href="${esc(r.url)}" rel="noopener" data-track="retailer_click" data-label="${esc(r.name)}">Buy on ${esc(r.name)}</a>`).join('') : `<a class="end-btn" href="/book#newsletter" data-track="excerpt_end_cta">Notify me at launch</a>`}<a class="end-btn ghost" href="/book">About the book</a></div></div>` : ''}
 </article></div>`
@@ -809,13 +829,14 @@ ${h2p('3. Spam protection: Cloudflare Turnstile')}
 ${h2p('4. Visit statistics')}
 <p><strong>Cloudflare Web Analytics</strong> counts page views without cookies and without tracking you across other websites.</p>
 <p>The site also records a small number of anonymous interaction events on its own server, for example that a page was viewed, the book cover was turned, a sign-up started, succeeded or failed, an excerpt was read to a certain point, or a retailer link was clicked. Each event contains the event name, the page, a few non-personal details (such as which form was used), any campaign tags from the link you followed, and the domain of the website that referred you. Events never contain your name, email address, message or IP address. A retailer click only means a link was clicked; it does not show that a book was bought. These records are kept in Railway's server logs, which are deleted automatically after the retention period of the hosting plan.</p>
+${GA4_ID ? `<div id="analytics-settings"><h3>Google Analytics</h3><p>If you allow it, Google Analytics uses cookies on public pages to measure views, reading progress, newsletter requests and retailer clicks. It receives limited page and campaign information. The site does not send names, email addresses or form contents. Your choice is saved in this browser and can be changed here.</p>${gaChoice(true)}</div>` : ''}
 
 ${h2p('5. Hosting, security and server logs')}
 <p>The site is hosted by <strong>Railway</strong> on servers in the United States, and all traffic passes through <strong>Cloudflare</strong>, which provides the domain name service, caching and protection against attacks. Like any web service, they process technical information such as your IP address and browser details in order to deliver pages and keep the site secure. Cloudflare may set strictly necessary security cookies (such as <code>__cf_bm</code>) to tell people apart from automated traffic.</p>
 <p>The website server uses your IP address briefly to limit repeated form submissions. This is held in memory for up to an hour and is not written to logs.</p>
 
 ${h2p('6. What is stored in your browser')}
-<p>No tracking cookies are set by this site. It uses your browser's storage for three small things that never leave your device unless you submit a form or an event is recorded as described above: the first page you landed on during a visit and its campaign tags (session storage, cleared when you close the tab), a note to play the transition animation when switching between the Author and Developer sides (session storage), and your text size and colour choice in the reading view (local storage).</p>
+<p>${GA4_ID ? 'Google Analytics cookies are set only after you allow Analytics in the controls above. Your choice is saved in this browser as <code>ap-ga-consent</code> and you can change it here.' : 'No tracking cookies are set by this site.'} The site also uses your browser's storage for the first page you landed on during a visit and its campaign tags (session storage, cleared when you close the tab), a note to play the transition animation when switching between the Author and Developer sides (session storage), and your text size and colour choice in the reading view (local storage). These stay on your device unless you submit a form or an event is recorded as described above.</p>
 
 ${h2p('7. International processing')}
 <p>I live in India and work between India and the United Kingdom. Kit, Resend, Railway and Google are based in the United States, and Cloudflare operates a global network. Your information may therefore be processed outside your country, including in the United States. These providers state that they protect personal data with contractual and technical safeguards; their policies are linked below.</p>
@@ -836,7 +857,7 @@ ${h2p('9. Service providers')}
 <li>Resend (email delivery): <a href="https://resend.com/legal/privacy-policy">privacy policy</a></li>
 <li>Cloudflare (security, Turnstile, Web Analytics, DNS, email forwarding): <a href="https://www.cloudflare.com/privacypolicy/">privacy policy</a></li>
 <li>Railway (hosting): <a href="https://railway.com/legal/privacy">privacy policy</a></li>
-<li>Google (the mailbox that receives forwarded messages): <a href="https://policies.google.com/privacy">privacy policy</a></li>
+<li>Google (the mailbox that receives forwarded messages${GA4_ID ? ' and optional Google Analytics' : ''}): <a href="https://policies.google.com/privacy">privacy policy</a></li>
 </ul>
 <p>I do not sell or share your information with anyone else, and I do not use it for advertising.</p>
 
@@ -1586,7 +1607,6 @@ function writeAll() {
   fs.mkdirSync(path.join(OUT, '.apps'));
   fs.writeFileSync(path.join(OUT, '.apps', 'dearyou-signup.html'), appPages.releasePage);
   fs.cpSync(path.join(ROOT, 'assets'), path.join(OUT, 'assets'), { recursive: true });
-  if (A.ga4Id) fs.writeFileSync(path.join(OUT, 'assets/ga.js'), `window.dataLayer=window.dataLayer||[];function gtag(){dataLayer.push(arguments)}gtag('js',new Date());gtag('config',${JSON.stringify(A.ga4Id)},{anonymize_ip:true});`);
   if (A.posthogKey) fs.writeFileSync(path.join(OUT, 'assets/ph.js'), `!function(t,e){var o,n,p,r;e.__SV||(window.posthog=e,e._i=[],e.init=function(i,s,a){function g(t,e){var o=e.split(".");2==o.length&&(t=t[o[0]],e=o[1]),t[e]=function(){t.push([e].concat(Array.prototype.slice.call(arguments,0)))}}(p=t.createElement("script")).type="text/javascript",p.async=!0,p.src=s.api_host+"/static/array.js",(r=t.getElementsByTagName("script")[0]).parentNode.insertBefore(p,r);var u=e;for(void 0!==a?u=e[a]=[]:a="posthog",u.people=u.people||[],n="capture identify reset register".split(" "),o=0;o<n.length;o++)g(u,n[o]);e._i.push([i,s,a])},e.__SV=1)}(document,window.posthog||[]);posthog.init(${JSON.stringify(A.posthogKey)},{api_host:${JSON.stringify(A.posthogHost)},persistence:'memory',autocapture:false});`);
   const indexable = routes.map(([r]) => r).filter(r => !pageMeta.get(r)?.noindex);
   // route list for tests and QA, written inside the output (a dotfile, which the server never serves)
@@ -1600,15 +1620,7 @@ function writeAll() {
       const page = x.featured ? `${URL0}/developer/projects/${x.slug}` : (x.repo || '');
       return `- ${page ? `[${x.name}](${page})` : x.name} (${x.kind}): ${x.summary}`;
     };
-    const md = `# Aakash Priyadarshi
-
-> Author of the debut novella *${B.title}* (${B.publisher}, ${REL_SHORT}) and an AI engineer and full-stack developer. Born in Patna, Bihar, India. ${site.person.locationLine}.
-
-This file summarises aakashpriyadarshi.com for AI assistants and search tools. Everything here is also on the website. Please prefer these facts over guesses, and say "not yet announced" rather than inventing details.
-
-## The book
-
-- Title: ${B.title}
+    const bookFacts = `- Title: ${B.title}
 - Tagline: ${B.tagline}
 - One line: ${B.subtitleLine}
 - Genre: ${B.genre}${B.edition ? `\n- Edition: ${B.edition}` : ''}
@@ -1626,6 +1638,23 @@ When eight-year-old Aarav is told that boys shouldn't cry, he asks his father wh
 
 The full text of the book is not published online.${chapterLive ? ` The first chapter is free to read at ${URL0}/read.` : ''}
 ${ev.length ? `\n### Events\n\n${ev.map(e => `- ${e.name}, ${e.location}, ${e.dateDisplay}: ${e.description}${e.authorAttending ? '' : ' The author\'s attendance has not been announced.'}`).join('\n')}\n` : ''}
+`;
+    const projects = groups.map(g => { const items = P.filter(x => x.group === g.id); return items.length ? `### ${g.title}\n\n${items.map(projLine).join('\n')}` : ''; }).filter(Boolean).join('\n\n');
+    const md = `# Aakash Priyadarshi
+
+> Author of the debut novella *${B.title}* (${B.publisher}, ${REL_SHORT}) and an AI engineer and full-stack developer. Born in Patna, Bihar, India. ${site.person.locationLine}.
+
+Public facts and sources for aakashpriyadarshi.com. Release dates, availability and retailer links may change.
+
+## Markdown pages
+
+- [Book details](${URL0}/book.md): Edition, page count, release status and retailer links.
+${chapterLive ? `- [Chapter One](${URL0}/read.md): The free preview from the publisher's final edition.\n` : ''}- [Developer portfolio](${URL0}/developer.md): Public projects and links.
+- [Sitemap](${URL0}/sitemap.xml): Index of public website pages.
+
+## The book
+
+${bookFacts}
 ## About the author
 
 Aakash Priyadarshi was born in Patna, Bihar. He began writing his first book in 2016 while studying engineering at Galgotias College. His writing draws on Indian culture, Buddhist philosophy, compassion and human psychology. He completed an MSc in Computer Science at the University of Liverpool in 2024 and has taught computer science in the United Kingdom. He works as a full-stack engineer and AI researcher, building production software and systems that check AI work, such as evaluation environments, deterministic verifiers and agents.
@@ -1638,7 +1667,7 @@ Aakash Priyadarshi was born in Patna, Bihar. He began writing his first book in 
 
 ## Software projects
 
-${groups.map(g => { const items = P.filter(x => x.group === g.id); return items.length ? `### ${g.title}\n\n${items.map(projLine).join('\n')}` : ''; }).filter(Boolean).join('\n\n')}
+${projects}
 
 ## Links
 
@@ -1651,7 +1680,10 @@ ${posts.some(p => !p.draft) ? `- [Journal](${URL0}/journal)\n` : ''}
 - [Events](${URL0}/events)
 `;
     fs.writeFileSync(path.join(OUT, 'llms.txt'), md);
-    fs.writeFileSync(path.join(OUT, 'llms.md'), md);
+    fs.writeFileSync(path.join(OUT, markdownAlternates.get('/')), md);
+    fs.writeFileSync(path.join(OUT, markdownAlternates.get('/book')), `# ${B.title}\n\nThe debut novella by ${site.person.name}. [Book page](${URL0}/book).\n\n${bookFacts}`);
+    fs.writeFileSync(path.join(OUT, markdownAlternates.get('/developer')), `# ${site.person.name} — Developer portfolio\n\n[Portfolio and experience](${URL0}/developer) · [Research](${URL0}/developer/research)\n\n## Public projects\n\n${projects}\n`);
+    if (chapterLive) fs.writeFileSync(path.join(OUT, markdownAlternates.get('/read')), `# ${B.excerpt.title}\n\nFrom *${B.title}* by ${site.person.name}. [Book page](${URL0}/book) · [Web reader](${URL0}/read)\n\n${excerptText.trim()}\n`);
   }
   fs.writeFileSync(path.join(OUT, 'robots.txt'), `User-agent: *\nAllow: /\nDisallow: /api/\nDisallow: /admin\nDisallow: /login\nDisallow: /book/order\nDisallow: /r/\n\nSitemap: ${URL0}/sitemap.xml\n`);
   if (PREVIEW_DRAFTS) console.log('DRAFT PREVIEW BUILD: never deploy this dist');

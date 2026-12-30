@@ -1,0 +1,94 @@
+(() => {
+  const { gaId, gaPage } = document.currentScript.dataset;
+  const choice = document.querySelector('[data-ga-choice]');
+  const status = choice.querySelector('[data-ga-status]');
+  const key = 'ap-ga-consent';
+  const disable = 'ga-disable-' + gaId;
+  const adsOff = { ad_storage: 'denied', ad_user_data: 'denied', ad_personalization: 'denied' };
+  const retailers = new Map([['Amazon', 'amazon'], ['Kindle', 'kindle'], ['Flipkart', 'flipkart'], ['Clever Fox Publishing', 'clever_fox']]);
+  let started = false;
+
+  function savedChoice() {
+    try { return localStorage.getItem(key); } catch { return null; }
+  }
+
+  function pageLocation() {
+    const url = new URL(gaPage, location.origin);
+    const query = new URLSearchParams(location.search);
+    let firstCampaign = {};
+    try { firstCampaign = JSON.parse(sessionStorage.getItem('ap_landing'))?.utm || {}; } catch {}
+    for (const name of ['utm_source', 'utm_medium', 'utm_campaign', 'utm_term', 'utm_content']) {
+      const value = query.get(name) || firstCampaign[name];
+      if (typeof value === 'string' && /^[a-z0-9_-]{1,64}$/i.test(value)) url.searchParams.set(name, value);
+    }
+    return url.href;
+  }
+
+  function referrerOrigin() {
+    try { return new URL(document.referrer).origin; } catch { return ''; }
+  }
+
+  function start() {
+    const page_location = pageLocation();
+    const page_referrer = referrerOrigin();
+    started = true;
+    window.dataLayer = window.dataLayer || [];
+    window.gtag = function () { window.dataLayer.push(arguments); };
+    window.gtag('consent', 'default', { ...adsOff, analytics_storage: 'denied' });
+    window.gtag('consent', 'update', { ...adsOff, analytics_storage: 'granted' });
+    window.gtag('js', new Date());
+    window.gtag('config', gaId, {
+      send_page_view: false, allow_google_signals: false, allow_ad_personalization_signals: false,
+      page_location, page_referrer,
+    });
+    window.gtag('event', 'page_view', { page_location, page_referrer });
+    if (gaPage === '/read' && document.querySelector('.story p')) window.gtag('event', 'excerpt_open');
+    const tag = document.createElement('script');
+    tag.async = true;
+    tag.src = 'https://www.googletagmanager.com/gtag/js?id=' + gaId;
+    tag.referrerPolicy = 'origin';
+    document.head.append(tag);
+  }
+
+  function syncChoice() {
+    const saved = savedChoice();
+    const granted = saved === 'granted';
+    window[disable] = !granted;
+    choice.hidden = Boolean(gaPage && (granted || saved === 'denied'));
+    status.textContent = granted ? 'Google Analytics is allowed.' : saved === 'denied' ? 'Google Analytics is off.' : '';
+    if (granted && gaPage && !started) start();
+  }
+
+  for (const button of choice.querySelectorAll('[data-ga-consent]')) {
+    button.addEventListener('click', () => {
+      const next = button.dataset.gaConsent;
+      try { localStorage.setItem(key, next); } catch {
+        status.textContent = 'Your browser could not save this choice. Google Analytics stays off.';
+        return;
+      }
+      syncChoice();
+      if (next === 'denied') {
+        for (const name of ['_ga', '_ga_' + gaId.slice(2)]) {
+          document.cookie = `${name}=; Max-Age=0; Path=/`;
+          document.cookie = `${name}=; Max-Age=0; Path=/; Domain=${location.hostname}`;
+        }
+      }
+      if (gaPage) document.querySelector('main').focus({ preventScroll: true });
+    });
+  }
+  window.addEventListener('storage', e => { if (e.key === key || e.key === null) syncChoice(); });
+
+  window.apGaEvent = (name, props = {}) => {
+    if (!started || savedChoice() !== 'granted') return;
+    if (name === 'excerpt_cta' || name === 'excerpt_end_cta') window.gtag('event', name);
+    if (name === 'signup_success') window.gtag('event', 'generate_lead', { lead_type: 'newsletter' });
+    if (name === 'excerpt_progress' && [25, 50, 75, 100].includes(props.percent)) {
+      window.gtag('event', name, { percent: props.percent });
+    }
+    if (name === 'retailer_click') {
+      const retailer = retailers.get(props.label);
+      window.gtag('event', name, retailer ? { retailer } : {});
+    }
+  };
+  syncChoice();
+})();

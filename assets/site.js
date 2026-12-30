@@ -22,7 +22,7 @@
     var l = landing(), body = JSON.stringify({ name: name, path: location.pathname, props: props || {}, utm: l.utm || {}, ref: l.ref || '' });
     try { if (navigator.sendBeacon) navigator.sendBeacon('/api/event', new Blob([body], { type: 'application/json' })); else fetch('/api/event', { method: 'POST', body: body, headers: { 'Content-Type': 'application/json' }, keepalive: true }); } catch (e) {}
     try { if (window.posthog && posthog.capture) posthog.capture(name, props); } catch (e) {}
-    try { if (window.gtag) gtag('event', name, props); } catch (e) {}
+    try { window.apGaEvent?.(name, props); } catch (e) {}
   }
   window.apTrack = track;
   // one view event per page; pages can name a more specific one (project_view, article_view, quote_view, confirm_page_view)

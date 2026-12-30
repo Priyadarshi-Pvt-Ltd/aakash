@@ -50,7 +50,7 @@ Visitor ──► Cloudflare (DNS, proxy, WAF/bot features, edge rate-limit rule
 | Content | Stays hidden until | Mechanism |
 | --- | --- | --- |
 | Journal drafts (`content/journal/drafts/`) | The author approves each essay individually | Never built; the Dockerfile deletes the folder. Publishing = move the file to `content/journal/` with `status: ready` and a `date:` in a PR that states the approval. |
-| First chapter (`content/excerpt/excerpt.md`) | The author confirms the official book launch (Clever Fox permission) | Live only when `book.launchConfirmed` **and** `book.excerpt.enabled` are `true`. The build fails if `excerpt.enabled` is on without `launchConfirmed`. Dates never enable it. |
+| First chapter (`content/excerpt/excerpt.md`) | The author confirms either the official book launch or Clever Fox's explicit early preview approval | Live when `book.excerpt.enabled` is `true` and either `book.launchConfirmed` or `book.excerpt.earlyReleaseApproved` is `true`. Dates never enable it. |
 | SkyGuard AI submission material | Never (confidential submission) | No repository link, results, diagrams or evidence in `content/projects.json` or `assets/`. |
 
 ## 2. Development workflow
@@ -84,6 +84,17 @@ plans, so this workflow is followed by convention, by CodeRabbit's checks and by
   1. Railway → Deployments: the new deployment is `SUCCESS` and the previous one `REMOVED`.
   2. Deploy logs show `start` with no `server_error`, `turnstile_blocked_config` or `scheduled_publish_failed`.
   3. Open the changed pages on the live site (and `/healthz`).
+
+### Book launch analytics
+
+The GA4 web stream ID is public and goes in `analytics.ga4Id` in `content/site.json`. Clear it to disable GA4. In
+the stream settings, turn off Enhanced Measurement for this stream so the site controls which interactions it sends
+and avoids duplicate clicks and form events. The site loads the Google tag only after opt-in on public pages and keeps
+it off private pages and the privacy settings page. It sends one `page_view` per tracked page, plus `excerpt_cta`,
+`excerpt_open`, `excerpt_progress`, `excerpt_end_cta`, `generate_lead` and `retailer_click` when those actions occur.
+Mark `generate_lead` and `excerpt_open` as key events in GA4 and check Realtime after going live. `generate_lead`
+counts newsletter requests accepted by the site. Check Kit separately for confirmed subscribers. Retailer sales are
+reported by the retailers. Use `utm_source=kit&utm_medium=email&utm_campaign=chapter_one` in the launch email link.
 
 ## 4. Testing
 
@@ -331,7 +342,13 @@ invalidates outstanding preference links (they expire within 3 days anyway).
 **Repository access lost.** The repository is `Priyadarshi-Pvt-Ltd/aakash` (private). Railway, CodeRabbit and CI are
 connected to it through their GitHub apps; reinstall the app for the organisation if a connection breaks.
 
-## 7. Launch-day procedure (first chapter)
+## 7. First chapter and book launch
+
+For a publisher approved early preview, record the author's confirmation in the PR and set
+`book.excerpt.earlyReleaseApproved` and `book.excerpt.enabled`. Keep the upcoming book status and its release
+settings as they are. Follow steps 2 and 3 below, checking for a launch signup at the end of the chapter when there
+are no retailer links. Once `/read` is live, the author can approve a Kit broadcast to confirmed subscribers on the
+Book launches topic with the preview link and a note that the book is coming soon.
 
 Only after the author confirms the official launch:
 

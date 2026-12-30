@@ -65,7 +65,7 @@ test('the New Year page turns on phones, can be skipped and can be replayed', as
     await page.keyboard.press('Enter');
     const skip = announcement.getByRole('button', { name: 'Skip animation' });
     assert.ok(await skip.evaluate(el => el === document.activeElement));
-    assert.ok(await announcement.evaluate(el => el.getAnimations({ subtree: true }).some(a => a.animationName === 'new-year-page')));
+    assert.ok(await announcement.evaluate(el => el.classList.contains('new-year-playing') && el.classList.contains('new-year-turning')));
     await page.keyboard.press('Enter');
     assert.ok(await replay.evaluate(el => el === document.activeElement));
     await page.keyboard.press('Enter');
@@ -598,7 +598,7 @@ test('newsletter form: client validation, then a successful signup through the s
 });
 
 const BOOK = JSON.parse(fs.readFileSync(path.join(ROOT, 'content/site.json'), 'utf8')).book;
-const CHAPTER_LIVE = BOOK.launchConfirmed === true && BOOK.excerpt.enabled === true;
+const CHAPTER_LIVE = BOOK.excerpt.enabled === true && (BOOK.launchConfirmed === true || BOOK.excerpt.earlyReleaseApproved === true);
 test('before launch, the /read "Notify me when it’s available" form subscribes through Kit with the Book launches topic', { skip: CHAPTER_LIVE && 'chapter is live; the pre-launch form is covered by tests/chapter.test.mjs builds' }, async () => {
   mocks.reset();
   const { page, ctx, events, errors } = await open('/read');

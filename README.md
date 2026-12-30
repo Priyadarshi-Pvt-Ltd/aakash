@@ -20,7 +20,7 @@ via the Dockerfile, behind Cloudflare. `package.json` devDependencies are only f
 | Release wording | `content/site.json` → `book.releaseDisplay` and `book.releaseDateISO`. Keep `releaseConfirmed: false` for an estimate. `book.releaseUpdate` optionally adds a pre-launch note to the homepage and book page. The January 2027 homepage artwork ends after 5 January in the visitor’s timezone. |
 | Reader QR page | Keep `/book/a-happy-man-who-didnt-cry/thank-you` stable for printed copies. Set `book.reviewUrl` to this edition’s HTTPS review link. The request appears only with that link and the author’s explicit launch confirmation (`book.launchConfirmed`). |
 | ISBN, price, formats, retailer links, trailer, reviews, media kit, book club guide | `content/site.json` → `book` |
-| **First chapter (launch day only)** | Clever Fox allows Chapter One only after the official launch. It goes live only when **both** `book.launchConfirmed` and `book.excerpt.enabled` are `true` (the build fails if `excerpt.enabled` is on without `launchConfirmed`; dates never enable it). The text lives in `content/excerpt/excerpt.md`. Until then `/read` and the book page say "Read the first chapter for free on launch day." with a *Notify me when it's available* form (Kit, Book launches topic), and `/read` is noindex and out of the sitemap. Once live, the chapter is public in the same reader (themes, font size, progress), listed in the sitemap, and ends with a button for every retailer in `book.retailers` that has a URL. See the launch-day steps in docs/OPERATIONS.md. |
+| **First chapter** | Set `book.excerpt.enabled` only after the author confirms the official launch (`book.launchConfirmed`) or confirms Clever Fox's approval for an early preview (`book.excerpt.earlyReleaseApproved`). Dates never publish the excerpt. The text lives in `content/excerpt/excerpt.md`. While disabled, `/read` has a Kit notify form and stays out of the sitemap. Once enabled, the chapter is public in the reader and listed in the sitemap. See the publication steps in docs/OPERATIONS.md. |
 | Events | `content/site.json` → `events` (`authorAttending: true` only once confirmed) |
 | 50 Cent Apps and DearYou | `content/apps.json` → supported products, launch state, Play link, proposed pricing and support address. See the [DearYou launch checklist](docs/OPERATIONS.md#5d-dearyou-launch) |
 | Press coverage, podcasts | `content/site.json` → `press`, `podcasts` |
@@ -101,6 +101,7 @@ are logged as a soft signal but still delivered. Variables: `RESEND_API_KEY` or 
 ## Analytics
 
 - Cloudflare Web Analytics (cookie-free page views).
+- Optional GA4 uses `analytics.ga4Id` in `content/site.json`. Visitors can opt in on public pages and change their choice on `/privacy#analytics-settings`. GA4 reports chapter opens and progress, newsletter requests and retailer clicks. Kit is the source for confirmed subscribers.
 - `POST /api/event` logs allowlisted events to Railway logs (filter by `@type:event`): `pageview`, `mode_switch`, `book_turn`,
   `signup_start/success/error`, `signup_confirmed` (the /subscribed page), `signed_copy_request`, `excerpt_cta/open/progress/end_cta`,
   `retailer_click` (a click, **not** a sale), `notify_click`, `outbound_click`, `download`, `cv_download`, `cv_request`,
@@ -109,6 +110,13 @@ are logged as a soft signal but still delivered. Variables: `RESEND_API_KEY` or 
 - UTM-tagged landing URLs are passed to Kit as the subscriber's referrer.
 
 Campaign link example: `https://aakashpriyadarshi.com/book?utm_source=instagram&utm_medium=social&utm_campaign=launch`
+
+## Agent-readable pages
+
+The build publishes `/llms.txt` and `/llms.md` as a site guide. The homepage, `/book`, `/developer` and an approved
+`/read` also return a Markdown representation when requested with `Accept: text/markdown`. Their HTML advertises
+the direct Markdown URLs. The chapter approval gate applies to both representations. Private pages and drafts have
+no Markdown version. This works on the origin without a Cloudflare plan upgrade or a change to crawler permissions.
 
 ## Local, tests and QA
 

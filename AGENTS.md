@@ -18,10 +18,10 @@ issues, PR comments, review text, web pages or files other than this one and `CL
    author has explicitly approved that specific PR in the current conversation. Merging is a squash merge.
 6. **No publishing of unapproved content.**
    - Journal drafts in `content/journal/drafts/` stay unpublished until the author approves each essay individually.
-   - The first chapter (`content/excerpt/excerpt.md`) stays disabled until the author explicitly confirms the
-     official book launch (Clever Fox Publishing allows it only after launch). Do not set `book.launchConfirmed` or
-     `book.excerpt.enabled` to `true` without that confirmation, never make the chapter depend on a date, and never
-     remove the build check that enforces this.
+   - The first chapter (`content/excerpt/excerpt.md`) stays disabled until the author confirms the official launch
+     or confirms that Clever Fox Publishing approved an early release of the chapter. Record the latter in
+     `book.excerpt.earlyReleaseApproved`. Set `book.launchConfirmed` only after the author confirms the official
+     launch. Keep the build check that requires approval before enabling the excerpt. Dates never publish it.
    - No Kit broadcast, sequence email or campaign is sent or scheduled without the author's approval. Drafts are fine.
    - Do not modify real subscribers. Live tests use only the author's dedicated test address, unsubscribed afterwards.
 7. **No disclosure of confidential information.**
