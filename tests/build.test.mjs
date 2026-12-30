@@ -48,6 +48,16 @@ test('Markdown negotiation respects the most specific Accept quality and default
   assert.equal(prefersMarkdown('*/*'), false);
 });
 
+test('book retailer links are distinct by format and render on the public book pages', () => {
+  const expected = [["Amazon Paperback","https://amzn.in/d/07DaddF5"],["Amazon Hardcover","https://amzn.in/d/02dZoap4"],["Ziffybees","https://ziffybees.com/products/a-happy-man-who-didnt-cry-8627911618"]];
+  assert.deepEqual(site().book.retailers.filter(r => r.url).map(r => [r.name, r.url]), expected);
+  for (const [name, url] of expected) {
+    for (const route of ['/', '/book', '/read']) {
+      assert.ok(html[route].includes(`href="${url}" rel="noopener" data-track="retailer_click" data-label="${name}"`), `${route}: ${name}`);
+    }
+  }
+});
+
 test('book reader QR route shows a book-specific thank-you note', () => {
   const route = '/book/a-happy-man-who-didnt-cry/thank-you';
   assert.match(html[route], /<h1 class="h1">Thank you for reading\.<\/h1>/);
