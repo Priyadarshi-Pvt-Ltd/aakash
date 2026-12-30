@@ -5,7 +5,7 @@
   const key = 'ap-ga-consent';
   const disable = 'ga-disable-' + gaId;
   const adsOff = { ad_storage: 'denied', ad_user_data: 'denied', ad_personalization: 'denied' };
-  const retailers = new Map([['Amazon', 'amazon'], ['Kindle', 'kindle'], ['Flipkart', 'flipkart'], ['Clever Fox Publishing', 'clever_fox']]);
+  const retailers = new Map([['Amazon', 'amazon'], ['Amazon Paperback', 'amazon'], ['Amazon Hardcover', 'amazon'], ['Kindle', 'kindle'], ['Flipkart', 'flipkart'], ['Clever Fox Publishing', 'clever_fox'], ['Ziffybees', 'ziffybees']]);
   let started = false;
 
   function savedChoice() {
