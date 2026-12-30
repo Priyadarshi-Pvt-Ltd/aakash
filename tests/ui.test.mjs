@@ -669,7 +669,7 @@ test('mobile reader shares the book and opts in to book launches only', async ()
 });
 
 test('reader page pauses the lamp and falling leaves off screen and offers a copy fallback', async () => {
-  const { page, ctx } = await open(readerNote, { permissions: ['clipboard-read', 'clipboard-write'], viewport: { width: 390, height: 844 } });
+  const { page, ctx, events } = await open(readerNote, { permissions: ['clipboard-read', 'clipboard-write'], viewport: { width: 390, height: 844 } });
   try {
     const glow = page.locator('.note-glow');
     assert.equal(await glow.evaluate(el => getComputedStyle(el).animationName), 'reader-light');
@@ -677,6 +677,8 @@ test('reader page pauses the lamp and falling leaves off screen and offers a cop
     await page.locator('[data-share]').click();
     await page.waitForFunction(() => document.querySelector('.share-note').textContent === 'Link copied');
     assert.equal(await page.evaluate(() => navigator.clipboard.readText()), 'https://aakashpriyadarshi.com/book');
+    assert.ok(await sawEvents(events, 'copy_link'));
+    assert.ok(!events.includes('share'));
     await page.evaluate(() => window.scrollTo({ top: document.body.scrollHeight, behavior: 'instant' }));
     await page.locator('.note-scene.idle').waitFor({ state: 'attached' });
     assert.equal(await glow.evaluate(el => getComputedStyle(el).animationPlayState), 'paused');
@@ -817,6 +819,10 @@ test('reader letters stay private through preview, a mail failure, retry and opt
     assert.doesNotMatch(await page.evaluate(() => JSON.stringify([location.href, localStorage, sessionStorage])), /private memory|Reader Pen|pen@/);
     assert.doesNotMatch(analytics.join(''), /private memory|Reader Pen|pen@|kind gesture/);
     await page.click('#erase');
+    await page.click('#write');
+    assert.ok(await page.isVisible('#draft'));
+    assert.equal(await page.textContent('#letter-status'), '');
+    assert.equal(await page.evaluate(() => document.activeElement.name), 'name');
     for (const selector of ['#sent-body', '#snippet', '#draft textarea', '#draft [name=email]']) assert.equal(await page.inputValue(selector), '');
     assert.deepEqual(errors, []);
   } finally { await ctx.close(); }
@@ -862,6 +868,29 @@ test('reader cards export both sizes, guard private details and respect cancelle
     assert.ok(await sawEvents(events, 'share', 'card_download', 'copy_link'));
     assert.match(await page.evaluate(() => navigator.clipboard.readText()), /^https:\/\/aakashpriyadarshi.com\/book\?utm_source=reader.*launch_post$/);
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), 360);
+    assert.deepEqual(errors, []);
+  } finally { await ctx.close(); }
+});
+
+test('a failed cover load after switching cards can retry on the first valid excerpt', async () => {
+  const { page, ctx, errors } = await open(readerNote, { reducedMotion: 'reduce' });
+  try {
+    await page.evaluate(() => {
+      const decode = HTMLImageElement.prototype.decode;
+      HTMLImageElement.prototype.decode = function () {
+        if (!this.src.includes('book-cover.jpg')) return decode.call(this);
+        HTMLImageElement.prototype.decode = decode;
+        return new Promise((_, reject) => { window.failCover = () => reject(new Error('offline')); });
+      };
+    });
+    await page.click('#finished');
+    await page.waitForFunction(() => !!window.failCover, null, { timeout: 5000 });
+    await page.click('[data-card=letter]');
+    await page.evaluate(() => window.failCover());
+    assert.match(await page.innerText('#card-status'), /Write a line/);
+    await page.fill('#snippet', 'A sentence to share.');
+    await page.waitForSelector('#save:enabled', { timeout: 5000 });
+    assert.ok(await page.isVisible('#poster'));
     assert.deepEqual(errors, []);
   } finally { await ctx.close(); }
 });

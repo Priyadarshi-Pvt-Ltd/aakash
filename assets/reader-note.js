@@ -13,7 +13,15 @@
   byId('write').onclick = () => {
     byId('letter').hidden = false;
     byId('write').setAttribute('aria-expanded', 'true');
-    (form.hidden ? status : privateLetter ? preview : name).focus();
+    if (form.hidden) {
+      // Start a new private letter without discarding a separately composed public card.
+      sent.value = byId('selection-status').textContent = '';
+      byId('sent').hidden = true;
+      editLetter();
+      form.hidden = false;
+      ts.reset();
+    }
+    (privateLetter ? preview : name).focus();
   };
   function editLetter() {
     privateLetter = null;
@@ -104,7 +112,11 @@
     }
     try {
       const generator = await import('./reader-art.js?v=' + cards.dataset.art);
-      art ||= generator.assets(cards.dataset.cover);
+      // Invalidate the shared load even if its original preview has since been discarded.
+      art ||= generator.assets(cards.dataset.cover).catch(error => {
+        art = null;
+        throw error;
+      });
       const images = await art;
       if (current !== revision) return;
       if (!generator.paint(canvas, images, mode, shape, words, cards.dataset)) {
@@ -121,7 +133,6 @@
       share.hidden = !(navigator.share && navigator.canShare?.({ files: [image] }));
     } catch {
       if (current !== revision) return;
-      art = null;
       feedback.textContent = 'Couldn’t prepare this image. Try another size or copy the book link.';
     }
   }
