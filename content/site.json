@@ -36,8 +36,16 @@
     "formats": [],
     "retailers": [
       {
-        "name": "Amazon",
-        "url": ""
+        "name": "Amazon Paperback",
+        "url": "https://amzn.in/d/07DaddF5"
+      },
+      {
+        "name": "Amazon Hardcover",
+        "url": "https://amzn.in/d/02dZoap4"
+      },
+      {
+        "name": "Ziffybees",
+        "url": "https://ziffybees.com/products/a-happy-man-who-didnt-cry-8627911618"
       },
       {
         "name": "Kindle",
