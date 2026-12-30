@@ -65,7 +65,7 @@ test('the New Year page turns on phones, can be skipped and can be replayed', as
     await page.keyboard.press('Enter');
     const skip = announcement.getByRole('button', { name: 'Skip animation' });
     assert.ok(await skip.evaluate(el => el === document.activeElement));
-    assert.ok(await announcement.evaluate(el => el.getAnimations({ subtree: true }).some(a => a.animationName === 'new-year-page')));
+    assert.ok(await announcement.evaluate(el => el.classList.contains('new-year-playing') && el.classList.contains('new-year-turning')));
     await page.keyboard.press('Enter');
     assert.ok(await replay.evaluate(el => el === document.activeElement));
     await page.keyboard.press('Enter');
