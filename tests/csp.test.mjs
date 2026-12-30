@@ -80,17 +80,23 @@ test('GA4 loads after opt-in only, scopes events to the book funnel, and respect
     const events = await page.evaluate(() => {
       apGaEvent('signup_success', { email: 'reader@example.com', state: 'pending' });
       apGaEvent('retailer_click', { label: 'Amazon', href: 'https://example.com/?token=private' });
+      apGaEvent('retailer_click', { label: 'Amazon Paperback' });
+      apGaEvent('retailer_click', { label: 'Amazon Hardcover' });
+      apGaEvent('retailer_click', { label: 'Ziffybees' });
       apGaEvent('excerpt_progress', { percent: 50 });
       apGaEvent('excerpt_progress', { percent: 'reader@example.com' });
       apGaEvent('contact_success', { email: 'reader@example.com' });
       return dataLayer.map(args => Array.from(args)).filter(args => args[0] === 'event');
     });
     const names = events.map(e => e[1]);
-    assert.deepEqual(names, ['page_view', 'excerpt_open', 'generate_lead', 'retailer_click', 'excerpt_progress']);
+    assert.deepEqual(names, ['page_view', 'excerpt_open', 'generate_lead', 'retailer_click', 'retailer_click', 'retailer_click', 'retailer_click', 'excerpt_progress']);
     assert.equal(events[0][2].page_location, ORIGIN + '/read?utm_source=kit&utm_medium=email&utm_campaign=chapter_one');
     assert.deepEqual(events[2][2], { lead_type: 'newsletter' });
     assert.deepEqual(events[3][2], { retailer: 'amazon' });
-    assert.deepEqual(events[4][2], { percent: 50 });
+    assert.deepEqual(events[4][2], { retailer: 'amazon' });
+    assert.deepEqual(events[5][2], { retailer: 'amazon' });
+    assert.deepEqual(events[6][2], { retailer: 'ziffybees' });
+    assert.deepEqual(events[7][2], { percent: 50 });
     assert.doesNotMatch(JSON.stringify(events), /reader@example\.com|token=private/);
     assert.deepEqual(await violations(), []);
 
