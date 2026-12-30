@@ -81,3 +81,38 @@
 }
 @keyframes reader-valley{from{transform:translateY(-2%)}to{transform:translateY(6%)}}
 @keyframes reader-divider{from{transform:scaleX(.3);opacity:.4}to{transform:scaleX(1);opacity:1}}
+
+.reader-note [hidden]{display:none!important}
+.reader-note .row{justify-content:center}
+.note-actions{margin-top:18px}
+.note-social{margin-top:16px;gap:4px 20px}
+.note-social a{min-width:32px;justify-content:center}
+.note-social a,.reader-note button.link-arrow{font-size:14px;display:inline-flex;align-items:center;min-height:44px;color:var(--accent-hi)}
+.reader-note button.link-arrow{background:none;border:0;padding:0;text-decoration:underline;text-underline-offset:4px}
+.reader-note button{cursor:pointer}
+.reader-note button:disabled{cursor:default;opacity:.55}
+.reader-note :is(button,input,textarea,[tabindex]):focus{scroll-margin-top:104px}
+.letter-panel{margin-top:34px;background:var(--bg-2);border:1px solid var(--line-2);border-radius:18px;padding:clamp(16px,4vw,38px);text-align:left}
+.letter-panel p:not(.eyebrow),.card-layout p{margin:12px 0;color:#c1c3cd;font-size:15px;line-height:1.6}
+.letter-panel .row{justify-content:start}
+.letter-panel label,.card-layout label{display:block;font-size:15px;font-weight:500;margin:18px 0 8px}
+.letter-panel input,.reader-note textarea{display:block;margin-top:8px;width:100%;padding:14px 16px;background:var(--bg);color:var(--fg);border-radius:8px;border:1px solid #73798b;font:400 16px/1.5 var(--font-body)}
+.reader-note textarea{font:400 18px/1.55 var(--font-display);resize:vertical}
+.reader-note textarea::placeholder{color:var(--muted)}
+.letter-panel small{display:block;margin-bottom:18px;color:var(--muted)}
+.letter-panel #private-preview{background:#fff2d8;color:#222436;border-radius:5px;padding:24px;white-space:pre-wrap;overflow-wrap:anywhere;font:400 19px/1.6 var(--font-display)}
+.reader-note [role=status]:not(:empty){color:var(--accent-hi);overflow-wrap:anywhere;margin-top:14px}
+#cards{padding-top:48px}
+.card-layout{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:32px;align-items:start;text-align:left;margin-top:30px}
+.card-art canvas{display:block;margin:0 auto 20px;max-width:100%;max-height:495px;border-radius:10px;box-shadow:0 8px 36px #0004}
+.card-art .btn{padding:0 14px;min-height:46px;font-size:14px}
+.reader-note .switches{justify-content:start;margin:12px 0;gap:8px}
+.switches button{background:transparent;color:var(--fg);border-radius:999px;padding:0 12px;min-height:44px;font:500 14px var(--font-body);border:1px solid #71768b}
+.switches button[aria-pressed=true]{color:var(--accent-ink);background:var(--accent-hi);border-color:var(--accent-hi)}
+.card-copy{margin-top:18px;gap:20px}
+@media(max-width:690px){
+  .card-layout{grid-template-columns:minmax(0,1fr);gap:10px}
+  .reader-note .switches{justify-content:center}
+  .switches button{padding-inline:10px;font-size:13px}
+  .note-actions .btn{width:100%}
+}

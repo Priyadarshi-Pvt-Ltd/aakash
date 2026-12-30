@@ -1331,3 +1331,29 @@ a.adm-tile:hover{border-color:var(--accent)}.adm-soon{opacity:.55}
 .adm-setup-vars{margin:0 0 10px;font-size:13px}.adm-setup-vars code{font-size:12px}.adm-pill.adm-ok{color:var(--accent);border-color:var(--accent)}
 .adm-fs{border:1px solid var(--line);border-radius:12px;padding:14px 16px;margin:0 0 12px;display:grid;gap:10px}.adm-fs legend{padding:0 6px;color:var(--accent);font-size:13px;letter-spacing:.08em;text-transform:uppercase}
 @media (max-width:700px){.ce-live .ce-out-h{font-size:17px}.ce-live .ce-cue{margin-top:14px}}
+
+/* Public editions and chapter handoff */
+.launch-prices{margin:0;font:500 clamp(17px,2vw,22px)/1.45 var(--font-display);color:var(--fg)}
+.launch-prices span{display:block;margin-bottom:4px;color:var(--accent-hi);font:600 13px/1.5 var(--font-body);letter-spacing:.04em}
+.edition-line{margin:0;padding:26px 20px;text-align:center;color:var(--accent-hi);border-block:1px solid var(--line);font:italic 400 19px/1.6 var(--font-display)}
+#editions{scroll-margin-top:100px}
+.edition-list{width:100%;border-top:1px solid var(--line-2)}
+.edition-row{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px;padding:17px 0;border-bottom:1px solid var(--line-2);text-align:left}
+.edition-row strong{font:500 20px/1.4 var(--font-display)}
+.edition-row small{display:block;color:var(--muted);font-size:13px;letter-spacing:.03em}
+.edition-row .row{gap:8px}
+.edition-row .btn,.edition-row .end-btn{min-height:44px;padding:0 16px;gap:6px;font-size:14px}
+.reader-end .edition-list{margin:24px auto;color:var(--r-fg)}
+.reader-end .edition-list,.reader-end .edition-row{border-color:color-mix(in srgb,var(--r-fg) 25%,transparent)}
+.reader-end .end-btn{justify-content:center;line-height:1.4;cursor:pointer}
+.reader-end .share-note{overflow-wrap:anywhere}
+.reader-end .share-note:empty{display:none}
+.shop-foot small{display:block;color:var(--muted)}
+.shop-foot .shop-price small{display:inline}
+@media(max-width:1007px){.book-intro>.par{order:2}}
+@media(max-width:580px){
+  .hero-sec{padding-top:54px}
+  .edition-row .row{width:100%}
+  .edition-row a{flex:1;justify-content:center}
+  .edition-row .btn,.edition-row .end-btn{padding-inline:10px}
+}

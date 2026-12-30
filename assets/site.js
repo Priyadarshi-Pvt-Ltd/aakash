@@ -46,7 +46,7 @@
       var note = btn.parentNode.querySelector('.share-note');
       function said(t) { if (note) { note.textContent = t; setTimeout(function () { note.textContent = ''; }, 2500); } }
       if (navigator.share) { navigator.share({ title: title, url: url }).then(function () { track('share', { network: 'native', slug: slug }); }).catch(function () {}); return; }
-      (navigator.clipboard ? navigator.clipboard.writeText(url) : Promise.reject()).then(function () { said('Link copied'); track('share', { network: 'copy', slug: slug }); }, function () { said(url); });
+      (navigator.clipboard ? navigator.clipboard.writeText(url) : Promise.reject()).then(function () { said('Link copied'); track('copy_link', { network: 'copy', slug: slug }); }, function () { said(url); });
     });
   });
 
