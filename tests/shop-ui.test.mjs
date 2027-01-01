@@ -198,6 +198,13 @@ test('admin: orders list, order detail with address and letter, printing the per
   await page.waitForFunction(() => /Admin Added/.test(document.querySelector('[data-partners]').textContent));
   assert.ok((await page.locator('[data-coupons]').innerText()).includes(code));
   await shot(page, 'admin-partners');
+  assert.match(await page.locator('[data-capacity]').innerText(), /of 10/);
+  await page.getByText('Reconcile retailer sales', { exact: true }).click();
+  await page.getByLabel('Verified report rows').fill(`flipkart,${code},publisher-50,1,50.00,verified`);
+  await page.locator('[data-retail-import] input[name=confirmed]').check();
+  await page.locator('[data-retail-import] button').click();
+  await page.locator('[data-retail-import] .form-status').filter({ hasText: '1 verified' }).waitFor();
+  await page.locator('[data-retail-summary]').filter({ hasText: '₹5 retail balance' }).waitFor();
   assert.deepEqual(errors, []); await ctx.close();
 });
 
@@ -207,6 +214,12 @@ test('partner dashboard: stats, referral codes and saving payout details; the ad
   const { ctx, page, errors } = await open('/partner', { cookieFor: email, width: 390, height: 860 });
   await page.locator('.adm-code').first().waitFor();
   assert.match(await page.locator('[data-p-hello]').innerText(), /Hello, Meera\./);
+  assert.equal(await page.locator('[data-partner] a[download][href$=".mp4"]').count(), 6);
+  for (const lang of ['en', 'hi']) {
+    const caption = await page.locator(`.adm-code [lang="${lang}"][data-copy-text]`).first().getAttribute('data-copy-text');
+    assert.ok(caption.includes('/r/' + code));
+    assert.match(caption, lang === 'hi' ? /कमीशन/ : /commission/);
+  }
   assert.ok((await page.locator('.adm-code').first().innerText()).includes('/r/' + code));
   await page.fill('#p-code', 'B' + code.toLowerCase()); await page.click('[data-p-newcode] button');
   await page.waitForFunction(() => document.querySelectorAll('.adm-code').length === 2);
@@ -225,6 +238,9 @@ test('partner dashboard: stats, referral codes and saving payout details; the ad
   assert.ok(!(await page.locator('[data-p-destination]').innerText()).includes('meera.private'));
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true, 'fits a phone');
   await shot(page, 'partner');
+  assert.equal(await page.locator('[data-retail-stats]').count(), 1);
+  assert.ok(await page.locator('[data-partner] a[href="/films"]').isVisible());
+  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth), false);
   assert.deepEqual(errors, []); await ctx.close();
 
   const admin = await open('/admin/partners', { cookieFor: ADMIN });

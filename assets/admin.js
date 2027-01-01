@@ -230,23 +230,45 @@
   };
   var formData = function (f) { var d = {}; Array.prototype.forEach.call(f.elements, function (el) { if (!el.name) return; d[el.name] = el.type === 'checkbox' ? el.checked : el.value.trim(); }); return d; };
 
+  var activityText = function (events) {
+    return ['amazon', 'flipkart', 'ziffybees'].map(function (key) {
+      return (key === 'ziffybees' ? 'Ziffybees' : key[0].toUpperCase() + key.slice(1)) + ' ' + (events[key] || 0);
+    }).join(' · ');
+  };
+  var retailHistory = function (r) {
+    return r.history.length ? '<ul class="adm-list">' + r.history.map(function (sale) {
+      return '<li>' + esc([day(sale.at), sale.retailer, sale.code, sale.units + ' copies', sale.reversed_at ? 'Reversed ' + day(sale.reversed_at) : inr(sale.commission_paise)].join(' · ')) + '</li>';
+    }).join('') + '</ul>' : '<p>No verified retail sales yet.</p>';
+  };
   /* ---------- partner dashboard ---------- */
   var pr = $('[data-partner]');
   if (pr) {
     var render = function (d) {
       $('[data-p-hello]').textContent = 'Hello, ' + d.name.split(' ')[0] + '.';
-      $('[data-p-terms]').textContent = 'Your followers get ' + d.discountPct + '% off with your codes and link. You earn ' + d.commissionPct + '% of each sale.';
+      $('[data-p-terms]').textContent = 'You earn ' + d.commissionPct + '% of verified net royalties and ' + d.commissionPct + '% of discounted direct sales. Your ' + d.discountPct + '% discount applies only to direct orders.';
+      var events = d.engagement, retail = d.retail;
+      $('[data-engagement]').innerHTML = stat('Chapter opens', events.chapter || 0) + stat('Film plays', events.film || 0) +
+        stat('Retailer clicks', (events.amazon || 0) + (events.flipkart || 0) + (events.ziffybees || 0), activityText(events));
+      $('[data-retail-stats]').innerHTML = stat('Verified copies', retail.units) + stat('Retail commission', inr(retail.earned)) +
+        stat('Retail paid', inr(retail.paid)) + stat('Retail balance', inr(retail.balance));
+      $('[data-retail-history]').innerHTML = retailHistory(retail);
       $('[data-p-off]').hidden = d.shopOn;
       var s = d.stats;
-      $('[data-p-stats]').innerHTML = stat('Link visits', s.clicks) + stat('Orders', s.orders, s.units + ' copies') + stat('Sales through you', inr(s.sales)) + stat('Commission earned', inr(s.commission)) + stat('Payable now', inr(s.balance), 'delivered orders, minus payouts');
+      $('[data-p-stats]').innerHTML = stat('Link visits', s.clicks) + stat('Direct orders', s.orders, s.units + ' copies') + stat('Direct sales', inr(s.sales)) + stat('Direct commission', inr(s.commission)) + stat('Direct balance', inr(s.balance), 'delivered orders, minus payouts');
+      function caption(lang, link, label) {
+        var template = $('[data-caption="' + lang + '"]');
+        var message = template.content.textContent.replace('https://aakashpriyadarshi.com/book', link);
+        return '<button class="btn btn-ghost" type="button" lang="' + lang + '" data-copy-text="' + esc(message) + '">' + label + '</button>';
+      }
       $('[data-p-codes]').innerHTML = d.codes.length ? d.codes.map(function (c) {
-        return '<div class="adm-code' + (c.active ? '' : ' off') + '"><p class="adm-code-c">' + esc(c.code) + '</p><p class="muted">' + esc(c.pct) + '% off · used ' + esc(c.uses) + '×' + (c.active ? '' : ' · paused') + '</p>' +
-          '<p class="adm-code-l">' + esc(c.link) + '</p><div class="adm-row"><button class="btn btn-ghost" type="button" data-copy-text="' + esc(c.link) + '">Copy link</button><button class="btn btn-ghost" type="button" data-copy-text="' + esc(c.code) + '">Copy code</button></div></div>';
+        return '<div class="adm-code' + (c.active ? '' : ' off') + '"><p class="adm-code-c">' + esc(c.code) + '</p><p class="muted">' + esc(c.pct) + '% off direct orders · used ' + esc(c.uses) + '×' + (c.active ? '' : ' · paused') + '</p>' +
+          '<p class="adm-code-l">' + esc(c.link) + '</p><div class="adm-row"><button class="btn btn-ghost" type="button" data-copy-text="' + esc(c.link) + '">Copy link</button><button class="btn btn-ghost" type="button" data-copy-text="' + esc(c.code) + '">Copy code</button>' +
+          (c.active ? caption('en', c.link, 'Copy English caption') + caption('hi', c.link, 'हिन्दी संदेश कॉपी करें') : '') + '</div></div>';
       }).join('') : '<p class="muted">Create your first code below. It also becomes your link: aakashpriyadarshi.com/r/YOURCODE.</p>';
       $('[data-p-newcode]').hidden = d.codes.length >= d.maxCodes;
       $('[data-p-orders] tbody').innerHTML = d.orders.length ? d.orders.map(function (o) { return '<tr><td>' + esc(day(o.created_at)) + '</td><td>' + esc(o.id) + '</td><td>' + esc(o.product) + (o.qty > 1 ? ' × ' + esc(o.qty) : '') + '</td><td>' + esc(o.status) + '</td><td>' + esc(inr(o.sales_paise)) + '</td><td>' + esc(o.status === 'cancelled' ? '—' : inr(o.commission_paise)) + '</td></tr>'; }).join('') : '<tr><td colspan="6" class="muted">No orders yet.</td></tr>';
       animateIn(pr);
-      $('[data-p-payouts]').innerHTML = d.payouts.length ? '<ul class="adm-list">' + d.payouts.map(function (p) { return '<li>' + esc(day(p.at)) + ': ' + esc(inr(p.amount_paise)) + (p.note ? ' · ' + esc(p.note) : '') + '</li>'; }).join('') + '</ul>' : 'None yet.';
+      $('[data-p-payouts]').innerHTML = d.payouts.length ? '<ul class="adm-list">' + d.payouts.map(function (p) { return '<li>' + esc(day(p.at)) + (p.mode === 'retail' ? ' · Retail ' : ' · Direct ') + esc(inr(p.amount_paise)) + (p.note ? ' · ' + esc(p.note) : '') + '</li>'; }).join('') + '</ul>' : 'None yet.';
     };
     var destination = $('[data-p-destination]'), payoutLabel = $('[data-p-payout-label]');
     var payoutFields = function () {
@@ -517,6 +539,14 @@
     var loadA = function () {
       api('/api/admin/partners').then(function (r) {
         if (!r.ok) return; data = r.j;
+        var active = data.partners.filter(function (p) { return p.active; }).length;
+        $('[data-capacity]').textContent = active + ' of ' + data.defaults.maxActive + ' active places filled.' +
+          (active >= data.defaults.maxActive ? ' Applications are waiting for a place.' : '');
+        $('[data-retail-summary]').innerHTML = data.partners.map(function (p) {
+          return '<details><summary>' + esc(p.name) + ' · ' + esc(inr(p.retail.balance)) + ' retail balance</summary><p>' +
+            esc(p.retail.units + ' verified copies · Paid ' + inr(p.retail.paid) + ' · Clicks by retailer · ' + activityText(p.engagement)) +
+            '</p>' + retailHistory(p.retail) + '</details>';
+        }).join('');
         var names = {}; r.j.partners.forEach(function (p) { names[p.id] = p.name; });
         $('[data-partners] tbody').innerHTML = r.j.partners.length ? r.j.partners.map(function (p) {
           var s = p.stats;
@@ -524,7 +554,7 @@
             '<td>' + esc(p.discount_pct) + '%</td><td>' + esc(p.commission_pct) + '%</td><td>' + esc(s.clicks) + '</td><td>' + esc(s.orders) + '</td><td>' + esc(inr(s.sales)) + '</td><td>' + esc(inr(s.balance)) + '</td>' +
             '<td><button class="btn btn-ghost" type="button" data-toggle-partner="' + esc(p.id) + '" data-active="' + (p.active ? 1 : 0) + '">' + (p.active ? 'Pause' : 'Resume') + '</button></td></tr>';
         }).join('') : '<tr><td colspan="9" class="muted">No partners yet.</td></tr>';
-        partnerSelect.innerHTML = r.j.partners.map(function (p) { return '<option value="' + esc(p.id) + '">' + esc(p.name) + ' (payable ' + esc(inr(p.stats.balance)) + ')</option>'; }).join('');
+        partnerSelect.innerHTML = r.j.partners.map(function (p) { return '<option value="' + esc(p.id) + '">' + esc(p.name) + ' (direct ' + esc(inr(p.stats.balance)) + ', retail ' + esc(inr(p.retail.balance)) + ')</option>'; }).join('');
         showDestination.disabled = !partnerSelect.value;
         $('[data-coupons] tbody').innerHTML = r.j.coupons.length ? r.j.coupons.map(function (c) {
           return '<tr class="' + (c.active ? '' : 'off') + '"><td><strong>' + esc(c.code) + '</strong></td><td>' + esc(c.partner_id ? names[c.partner_id] || '' : 'General') + '</td><td>' + esc(c.pct) + '%</td><td>' + esc(c.max_uses || '—') + '</td><td>' + esc(c.expires_at ? day(c.expires_at) : '—') + '</td>' +
@@ -541,16 +571,21 @@
     var submitTo = function (form, url, prep) {
       form.addEventListener('submit', function (e) {
         e.preventDefault(); var st = form.querySelector('.form-status'), d = formData(form); if (prep) prep(d); say(st, '', 'Saving…');
-        api(url, d).then(function (r) { if (r.ok) { say(st, 'success', 'Done.'); form.reset(); loadA(); } else say(st, 'error', r.j.error || 'Could not save.'); });
+        api(url, d).then(function (r) { if (r.ok) { say(st, 'success', r.j.message || 'Done.'); form.reset(); loadA(); } else say(st, 'error', r.j.error || 'Could not save.'); });
       });
     };
+    submitTo($('[data-retail-import]'), '/api/admin/retail');
     submitTo(pform, '/api/admin/partner', function (d) { d.discount_pct = Number(d.discount_pct); d.commission_pct = Number(d.commission_pct); d.code = d.code.toUpperCase(); if (!d.application) delete d.application; });
     submitTo($('[data-payout-form]'), '/api/admin/payout', function (d) { d.amount = Number(d.amount); });
     submitTo($('[data-coupon-form]'), '/api/admin/coupon', function (d) { d.pct = Number(d.pct); d.code = d.code.toUpperCase(); if (d.max_uses) d.max_uses = Number(d.max_uses); });
     ap.addEventListener('click', function (e) {
       var t = e.target.closest('button'); if (!t) return;
-      if (t.hasAttribute('data-toggle-partner')) api('/api/admin/partner/update', { id: Number(t.getAttribute('data-toggle-partner')), active: t.getAttribute('data-active') !== '1' }).then(loadA);
-      if (t.hasAttribute('data-toggle-coupon')) api('/api/admin/coupon', { code: t.getAttribute('data-toggle-coupon'), active: t.getAttribute('data-active') !== '1' }).then(loadA);
+      if (t.hasAttribute('data-toggle-partner')) api('/api/admin/partner/update', { id: Number(t.getAttribute('data-toggle-partner')), active: t.getAttribute('data-active') !== '1' }).then(function (r) {
+        if (r.ok) loadA(); else say($('[data-capacity]'), 'error', r.j.error || 'Could not update partner.');
+      });
+      if (t.hasAttribute('data-toggle-coupon')) api('/api/admin/coupon', { code: t.getAttribute('data-toggle-coupon'), active: t.getAttribute('data-active') !== '1' }).then(function (r) {
+        if (r.ok) loadA(); else say($('[data-capacity]'), 'error', r.j.error || 'Could not update partner.');
+      });
       if (t.hasAttribute('data-decline')) api('/api/admin/application', { id: Number(t.getAttribute('data-decline')), status: 'declined' }).then(loadA);
       if (t.hasAttribute('data-approve')) {
         var a = data.applications.filter(function (x) { return String(x.id) === t.getAttribute('data-approve'); })[0]; if (!a) return;

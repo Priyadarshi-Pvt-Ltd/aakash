@@ -57,6 +57,12 @@ h1,h2,h3{font-family:var(--font-display);margin:0;text-wrap:balance}
 .ga-choice{margin-block:16px;padding-block:12px;border-block:1px solid var(--line)}
 .ga-choice p{margin:0 0 8px}.ga-choice [data-ga-status]:empty{display:none}.ga-choice [data-ga-status]{margin:8px 0 0}
 .ga-choice .btn{min-height:40px;padding-inline:14px}.ga-reader-settings{text-align:center;margin-block:20px}
+@media(max-width:600px){
+  .ga-choice.container{margin-block:6px;padding-block:6px;font-size:14px}
+  .ga-choice.container p{margin-bottom:4px}
+  .ga-choice.container .row{gap:6px}
+  .ga-choice.container .btn{padding-inline:9px;font-size:13px}
+}
 .ga-reader-settings a{display:inline-flex;align-items:center;min-height:44px;padding-inline:10px}
 .link-arrow{font-weight:500}.link-arrow::after{content:" →";transition:margin .3s}.link-arrow:hover::after{margin-left:4px}
 .chip{display:inline-flex;align-items:center;border:1px solid var(--line-2);border-radius:999px;padding:5px 12px;font-size:13px;color:var(--muted)}
@@ -458,6 +464,7 @@ details.faq p{margin:14px 0 0;color:var(--muted)}
 .b3-front{transform:translateZ(calc(var(--t) / 2))}
 .b3-front::after{content:"";position:absolute;inset:0 auto 0 0;width:14px;background:linear-gradient(90deg,rgba(0,0,0,.35),rgba(255,255,255,.08) 40%,transparent);pointer-events:none}
 .b3-back{transform:rotateY(180deg) translateZ(calc(var(--t) / 2));border-radius:8px 3px 3px 8px}
+.b3-status{position:absolute;inset:0;z-index:1;display:grid;place-items:center;padding:12%;background:#11151d;color:#f2b35b;font:italic 1.15rem/1.5 var(--font-display);text-align:center}
 .b3-back::after{content:"";position:absolute;inset:0 0 0 auto;width:14px;background:linear-gradient(270deg,rgba(0,0,0,.35),rgba(255,255,255,.06) 40%,transparent);pointer-events:none}
 .b3-spine{position:absolute;top:0;left:0;width:var(--t);height:100%;transform:translateX(-50%) rotateY(-90deg);background:linear-gradient(90deg,#0b0e14,#1b2230 45%,#0d1118);display:flex;align-items:center;justify-content:center;overflow:hidden;border-radius:2px}
 .b3-spine span{writing-mode:vertical-rl;font-family:var(--font-display);font-size:11px;letter-spacing:.08em;color:var(--accent);white-space:nowrap;opacity:.9}
@@ -1198,6 +1205,14 @@ a.adm-tile:hover{border-color:var(--accent)}.adm-soon{opacity:.55}
 .shop-cell-hero{grid-column:1/-1;order:-1}
 @media (max-width:900px){.shop-cell-hero{grid-column:auto}}
 .shop-left b{font-weight:inherit}
+/* Keep the referral URL and earnings explanation readable at every width. */
+.pa-cards{display:grid;gap:14px;align-content:center;min-height:auto;padding:12px}
+.pa-card{position:relative;inset:auto;max-width:100%;min-width:0;overflow-wrap:anywhere}
+.pa-c1{justify-self:start}.pa-c2{justify-self:end}.pa-c3{justify-self:center}
+@media(max-width:480px){
+  .pa-cards{padding:4px;gap:10px}.pa-card{padding:14px;rotate:0deg;translate:none;width:100%}
+  .pa-code{font-size:24px}.pa-link{font-size:14px}.pa-link b{white-space:nowrap}.pa-cover{width:52px}
+}
 .shop-apply{max-width:720px;margin-left:auto;margin-right:auto}.pa-hero .h1{max-width:11ch}
 @media (max-width:900px){.shop-card-hero .shop-copy{grid-row:auto}.shop-card-hero .stg-box,.shop-card-hero .stg-photo{order:-1;margin:-28px -28px 12px}}
 .o-yay[hidden]{display:none}

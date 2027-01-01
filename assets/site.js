@@ -643,6 +643,30 @@
     }
     if (opening) go();
     function touch(how) { if (!touched) { touched = true; el.classList.add('touched'); track('book_turn', { how: how }); } }
+    // The reverse face is never visible during the opening animation.
+    function loadBack() {
+      var template = b.querySelector('.b3-back template');
+      if (!template) return;
+      var img = template.content.querySelector('img');
+      var status = doc.createElement('span');
+      status.className = 'b3-status';
+      status.textContent = 'Loading back cover…';
+      template.before(status);
+      b.setAttribute('aria-busy', 'true');
+      img.addEventListener('load', function () {
+        status.remove();
+        b.removeAttribute('aria-busy');
+      }, { once: true });
+      img.addEventListener('error', function () {
+        status.textContent = 'Back cover unavailable. Tap to return to the front.';
+        b.removeAttribute('aria-busy');
+      }, { once: true });
+      img.loading = 'eager';
+      template.replaceWith(template.content);
+    }
+    ['pointerenter', 'pointerdown', 'focus', 'click'].forEach(function (event) {
+      b.addEventListener(event, loadBack, { once: true });
+    });
     b.addEventListener('click', function () {
       if (suppress) { suppress = false; return; }
       if (op.p > 0.02) return;

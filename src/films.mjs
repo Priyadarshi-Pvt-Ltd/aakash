@@ -157,5 +157,10 @@ export function renderFilms({ page, webPage, websiteLD, personLD, bookLD, chapte
       <video:content_loc>${esc(origin + f.src)}</video:content_loc>
       <video:duration>${f.seconds}</video:duration>
     </video:video>`]));
-  return { head, watch, dialog, feature, thanks, markdown, sitemapVideos, routes: [['/films', index], ...films.map(f => [f.route, watchPage(f)])] };
+  const partnerKit = `<details class="adm-panel"><summary>Download promotional films</summary>
+    <ul class="adm-list">${films.map(f => `<li><a href="${f.src}" download lang="${f.lang}">${esc(f.title)}</a> · ${f.lang === 'hi' ? 'Hindi' : 'English'} · ${f.seconds}s · ${f.size} MB</li>`).join('')}</ul>
+    </details>
+    <template data-caption="en">${esc(messages.en)}\n\nI may earn a commission if you buy through my link.</template>
+    <template data-caption="hi">${esc(messages.hi)}\n\nमेरे लिंक से किताब खरीदने पर मुझे कमीशन मिल सकता है।</template>`;
+  return { head, watch, dialog, feature, thanks, partnerKit, markdown, sitemapVideos, routes: [['/films', index], ...films.map(f => [f.route, watchPage(f)])] };
 }

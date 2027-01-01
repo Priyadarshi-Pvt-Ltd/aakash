@@ -614,6 +614,52 @@ test('before launch, the /read "Notify me when it’s available" form subscribes
   assert.deepEqual(errors, []); await ctx.close();
 });
 
+test('film playback reports one start per viewing, including after a replay', async () => {
+  const { page, ctx } = await open('/films/on-the-bench');
+  try {
+    const starts = await page.locator('.film-screen video').evaluate(video => {
+      const calls = [];
+      window.apTrack = (name, props) => calls.push([name, props]);
+      const play = () => video.dispatchEvent(new Event('playing'));
+      play(); play();
+      const initial = calls.slice();
+      video.dispatchEvent(new Event('ended'));
+      play(); play();
+      return [initial, calls];
+    });
+    const start = ['video_start', { film: 'on-the-bench' }];
+    assert.deepEqual(starts, [[start], [start, start]]);
+  } finally { await ctx.close(); }
+});
+
+test('the back cover stays readable during slow and failed loads with reduced motion', async () => {
+  for (const fail of [false, true]) {
+    const { page, ctx } = await open('/', { reducedMotion: 'reduce', hasTouch: true, viewport: { width: 390, height: 800 } });
+    const gate = Promise.withResolvers();
+    try {
+      await page.route(/\/book-back\.(webp|jpg)/, async route => {
+        await gate.promise;
+        return fail ? route.abort() : route.continue();
+      });
+      const book = page.locator('.b3').first();
+      const status = book.locator('.b3-status');
+      await book.tap();
+      assert.equal(await book.getAttribute('aria-pressed'), 'true');
+      assert.equal(await status.innerText(), 'Loading back cover…');
+      assert.ok(await status.isVisible());
+      gate.resolve();
+      await page.waitForFunction(() => !document.querySelector('.b3[aria-busy]'));
+      if (fail) assert.match(await status.innerText(), /unavailable/);
+      else {
+        assert.equal(await status.count(), 0);
+        await book.locator('.b3-back img').evaluate(img => img.decode());
+      }
+      await book.tap();
+      assert.equal(await book.getAttribute('aria-pressed'), 'false');
+    } finally { gate.resolve(); await ctx.close(); }
+  }
+});
+
 const readerNote = '/book/a-happy-man-who-didnt-cry/thank-you';
 test('sharing a film retries a failed download and permits another share after cancellation', async () => {
   const { page, ctx, errors } = await open('/films/on-the-bench');

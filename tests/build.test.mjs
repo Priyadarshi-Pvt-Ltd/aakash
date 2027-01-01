@@ -335,7 +335,8 @@ test('structured data: one Person entity shared across the whole site, connected
 test('sitemap lists exactly the indexable pages; noindex pages are excluded and marked', () => {
   const sm = fs.readFileSync(path.join(DIST, 'sitemap.xml'), 'utf8');
   const locs = attr(sm, /<loc>([^<]+)<\/loc>/g).map(u => u.replace('https://aakashpriyadarshi.com', '') || '/');
-  assert.deepEqual(locs.sort(), routes.filter(r => !r.noindex).map(r => r.route).sort());
+  const publicShop = ['/book/buy', '/book/collectors-edition', '/partners'];
+  assert.deepEqual(locs.sort(), [...routes.filter(r => !r.noindex).map(r => r.route), ...publicShop].sort());
   for (const r of routes.filter(r => r.noindex)) assert.match(html[r.route], /<meta name="robots" content="noindex/, r.route);
   assert.ok(locs.includes('/developer') && locs.includes('/'), 'author and developer sides are both indexable');
   const robots = fs.readFileSync(path.join(DIST, 'robots.txt'), 'utf8');
@@ -670,4 +671,14 @@ test('the launch is consistent across HTML, search data, public Markdown and the
   assert.match(html['/quotes/2023-10-27-smile-and-cry'], /href="\/read" data-track="excerpt_cta"/);
   assert.match(html['/book/discussion'], /Write to Aakash/);
   assert.match(html['/book/a-happy-man-who-didnt-cry/thank-you'], /review\/create-review\?asin=B0HYDKVRXS/);
+});
+
+test('Cloudflare injects the beacon once at the edge and partner intake is approval only', () => {
+  assert.doesNotMatch(html['/'], /beacon\.min\.js|data-cf-beacon/);
+  assert.match(html['/'], /href="\/partners"/);
+  assert.match(html['/book/a-happy-man-who-didnt-cry/thank-you'], /Create my finished-reading card/);
+  const page = fs.readFileSync(path.join(DIST, '.admin/partners-apply.html'), 'utf8');
+  assert.match(page, /data-apply novalidate>/);
+  assert.match(page, /data-join novalidate hidden/);
+  assert.match(page, /Up to 10 partners/);
 });

@@ -35,6 +35,18 @@ CREATE TABLE IF NOT EXISTS clicks (
   id BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY, partner_id BIGINT NOT NULL, code TEXT NOT NULL, day TEXT NOT NULL, visitor TEXT NOT NULL, at BIGINT NOT NULL,
   UNIQUE (code, day, visitor)
 );
+-- Engagement carries no payment value or customer identifiers.
+CREATE TABLE IF NOT EXISTS partner_events (
+  partner_id BIGINT NOT NULL REFERENCES partners(id), event TEXT NOT NULL,
+  hits BIGINT NOT NULL DEFAULT 1, PRIMARY KEY (partner_id, event)
+);
+-- Publisher reports are independent of the direct checkout's sandbox/live switch.
+CREATE TABLE IF NOT EXISTS retail_sales (
+  retailer TEXT NOT NULL, reference_hash TEXT NOT NULL, partner_id BIGINT NOT NULL REFERENCES partners(id),
+  code TEXT NOT NULL, units INTEGER NOT NULL, net_paise BIGINT NOT NULL, commission_paise BIGINT NOT NULL,
+  at BIGINT NOT NULL, reversed_at BIGINT, PRIMARY KEY (retailer, reference_hash)
+);
+CREATE INDEX IF NOT EXISTS retail_partner ON retail_sales(partner_id);
 CREATE TABLE IF NOT EXISTS payouts (
   id BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY, partner_id BIGINT NOT NULL REFERENCES partners(id), amount_paise BIGINT NOT NULL, note TEXT, at BIGINT NOT NULL,
   mode TEXT NOT NULL DEFAULT 'test'
@@ -227,6 +239,8 @@ export async function openStore({ url, schema, log = () => {}, retryDelays = [0,
       dropExpiredCodes: now => run('DELETE FROM auth_codes WHERE expires_at < $1', [now]),
       partner: id => one('SELECT * FROM partners WHERE id = $1', [id]),
       partnerByEmail: async email => plain(email) ? one('SELECT * FROM partners WHERE email = $1', [email]) : undefined,
+      activePartners: async () => (await one('SELECT COUNT(*) AS n FROM partners WHERE active = 1')).n,
+      approveApplication: (id, email) => count("UPDATE applications SET status = 'approved' WHERE id = $1 AND email = $2 AND status = 'new'", [id, email]),
       partners: () => all('SELECT * FROM partners ORDER BY created_at DESC'),
       payoutDetails: async id => (await one('SELECT encrypted_details FROM partner_payout_details WHERE partner_id = $1', [id]))?.encrypted_details,
       savePayoutDetails: (id, encrypted) => run(`INSERT INTO partner_payout_details (partner_id, encrypted_details) VALUES ($1, $2)
@@ -243,6 +257,23 @@ export async function openStore({ url, schema, log = () => {}, retryDelays = [0,
         [c.code, c.partner_id ?? null, c.pct, c.max_uses ?? null, c.expires_at ?? null, Date.now()]),
       setCouponActive: (code, active) => run('UPDATE coupons SET active = $1 WHERE code = $2', [active ? 1 : 0, code]),
       addClick: (partnerId, code, day, visitor) => count('INSERT INTO clicks (partner_id, code, day, visitor, at) VALUES ($1, $2, $3, $4, $5) ON CONFLICT (code, day, visitor) DO NOTHING', [partnerId, code, day, visitor, Date.now()]),
+      countEngagement: (code, event) => run(`INSERT INTO partner_events (partner_id, event)
+        SELECT p.id, $2 FROM coupons c JOIN partners p ON p.id = c.partner_id
+        WHERE c.code = $1 AND c.active = 1 AND p.active = 1
+        ON CONFLICT (partner_id, event) DO UPDATE SET hits = partner_events.hits + 1`, [code, event]),
+      engagement: async id => Object.fromEntries((await all('SELECT event, hits FROM partner_events WHERE partner_id = $1', [id])).map(r => [r.event, r.hits])),
+      retailSale: (retailer, hash) => one('SELECT * FROM retail_sales WHERE retailer = $1 AND reference_hash = $2', [retailer, hash]),
+      addRetailSale: r => run(`INSERT INTO retail_sales (retailer, reference_hash, partner_id, code, units, net_paise, commission_paise, at)
+        VALUES ($1,$2,$3,$4,$5,$6,$7,$8)`, [r.retailer, r.hash, r.partner, r.code, r.units, r.net, r.commission, Date.now()]),
+      reverseRetailSale: (retailer, hash) => run('UPDATE retail_sales SET reversed_at = $3 WHERE retailer = $1 AND reference_hash = $2 AND reversed_at IS NULL', [retailer, hash, Date.now()]),
+      retailSummary: async id => {
+        const [sales, paid, history] = await Promise.all([
+          one('SELECT COALESCE(SUM(units),0) AS units, COALESCE(SUM(commission_paise),0) AS earned FROM retail_sales WHERE partner_id = $1 AND reversed_at IS NULL', [id]),
+          one("SELECT COALESCE(SUM(amount_paise),0) AS total FROM payouts WHERE partner_id = $1 AND mode = 'retail'", [id]),
+          all('SELECT retailer, code, units, commission_paise, at, reversed_at FROM retail_sales WHERE partner_id = $1 ORDER BY at DESC LIMIT 50', [id])
+        ]);
+        return { ...sales, paid: paid.total, balance: sales.earned - paid.total, history };
+      },
       partnerStats: async id => {
         const [clicks, o, paid] = await Promise.all([
           one('SELECT COUNT(*) AS n FROM clicks WHERE partner_id = $1', [id]),
@@ -255,14 +286,14 @@ export async function openStore({ url, schema, log = () => {}, retryDelays = [0,
       },
       partnerOrders: id => all(`SELECT id, created_at, status, product, qty, subtotal_paise - discount_paise AS sales_paise, commission_paise, coupon
         FROM orders WHERE mode = $1 AND partner_id = $2 AND status IN ('paid','packed','shipped','delivered','cancelled') ORDER BY created_at DESC LIMIT 200`, [mode, id]),
-      addPayout: (partnerId, amount, note) => run('INSERT INTO payouts (partner_id, amount_paise, note, at, mode) VALUES ($1, $2, $3, $4, $5)', [partnerId, amount, note, Date.now(), mode]),
-      payouts: partnerId => all('SELECT amount_paise, note, at FROM payouts WHERE partner_id = $1 AND mode = $2 ORDER BY at DESC', [partnerId, mode]),
+      addPayout: (partnerId, amount, note, ledger = mode) => run('INSERT INTO payouts (partner_id, amount_paise, note, at, mode) VALUES ($1, $2, $3, $4, $5)', [partnerId, amount, note, Date.now(), ledger]),
+      payouts: partnerId => all('SELECT amount_paise, note, at, mode FROM payouts WHERE partner_id = $1 AND mode IN ($2, $3) ORDER BY at DESC', [partnerId, mode, 'retail']),
       // ---- applications ----
       insertApplication: async a => (await one('INSERT INTO applications (name, email, handles, audience, message, at) VALUES ($1, $2, $3, $4, $5, $6) RETURNING id',
         [a.name, a.email, a.handles, a.audience ?? null, a.message ?? null, Date.now()])).id,
       applications: () => all('SELECT * FROM applications ORDER BY at DESC LIMIT 300'),
       application: id => one('SELECT * FROM applications WHERE id = $1', [id]),
-      setApplication: (id, status) => run('UPDATE applications SET status = $1 WHERE id = $2', [status, id]),
+      setApplication: (id, status) => count("UPDATE applications SET status = $1 WHERE id = $2 AND status <> 'approved'", [status, id]),
       // Marks an order paid exactly once; numbers limited editions in the order they were paid. limit: the edition size when
       // the product is numbered. A payment beyond it is kept, unnumbered, for the author to review.
       markPaid: (id, payment, limit) => self.tx(async t => {
