@@ -647,7 +647,21 @@
     function loadBack() {
       var template = b.querySelector('.b3-back template');
       if (!template) return;
-      template.content.querySelector('img').loading = 'eager';
+      var img = template.content.querySelector('img');
+      var status = doc.createElement('span');
+      status.className = 'b3-status';
+      status.textContent = 'Loading back cover…';
+      template.before(status);
+      b.setAttribute('aria-busy', 'true');
+      img.addEventListener('load', function () {
+        status.remove();
+        b.removeAttribute('aria-busy');
+      }, { once: true });
+      img.addEventListener('error', function () {
+        status.textContent = 'Back cover unavailable. Tap to return to the front.';
+        b.removeAttribute('aria-busy');
+      }, { once: true });
+      img.loading = 'eager';
       template.replaceWith(template.content);
     }
     ['pointerenter', 'pointerdown', 'focus', 'click'].forEach(function (event) {

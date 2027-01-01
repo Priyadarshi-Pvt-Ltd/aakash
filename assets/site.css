@@ -464,6 +464,7 @@ details.faq p{margin:14px 0 0;color:var(--muted)}
 .b3-front{transform:translateZ(calc(var(--t) / 2))}
 .b3-front::after{content:"";position:absolute;inset:0 auto 0 0;width:14px;background:linear-gradient(90deg,rgba(0,0,0,.35),rgba(255,255,255,.08) 40%,transparent);pointer-events:none}
 .b3-back{transform:rotateY(180deg) translateZ(calc(var(--t) / 2));border-radius:8px 3px 3px 8px}
+.b3-status{position:absolute;inset:0;z-index:1;display:grid;place-items:center;padding:12%;background:#11151d;color:#f2b35b;font:italic 1.15rem/1.5 var(--font-display);text-align:center}
 .b3-back::after{content:"";position:absolute;inset:0 0 0 auto;width:14px;background:linear-gradient(270deg,rgba(0,0,0,.35),rgba(255,255,255,.06) 40%,transparent);pointer-events:none}
 .b3-spine{position:absolute;top:0;left:0;width:var(--t);height:100%;transform:translateX(-50%) rotateY(-90deg);background:linear-gradient(90deg,#0b0e14,#1b2230 45%,#0d1118);display:flex;align-items:center;justify-content:center;overflow:hidden;border-radius:2px}
 .b3-spine span{writing-mode:vertical-rl;font-family:var(--font-display);font-size:11px;letter-spacing:.08em;color:var(--accent);white-space:nowrap;opacity:.9}

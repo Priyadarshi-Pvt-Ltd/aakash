@@ -132,15 +132,23 @@ test('GA4 loads after opt-in only, scopes events to the book funnel, and respect
   } finally { await ctx.close(); }
 });
 
+test('CSP: repeated public and sign-in HTML responses each get a fresh script nonce', async () => {
+  const seen = new Set();
+  for (const path of ['/', '/', '/login', '/login']) {
+    const response = await fetch(srv.url + path, { redirect: 'manual' });
+    assert.equal(response.status, 200);
+    await response.arrayBuffer();
+    const policy = response.headers.get('content-security-policy');
+    const nonce = policy?.match(/script-src [^;]*'nonce-([^']+)'/)?.[1];
+    assert.ok(nonce, 'missing nonce on ' + path);
+    assert.ok(!seen.has(nonce), 'reused nonce on ' + path);
+    seen.add(nonce);
+  }
+});
+
 test('CSP: production headers are sent and enforced (not bypassed)', async () => {
   const { ctx, headers, violations } = await open('/');
   assert.match(headers['content-security-policy'], /default-src 'self'/);
-  const nonce = h => h['content-security-policy'].match(/script-src [^;]*'nonce-([^']+)'/)?.[1];
-  assert.ok(nonce(headers));
-  const second = await open('/book');
-  assert.ok(nonce(second.headers));
-  assert.notEqual(nonce(headers), nonce(second.headers));
-  await second.ctx.close();
   assert.doesNotMatch(headers['content-security-policy'], /script-src [^;]*'unsafe-inline'/);
   assert.match(headers['content-security-policy'], /upgrade-insecure-requests/);
   assert.match(headers['content-security-policy'], /object-src 'none'/);
