@@ -20,6 +20,15 @@
 .film-library .h1{margin:16px auto 20px;max-width:20ch}
 .film-tip{margin:8px auto 0;max-width:60ch}
 .film-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:clamp(20px,3vw,38px);margin:38px auto 0;text-align:left}
+.film-languages{display:flex;justify-content:center;flex-wrap:wrap;gap:12px;margin:24px auto}
+.film-languages a{border:1px solid var(--line-2);border-radius:28px;display:inline-flex;align-items:center;min-height:46px;padding:8px 22px;font-weight:600}
+.film-languages a:hover,.film-languages a:focus-visible{background:var(--accent);color:var(--bg)}
+.film-group{scroll-margin-top:92px;margin:48px auto 0}
+.film-group:target>h2{color:var(--accent)}
+.film-group .film-grid{margin-top:22px}
+.film-group:lang(hi) .film-grid{max-width:770px;grid-template-columns:repeat(2,minmax(0,1fr))}
+.film-group:lang(hi) :is(h2,h3,.eyebrow),.film-watch:lang(hi) :is(h1,h2,.eyebrow),.cinema:lang(hi) h2{line-height:1.35;letter-spacing:normal}
+.film-switch{justify-content:space-between}
 .film-grid article{display:flex;flex-direction:column}
 .film-tile{display:block;color:var(--fg);flex:1}
 .film-tile .eyebrow{display:block;margin:18px 0 6px;font-size:12px}
@@ -29,7 +38,7 @@
 .film-actions :is(a,button){font-size:14px;font-weight:500}
 .film-actions :is(a,button):hover{text-decoration:underline;text-underline-offset:4px}
 .film-actions [hidden],.cinema [hidden],.film-actions [role=status]:empty{display:none}
-.film-actions [role=status]{width:100%;overflow-wrap:anywhere;color:var(--accent-hi)}
+.film-actions [role=status]{width:100%;overflow-wrap:anywhere;white-space:pre-line;color:var(--accent-hi)}
 .film-personal{max-width:760px;margin:52px auto 0;text-align:left;grid-template-columns:180px 1fr;gap:32px;padding-block:36px;border-block:1px solid var(--line-2)}
 .film-personal .h3{display:inline-block;margin-top:8px;color:var(--fg)}
 .film-personal .h3:hover{color:var(--accent)}
@@ -69,7 +78,7 @@ html:has(.cinema[open]){overflow:hidden}
   .film-feature .container>a{width:min(72%,280px);margin:auto}
   .film-feature .row,.film-watch .row,.film-watch .film-actions{justify-content:center}
   .film-watch .stack{gap:14px;align-items:center}
-  .film-grid{max-width:380px;gap:36px}
+  .film-grid,.film-group:lang(hi) .film-grid{max-width:380px;gap:36px;grid-template-columns:1fr}
   .film-personal{max-width:380px;grid-template-columns:1fr;gap:20px}
   .film-mini{width:180px}
   .film-screen{width:min(100%,37svh)}

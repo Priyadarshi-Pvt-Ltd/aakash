@@ -23,6 +23,11 @@ try {
       <footer><strong>A Happy Man Who Didn’t Cry</strong>Aakash Priyadarshi</footer></main>
       <img width="504" height="630" src="data:image/jpeg;base64,${data('img/films/' + film.slug + '.jpg')}">`);
     await page.evaluate(async f => {
+      if (f.lang === 'hi') {
+        document.documentElement.lang = 'hi';
+        document.querySelector('h1').style.cssText = 'font:600 74px/1.3 "ITF Devanagari", sans-serif;letter-spacing:0';
+        document.querySelector('header').style.letterSpacing = '0';
+      }
       document.querySelector('h1').textContent = f.title;
       document.querySelector('span').textContent = f.format + ' · 0:' + f.seconds;
       await Promise.all([document.fonts.ready, document.images[0].decode()]);

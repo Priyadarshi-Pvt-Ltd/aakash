@@ -97,13 +97,17 @@ test('GA4 loads after opt-in only, scopes events to the book funnel, and respect
       apGaEvent('video_start', { film: 'on-the-bench', caption: 'private words' });
       apGaEvent('video_start', { film: 'unknown-film' });
       apGaEvent('video_complete', { film: 'for-someone' });
+      apGaEvent('video_copy_message', { film: 'papa-ko-kaun', message: 'private words' });
+      apGaEvent('retailer_click', { label: 'Flipkart Hardcover' });
       return dataLayer.map(args => Array.from(args)).filter(args => args[0] === 'event');
     });
     const names = events.map(e => e[1]);
-    assert.deepEqual(names, ['page_view', 'excerpt_open', 'generate_lead', 'retailer_click', 'retailer_click', 'retailer_click', 'retailer_click', 'excerpt_progress', 'reader_letter_sent', 'card_download', 'share', 'review_click', 'copy_link', 'retailer_click', 'video_start', 'video_complete']);
-    assert.deepEqual(events.slice(-2), [
+    assert.deepEqual(names, ['page_view', 'excerpt_open', 'generate_lead', 'retailer_click', 'retailer_click', 'retailer_click', 'retailer_click', 'excerpt_progress', 'reader_letter_sent', 'card_download', 'share', 'review_click', 'copy_link', 'retailer_click', 'video_start', 'video_complete', 'video_copy_message', 'retailer_click']);
+    assert.deepEqual(events.slice(-4), [
       ['event', 'video_start', { film: 'on-the-bench' }],
       ['event', 'video_complete', { film: 'for-someone' }],
+      ['event', 'video_copy_message', { film: 'papa-ko-kaun' }],
+      ['event', 'retailer_click', { retailer: 'flipkart', placement: 'chapter_end', format: 'hardcover' }],
     ]);
     assert.equal(events[0][2].page_location, ORIGIN + '/read?utm_source=kit&utm_medium=email&utm_campaign=chapter_one');
     assert.deepEqual(events[2][2], { lead_type: 'newsletter' });

@@ -5,7 +5,7 @@
   const key = 'ap-ga-consent';
   const disable = 'ga-disable-' + gaId;
   const adsOff = { ad_storage: 'denied', ad_user_data: 'denied', ad_personalization: 'denied' };
-  const retailers = new Map([['Amazon', 'amazon'], ['Amazon Paperback', 'amazon'], ['Amazon Hardcover', 'amazon'], ['Kindle', 'kindle'], ['Flipkart', 'flipkart'], ['Clever Fox Publishing', 'clever_fox'], ['Ziffybees', 'ziffybees'], ['Ziffybees Paperback', 'ziffybees'], ['Ziffybees Hardcover', 'ziffybees']]);
+  const retailers = new Map([['Amazon', 'amazon'], ['Amazon Paperback', 'amazon'], ['Amazon Hardcover', 'amazon'], ['Kindle', 'kindle'], ['Flipkart', 'flipkart'], ['Flipkart Paperback', 'flipkart'], ['Flipkart Hardcover', 'flipkart'], ['Clever Fox Publishing', 'clever_fox'], ['Ziffybees', 'ziffybees'], ['Ziffybees Paperback', 'ziffybees'], ['Ziffybees Hardcover', 'ziffybees']]);
   let started = false;
 
   function savedChoice() {
@@ -81,8 +81,8 @@
   window.apGaEvent = (name, props = {}) => {
     if (!started || savedChoice() !== 'granted') return;
     if (name === 'excerpt_cta' || name === 'excerpt_end_cta') window.gtag('event', name);
-    if (['video_start', 'video_complete', 'video_download', 'video_copy_link', 'video_share', 'video_whatsapp', 'chapter_read_click', 'purchase_click'].includes(name)
-        && ['youre-someones-son-too', 'strong-as-stone', 'on-the-bench', 'for-someone', 'library'].includes(props.film)) {
+    if (['video_start', 'video_complete', 'video_download', 'video_copy_link', 'video_copy_message', 'video_share', 'video_whatsapp', 'chapter_read_click', 'purchase_click'].includes(name)
+        && ['youre-someones-son-too', 'strong-as-stone', 'on-the-bench', 'for-someone', 'tum-bhi-kisi-ke-bete-ho', 'papa-ko-kaun', 'library'].includes(props.film)) {
       window.gtag('event', name, { film: props.film });
     }
     if (name === 'signup_success') window.gtag('event', 'generate_lead', { lead_type: 'newsletter' });
