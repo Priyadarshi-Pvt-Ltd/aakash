@@ -163,7 +163,7 @@ ${book}</div>
 </footer>`;
 }
 const CRUMB = { '/films': 'Films', '/developer': 'Developer', '/quotes': 'Thoughts', '/journal': 'Journal', '/book': 'The book', '/apps': 'Apps', '/apps/dearyou': 'DearYou', '/about': 'About', '/journey': 'Journey', '/press': 'Press', '/events': 'Events', '/contact': 'Contact' };
-function page({ mode = 'author', title, desc, route, og = mode === 'author' ? 'og-book.jpg' : 'og-developer.jpg', ogType, jsonld = [], body, current, noindex = false, bare = false, head = '', bookCaption }) {
+function page({ mode = 'author', lang = 'en', title, desc, route, og = mode === 'author' ? 'og-book.jpg' : 'og-developer.jpg', ogType, jsonld = [], body, current, noindex = false, bare = false, head = '', bookCaption }) {
   const canonical = URL0 + (route === '/' ? '/' : route);
   const markdown = noindex ? '' : markdownAlternates.get(route);
   // The shop's public state is decided at request time, independently of checkout.
@@ -185,7 +185,7 @@ function page({ mode = 'author', title, desc, route, og = mode === 'author' ? 'o
   }
   pageMeta.set(route, { noindex, title, desc, og: ogUrl });
   return `<!doctype html>
-<html lang="en" data-mode="${mode}">
+<html lang="${esc(lang)}" data-mode="${mode}">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -201,7 +201,7 @@ ${noindex ? '<meta name="robots" content="noindex, follow">' : '<meta name="robo
 <meta property="og:title" content="${esc(title)}">
 <meta property="og:description" content="${esc(desc)}">
 <meta property="og:url" content="${canonical}">
-<meta property="og:image" content="${ogUrl}"><meta property="og:image:alt" content="${esc(title)}"><meta property="og:locale" content="en_GB">
+<meta property="og:image" content="${ogUrl}"><meta property="og:image:alt" content="${esc(title)}"><meta property="og:locale" content="${lang === 'hi' ? 'hi_IN' : 'en_GB'}">
 <meta property="og:image:width" content="1200"><meta property="og:image:height" content="630">
 <meta name="twitter:card" content="summary_large_image">
 <meta name="twitter:title" content="${esc(title)}"><meta name="twitter:description" content="${esc(desc)}"><meta name="twitter:image" content="${ogUrl}">
@@ -911,6 +911,7 @@ ${hasExcerpt ? (B.excerpt.note ? `<p class="sub" style="font-style:italic">${esc
 ${hasExcerpt ? `<div class="reader-end"><p class="end-mark" aria-hidden="true">❦</p><p style="font-size:24px;font-family:var(--font-display);margin:0 0 6px">Continue Aayan’s story</p><p>${esc(B.title)} · ${esc(REL)}</p>${retailerButtons(true)}
 <div class="end-btns"><a class="end-btn ghost" href="/book">About the book</a>
 <a class="end-btn ghost" href="/films">Watch and share the short films</a>
+<a class="end-btn ghost" lang="hi" href="/films#hindi">हिन्दी फ़िल्में देखें</a>
 <button type="button" class="end-btn ghost" data-share data-title="${esc(B.title)}" data-url="${URL0}/read?utm_source=reader&amp;utm_medium=share&amp;utm_campaign=book_launch&amp;utm_content=chapter">Send the first chapter to a friend</button><span class="share-note" role="status"></span></div></div>` : ''}
 </article></div>`
 });
@@ -1810,6 +1811,7 @@ function writeAll() {
 ${editions.map(e => `- ${e.name} · ISBN ${e.isbn}${e.price ? ' · ₹' + e.price : ''}${e.published && B.launchConfirmed ? ' · ' + e.published : ''}${e.stores.length ? '' : ' · coming soon'}`).join('\n')}
 - Where to buy: ${live.length ? live.map(r => `[${r.name}](${r.url})`).join(', ') : `${B.retailers.map(r => r.name).join(', ')} (links will be added at launch)`}
 - Book page: ${URL0}/book
+- [हिन्दी फ़िल्में](${URL0}/films#hindi)
 - [Watch and share short films](${URL0}/films)
 
 ### Synopsis (from the back cover)
@@ -1830,7 +1832,7 @@ Public facts and sources for aakashpriyadarshi.com. Release dates, availability 
 
 - [Book details](${URL0}/book.md): ${B.pages} pages. ${prices}. ${editions.map(e => e.name + ' ISBN ' + e.isbn).join(', ')}. ${live.map(r => `[${r.name}](${r.url})`).join(', ')}.
 ${chapterLive ? `- [Chapter One](${URL0}/read.md): The free preview from the publisher's final edition.\n` : ''}- [Developer portfolio](${URL0}/developer.md): Public projects and links.
-- [Short films](${URL0}/films.md): Trailer, teaser, piano reel and reader’s cut.
+- [Short films](${URL0}/films.md): English and Hindi short films, teasers and the reader’s cut. [हिन्दी फ़िल्में](${URL0}/films#hindi).
 - [Sitemap](${URL0}/sitemap.xml): Index of public website pages.
 
 ## The book

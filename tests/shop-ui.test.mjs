@@ -75,13 +75,15 @@ test('buy page: four editions, retail ones link out, choosing one opens checkout
     await page.locator('.shop-card[data-format=collector] .btn-primary').waitFor();
     assert.deepEqual(await page.$$eval('.shop-card', c => c.map(x => x.dataset.format)), ['paperback', 'kindle', 'hardcover', 'collector']);
     const paperback = page.locator('.shop-card[data-format=paperback]');
-    assert.equal(await paperback.locator('a[data-retailer]').count(), 2, 'the paperback card shows both live listings');
+    assert.equal(await paperback.locator('a[data-retailer]').count(), 3, 'the paperback card shows all live listings');
+    assert.equal(await paperback.locator('a[data-retailer="Flipkart Paperback"]').getAttribute('href'), 'https://www.flipkart.com/happy-man-didn-t-cry/p/itm1e7ed10296da6?pid=9788166213984');
     assert.equal(await paperback.locator('a[data-retailer="Amazon Paperback"]').getAttribute('href'), 'https://amzn.in/d/07DaddF5');
     assert.equal(await paperback.locator('a[data-retailer="Ziffybees Paperback"]').getAttribute('href'), 'https://ziffybees.com/products/a-happy-man-who-didnt-cry-8627911618?variant=Paperback');
     assert.equal(await paperback.locator('[data-price]').textContent(), '₹499 launch price', 'live paperback links replace Coming soon');
     assert.match(await page.locator('.shop-card[data-format=kindle] [data-price]').textContent(), /Coming soon/, 'no Kindle retailer link yet');
     const hardcover = page.locator('.shop-card[data-format=hardcover]');
-    assert.equal(await hardcover.locator('a[data-retailer]').count(), 2, 'the hardcover card shows both live listings');
+    assert.equal(await hardcover.locator('a[data-retailer]').count(), 3, 'the hardcover card shows all live listings');
+    assert.equal(await hardcover.locator('a[data-retailer="Flipkart Hardcover"]').getAttribute('href'), 'https://www.flipkart.com/happy-man-didn-t-cry/p/itm1e7ed10296da6?pid=9788166214264');
     assert.equal(await hardcover.locator('a[data-retailer="Amazon Hardcover"]').getAttribute('href'), 'https://amzn.in/d/02dZoap4');
     assert.equal(await hardcover.locator('a[data-retailer="Ziffybees Hardcover"]').getAttribute('href'), 'https://ziffybees.com/products/a-happy-man-who-didnt-cry-8627911618?variant=Hardback');
     assert.equal(await hardcover.locator('[data-price]').textContent(), '₹799 launch price', 'live hardcover links replace Coming soon');

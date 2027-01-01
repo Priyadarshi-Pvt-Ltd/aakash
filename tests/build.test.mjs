@@ -49,7 +49,7 @@ test('Markdown negotiation respects the most specific Accept quality and default
 });
 
 test('book retailer links are distinct by format and render on the public book pages', () => {
-  const expected = [["Amazon Paperback","https://amzn.in/d/07DaddF5"],["Amazon Hardcover","https://amzn.in/d/02dZoap4"],["Ziffybees Paperback","https://ziffybees.com/products/a-happy-man-who-didnt-cry-8627911618?variant=Paperback"],["Ziffybees Hardcover","https://ziffybees.com/products/a-happy-man-who-didnt-cry-8627911618?variant=Hardback"]];
+  const expected = [["Amazon Paperback","https://amzn.in/d/07DaddF5"],["Amazon Hardcover","https://amzn.in/d/02dZoap4"],["Ziffybees Paperback","https://ziffybees.com/products/a-happy-man-who-didnt-cry-8627911618?variant=Paperback"],["Ziffybees Hardcover","https://ziffybees.com/products/a-happy-man-who-didnt-cry-8627911618?variant=Hardback"],["Flipkart Paperback","https://www.flipkart.com/happy-man-didn-t-cry/p/itm1e7ed10296da6?pid=9788166213984"],["Flipkart Hardcover","https://www.flipkart.com/happy-man-didn-t-cry/p/itm1e7ed10296da6?pid=9788166214264"]];
   assert.deepEqual(site().book.retailers.filter(r => r.url).map(r => [r.name, r.url]), expected);
   assert.deepEqual(site().book.formats, ['Paperback', 'Hardcover']);
   assert.match(html['/book'], /<dt>Formats<\/dt><dd>Paperback, Hardcover<\/dd>/);
@@ -67,10 +67,17 @@ test('film links, metadata and reader downloads point to the same media', () => 
   assert.ok(sitemap.includes('xmlns:video="http://www.google.com/schemas/sitemap-video/1.1"'));
   const entries = new Map([...sitemap.matchAll(/<url><loc>([^<]+)<\/loc>([\s\S]*?)<\/url>/g)].map(([, url, xml]) => [url, xml]));
   assert.equal((sitemap.match(/<video:video>/g) || []).length, films.length);
-  for (const { slug, seconds } of films) {
+  const messages = JSON.parse(fs.readFileSync(path.join(ROOT, 'content/film-messages.json'), 'utf8'));
+  assert.equal(films.filter(f => f.lang === 'hi').length, 2);
+  for (const { slug, seconds, lang = 'en' } of films) {
     const route = '/films/' + slug;
     const video = ld(html[route])[0]['@graph'].find(n => n['@type'] === 'VideoObject');
     assert.equal(video.duration, 'PT' + seconds + 'S');
+    assert.equal(video.inLanguage, lang);
+    assert.ok(html[route].includes(`<html lang="${lang}"`));
+    assert.ok(html[route].includes(`srclang="${lang}"`));
+    assert.ok(html[route].includes(encodeURIComponent(messages[lang] + '\n' + video.url)));
+    assert.ok(messages[lang].endsWith('📖 ' + site().siteUrl + '/book'));
     assert.equal(video.url, site().siteUrl + route);
     const entry = entries.get(video.url);
     assert.ok(entry.includes(`<video:content_loc>${video.contentUrl}</video:content_loc>`));
@@ -78,9 +85,10 @@ test('film links, metadata and reader downloads point to the same media', () => 
     assert.ok(entry.includes(`<video:duration>${seconds}</video:duration>`));
     assert.match(entry, /<video:title>[^<]+<\/video:title>/);
     assert.match(entry, /<video:description>[^<]+<\/video:description>/);
-    assert.ok(video.transcript.includes('Aakash Priyadarshi'));
+    assert.match(video.transcript, /Aakash Priyadarshi|आकाश प्रियदर्शी/);
+    if (lang === 'hi') assert.match(video.transcript, /[अ-ह]/);
     assert.ok(!video.transcript.includes('-->'));
-    assert.match(html[route], /<details class="film-transcript">[\s\S]*?Aakash Priyadarshi[\s\S]*?<\/details>/);
+    assert.match(html[route], /<details class="film-transcript">[\s\S]*?(?:Aakash Priyadarshi|आकाश प्रियदर्शी)[\s\S]*?<\/details>/);
     assert.ok(guide.includes(route));
     assert.match(html[route], /<video controls playsinline preload="none"/);
     for (const media of [video.contentUrl, video.thumbnailUrl]) {
@@ -622,7 +630,8 @@ test('the launch is consistent across HTML, search data, public Markdown and the
     assert.equal(edition.datePublished, date);
     assert.equal(edition.numberOfPages, price ? 316 : undefined);
     if (!price) { assert.equal(edition.offers, undefined); continue; }
-    assert.equal(edition.offers.length, 2);
+    assert.equal(edition.offers.length, 3);
+    assert.ok(edition.offers.some(offer => offer.url === 'https://www.flipkart.com/happy-man-didn-t-cry/p/itm1e7ed10296da6?pid=' + isbn));
     for (const offer of edition.offers) {
       assert.equal(offer.price, price);
       assert.equal(offer.priceCurrency, 'INR');

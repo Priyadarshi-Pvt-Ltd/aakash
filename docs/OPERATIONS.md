@@ -102,7 +102,9 @@ counts newsletter requests accepted by the site. Check Kit separately for confir
 reported by the retailers. Use `utm_source=kit&utm_medium=email&utm_campaign=chapter_one` in the launch email link.
 
 Film engagement uses the same analytics consent. `video_start` counts playback and `video_complete` counts reaching
-the end. `video_whatsapp`, `video_copy_link`, `video_download` and `video_share` describe sharing actions.
+the end. `video_whatsapp`, `video_copy_link`, `video_copy_message`, `video_download` and `video_share` describe sharing actions.
+File sharing includes the film’s own language-specific text. Some apps discard captions, so the same message can
+be copied separately. Keep message text out of analytics.
 The `film` parameter identifies the clip or the library. `chapter_read_click` and `purchase_click` record a click
 through to the free chapter or the edition picker. Use retailer click events for outbound visits. Sales are
 reported separately by the retailers.

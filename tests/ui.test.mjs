@@ -625,8 +625,8 @@ test('sharing a film retries a failed download and permits another share after c
     await page.addInitScript(() => {
       window.attempts = [];
       Object.defineProperty(navigator, 'canShare', { value: ({ files }) => files.length === 1 && files[0].type === 'video/mp4' });
-      Object.defineProperty(navigator, 'share', { value: async ({ files: [file] }) => {
-        window.attempts.push({ name: file.name, type: file.type, content: await file.text() });
+      Object.defineProperty(navigator, 'share', { value: async ({ files: [file], text }) => {
+        window.attempts.push({ name: file.name, type: file.type, content: await file.text(), text });
         if (window.attempts.length === 1) throw new DOMException('Cancelled', 'AbortError');
       } });
     });
@@ -642,10 +642,39 @@ test('sharing a film retries a failed download and permits another share after c
       await page.waitForFunction(n => window.attempts.length === n && !document.querySelector('[data-send]').disabled, count, { timeout: 5000 });
       assert.equal(await note.textContent(), '');
       assert.deepEqual(await page.evaluate(() => window.attempts.at(-1)), {
-        name: 'on-the-bench.mp4', type: 'video/mp4', content: 'test MP4 data'
+        name: 'on-the-bench.mp4', type: 'video/mp4', content: 'test MP4 data',
+        text: JSON.parse(fs.readFileSync(path.join(ROOT, 'content/film-messages.json'), 'utf8')).en
       });
     }
     assert.equal(requests, 2, 'the prepared file is reused after cancellation');
+    assert.deepEqual(errors, []);
+  } finally { await ctx.close(); }
+});
+
+test('Hindi films include the Hindi message in native shares and support copying it separately', async () => {
+  const { page, ctx, errors } = await open('/films');
+  try {
+    const { hi } = JSON.parse(fs.readFileSync(path.join(ROOT, 'content/film-messages.json'), 'utf8'));
+    await page.route('**/assets/films/papa-ko-kaun.mp4', r => r.fulfill({ contentType: 'video/mp4', body: 'clip' }));
+    await page.addInitScript(() => {
+      Object.defineProperties(navigator, {
+        clipboard: { value: { writeText: async text => { window.copied = text; } } },
+        canShare: { value: data => !data.text || !window.filesOnly },
+        share: { value: async ({ files, text }) => { window.shared = [files[0].name, text]; } }
+      });
+    });
+    await page.click('.film-languages a[lang=hi]');
+    assert.equal(new URL(page.url()).hash, '#hindi');
+    await page.goto(srv.url + '/films/papa-ko-kaun');
+    await page.click('[data-copy-message]');
+    assert.equal(await page.evaluate(() => window.copied), hi);
+    await page.click('[data-send]');
+    await page.waitForFunction(() => window.shared, null, { timeout: 5000 });
+    assert.deepEqual(await page.evaluate(() => window.shared), ['papa-ko-kaun.mp4', hi]);
+    await page.evaluate(() => { window.filesOnly = true; window.shared = null; });
+    await page.click('[data-send]');
+    await page.locator('.film-actions [role=status]').filter({ hasText: 'अलग से कॉपी' }).waitFor({ timeout: 5000 });
+    assert.equal(await page.evaluate(() => window.shared), null);
     assert.deepEqual(errors, []);
   } finally { await ctx.close(); }
 });
@@ -659,7 +688,7 @@ test('reader film choices open in place, return focus and keep a letter private'
     await page.fill('#reader-letter textarea', 'Private thoughts');
     const choices = page.locator('[data-play-film]');
     const films = await choices.evaluateAll(links => links.map(a => a.pathname));
-    assert.equal(new Set(films).size, 4);
+    assert.equal(new Set(films).size, 6);
     assert.equal(films.filter(path => path === '/films/for-someone').length, 2); // Both title and poster.
     for (const link of await choices.all()) {
       const path = await link.getAttribute('href');
@@ -668,7 +697,11 @@ test('reader film choices open in place, return focus and keep a letter private'
       assert.equal(await modal.locator('video').getAttribute('src'), '/assets' + path + '.mp4');
       const share = await modal.locator('[data-film-action="whatsapp"]').getAttribute('href');
       assert.ok(decodeURIComponent(share).includes('https://aakashpriyadarshi.com' + path));
-      assert.ok(!decodeURIComponent(share).includes('Private thoughts'));
+      const shared = new URL(share).searchParams.get('text');
+      const hi = await modal.getAttribute('lang') === 'hi';
+      assert.ok(shared.startsWith(hi ? 'कुछ पुरुषों को' : 'Some men spend'));
+      assert.ok(shared.includes('📖 https://aakashpriyadarshi.com/book'));
+      assert.ok(!shared.includes('Private thoughts'));
       await page.keyboard.press('Escape');
       await page.locator('video').waitFor({ state: 'detached' });
       assert.ok(await link.evaluate(a => a === document.activeElement));

@@ -56,21 +56,25 @@
   for (const link of document.querySelectorAll('[data-film-action]')) {
     link.addEventListener('click', () => track(link, events[link.dataset.filmAction]));
   }
-  for (const copy of document.querySelectorAll('.film-actions [data-copy]')) {
-    const actions = copy.closest('.film-actions');
+  for (const actions of document.querySelectorAll('.film-actions')) {
+    const hi = actions.lang === 'hi';
+    const message = actions.dataset.message;
     const note = actions.querySelector('[role=status]');
-    copy.hidden = false;
-    copy.addEventListener('click', async () => {
-      try {
-        await navigator.clipboard.writeText(copy.dataset.copy);
-        note.textContent = 'Link copied.';
-        track(copy, 'video_copy_link');
-      } catch { note.textContent = copy.dataset.copy; }
-    });
+    for (const copy of actions.querySelectorAll('[data-copy], [data-copy-message]')) {
+      const link = copy.dataset.copy;
+      copy.hidden = false;
+      copy.addEventListener('click', async () => {
+        try {
+          await navigator.clipboard.writeText(link || message);
+          note.textContent = link ? (hi ? 'लिंक कॉपी हो गया।' : 'Link copied.') : (hi ? 'संदेश कॉपी हो गया।' : 'Message copied.');
+          track(copy, link ? 'video_copy_link' : 'video_copy_message');
+        } catch { note.textContent = link || message; }
+      });
+    }
 
     const send = actions.querySelector('[data-send]');
     const download = actions.querySelector('a[download]');
-    if (!navigator.share || !navigator.canShare || !window.File) continue;
+    if (!send || !navigator.share || !navigator.canShare || !window.File) continue;
     const mp4 = data => new File([data], download.download, { type: 'video/mp4' });
     if (!navigator.canShare({ files: [mp4('video')] })) continue;
     send.hidden = false;
@@ -79,18 +83,22 @@
       send.disabled = true;
       try {
         if (!file) {
-          note.textContent = 'Preparing the video…';
+          note.textContent = hi ? 'वीडियो तैयार हो रहा है…' : 'Preparing the video…';
           const res = await fetch(download.href);
           if (!res.ok || !res.headers.get('content-type')?.startsWith('video/mp4')) throw new Error();
           file = mp4(await res.blob());
         }
-        if (!navigator.canShare({ files: [file] })) throw new Error();
+        const payload = { files: [file], text: message };
+        if (!navigator.canShare(payload)) {
+          note.textContent = hi ? 'वीडियो डाउनलोड करें और संदेश अलग से कॉपी करें।' : 'Download the MP4 and copy the message to share them together.';
+          return;
+        }
         note.textContent = '';
-        await navigator.share({ files: [file] });
+        await navigator.share(payload);
         track(send, 'video_share');
       } catch (err) {
-        if (err.name === 'NotAllowedError' && file) note.textContent = 'Video ready. Tap Share video again, or download the MP4.';
-        else if (err.name !== 'AbortError') note.textContent = 'Download the MP4 to share it from your device.';
+        if (err.name === 'NotAllowedError' && file) note.textContent = hi ? 'वीडियो तैयार है। फिर से शेयर करें या डाउनलोड करें।' : 'Video ready. Tap Share video again, or download the MP4.';
+        else if (err.name !== 'AbortError') note.textContent = hi ? 'वीडियो डाउनलोड करें और संदेश कॉपी करें।' : 'Download the MP4 to share it from your device.';
       } finally { send.disabled = false; }
     });
   }
