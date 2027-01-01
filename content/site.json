@@ -105,7 +105,6 @@
   "press": [],
   "podcasts": [],
   "analytics": {
-    "cloudflareBeaconToken": "66b77c5464f846ecbedf06d235066c1d",
     "posthogKey": "",
     "posthogHost": "https://eu.i.posthog.com",
     "ga4Id": "G-TR8MHDPCY7",

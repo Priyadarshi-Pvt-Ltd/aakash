@@ -647,7 +647,7 @@ test('admin signature maker: live preview, presets, safe output, and copying a s
   assert.deepEqual(errors, []); await ctx.close();
 });
 
-test('partner sign-in: the portrait and signup link are visible, the layout fits, and all form states work', async () => {
+test('partner sign-in: the portrait and application link are visible, the layout fits, and all form states work', async () => {
   for (const viewport of [{ width: 1280, height: 860 }, { width: 375, height: 740 }]) {
     const ctx = await browser.newContext({ viewport });
     const page = await ctx.newPage(); const errors = []; page.on('pageerror', e => errors.push(String(e)));
@@ -657,7 +657,7 @@ test('partner sign-in: the portrait and signup link are visible, the layout fits
     await shell.waitFor();
     await page.locator('.auth-brand img').evaluate(image => image.decode());
     assert.match(await page.locator('.auth-brand img').getAttribute('src'), /author-portrait-seal\.webp/);
-    assert.equal(await page.getByRole('link', { name: 'Join as a partner' }).getAttribute('href'), '/partners');
+    assert.equal(await page.getByRole('link', { name: 'Apply to join' }).getAttribute('href'), '/partners');
     const box = await shell.boundingBox();
     assert.ok(Math.abs(box.x + box.width / 2 - viewport.width / 2) < 3, 'sign-in is centred');
     assert.ok(box.y >= 0 && box.y + box.height <= viewport.height, 'the default form fits on screen');

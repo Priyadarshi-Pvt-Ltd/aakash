@@ -9,7 +9,11 @@
     video.addEventListener('playing', () => {
       error.hidden = true;
       if (end) end.hidden = true;
-      if (!started) track(video, 'video_start');
+      if (!started) {
+        const film = video.closest('[data-film]').dataset.film;
+        if (window.apTrack) window.apTrack('video_start', { film });
+        else track(video, 'video_start');
+      }
       started = true;
     });
     video.addEventListener('ended', () => {

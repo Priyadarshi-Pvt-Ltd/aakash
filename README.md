@@ -102,7 +102,8 @@ are logged as a soft signal but still delivered. Variables: `RESEND_API_KEY` or 
 
 ## Analytics
 
-- Cloudflare Web Analytics (cookie-free page views).
+- Cloudflare Web Analytics uses automatic edge injection only. Keep manual beacon installation off.
+  The server issues a fresh script nonce in each HTML response for Cloudflare JS Detections.
 - Optional GA4 uses `analytics.ga4Id` in `content/site.json`. Visitors can opt in on public pages and change their choice on `/privacy#analytics-settings`. GA4 reports chapter opens and progress, newsletter requests and retailer clicks. Kit is the source for confirmed subscribers.
 - `POST /api/event` logs allowlisted events to Railway logs (filter by `@type:event`): `pageview`, `mode_switch`, `book_turn`,
   `signup_start/success/error`, `signup_confirmed` (the /subscribed page), `signed_copy_request`, `excerpt_cta/open/progress/end_cta`,
@@ -119,6 +120,17 @@ The build publishes `/llms.txt` and `/llms.md` as a site guide. The homepage, `/
 `/read` also return a Markdown representation when requested with `Accept: text/markdown`. Their HTML advertises
 the direct Markdown URLs. The chapter approval gate applies to both representations. Private pages and drafts have
 no Markdown version. This works on the origin without a Cloudflare plan upgrade or a change to crawler permissions.
+
+## Partner programme
+
+Applicants use `/partners`. Review them at `/admin/partners`. The pilot allows ten active partners,
+including existing accounts and manual invitations. Pausing a partner frees a place and preserves their history.
+The programme switch in Settings controls new applications. Only the author can approve an account.
+Partners can create links and download the six films at `/partner`. Each active code has English and Hindi
+captions with its referral URL and a commission disclosure.
+
+A link measures engagement. Retailer sales require an independently verified report before the author
+can record earnings. See [reconciling retailer sales](docs/OPERATIONS.md#reconciling-retailer-sales).
 
 ## Local, tests and QA
 

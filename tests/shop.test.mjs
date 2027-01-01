@@ -848,8 +848,10 @@ test('shop: a change saved by another server process reaches this one within the
   try {
     assert.equal((await call('GET', '/api/shop/config')).j.join, false);
     await db.connect(); await db.query("INSERT INTO settings (key, value, updated_at) VALUES ('join', 'true', $1) ON CONFLICT (key) DO UPDATE SET value = 'true'", [Date.now()]);
-    let on = false; for (let i = 0; i < 40 && !on; i++) { await sleep(100); on = (await call('GET', '/api/shop/config')).j.join === true; }
-    assert.equal(on, true);
+    assert.equal((await call('GET', '/api/shop/config')).j.apply, true);
+    await db.query("INSERT INTO settings (key, value, updated_at) VALUES ('applications', 'false', $1)", [Date.now()]);
+    await until(async () => !(await call('GET', '/api/shop/config')).j.apply, 'application switch refresh');
+    assert.equal((await call('GET', '/api/shop/config')).j.join, false, 'a stale join override cannot enable self-registration');
   } finally { await db.end(); srv = prev; await s2.stop(); }
 });
 
@@ -869,4 +871,71 @@ test('shop: an email whose send may already have been accepted is not sent again
     const r = await call('POST', '/api/admin/outbox/retry', { id: o.order, kind: 'paid_buyer' }, { cookie: ADMIN_COOKIE() });
     assert.equal(r.status, 200); assert.equal(mocks.state.resend.sent.filter(m => m.body.to[0] === 'held@example.com').length, 1, 'sent once the author asks');
   } finally { await db.end(); srv = prev; await s2.stop(); }
+});
+
+test('approval only, waiting list and atomic cap across invites, approvals and resumes', async () => {
+  const dir = fs.mkdtempSync(path.join(tmp, 'intake-')), prev = srv;
+  srv = await startServer(env({ SHOP_CONFIG: path.join(ROOT, 'content/shop.json'), DATA_DIR: dir }));
+  const post = (path, data) => call('POST', '/api/admin/' + path, data, { cookie: ADMIN_COOKIE() });
+  const config = async () => (await call('GET', '/api/shop/config')).j;
+  const applications = async () => (await call('GET', '/api/admin/partners', undefined, { cookie: ADMIN_COOKIE() })).j;
+  const add = i => post('partner', { name: 'Reader ' + i, email: 'reader' + i + '@example.com', invite: false });
+  try {
+    assert.equal((await config()).apply, true);
+    await post('settings', { join: false });
+    assert.equal((await config()).apply, false);
+    assert.doesNotMatch((await call('GET', '/sitemap.xml')).text, /\/partners<\/loc>/);
+    await post('settings', { join: true });
+    assert.equal((await config()).join, false);
+    assert.equal((await config()).apply, true);
+    assert.equal((await call('POST', '/api/auth/join', { email: 'blocked@example.com', name: 'Reader', agree: true, turnstile: 'join:tok' })).status, 503);
+    for (let i = 0; i < 9; i++) assert.equal((await add(i)).status, 200);
+    const final = await Promise.all([add(9), add(10)]);
+    assert.deepEqual(final.map(r => r.status).sort(), [200, 409]);
+    const applicant = { name: 'Waiting', email: 'waiting@example.com', handles: '@waiting', turnstile: 'partner:tok' };
+    assert.equal((await call('POST', '/api/partners/apply', applicant)).status, 200);
+    const a = (await applications()).applications[0];
+    const approval = { application: a.id, name: applicant.name, email: applicant.email, invite: false };
+    assert.equal((await post('partner', approval)).status, 409);
+    assert.equal((await applications()).applications[0].status, 'new');
+    const id = final.find(r => r.status === 200).j.id;
+    assert.equal((await post('partner/update', { id, active: false })).status, 200);
+    assert.equal((await post('partner', { ...approval, email: 'other@example.com' })).status, 409);
+    assert.equal((await post('partner', approval)).status, 200);
+    assert.equal((await post('partner/update', { id, active: true })).status, 409);
+    assert.equal((await applications()).partners.filter(p => p.active).length, 10);
+    assert.equal((await applications()).applications[0].status, 'approved');
+  } finally { await srv.stop(); srv = prev; }
+});
+
+test('partner events never pay. Verified retail rows reconcile once, reverse and respect the payout balance', async () => {
+  const post = (path, data) => call('POST', '/api/admin/' + path, data, { cookie: ADMIN_COOKIE() });
+  const email = 'verified@example.com', code = 'PR50READ';
+  const pid = (await post('partner', { email, code, name: 'Retail Reader', commission_pct: 20, invite: false })).j.id;
+  const cookie = sessionFor(email);
+  const me = async () => (await call('GET', '/api/partner/me', undefined, { cookie })).j;
+  const ref = cookieOf(await call('GET', '/r/' + code));
+  for (const [name, label] of [['excerpt_open'], ['video_start'], ['retailer_click', 'Flipkart Paperback'], ['retailer_click', 'Unknown']]) {
+    assert.equal((await call('POST', '/api/event', { name, props: { label } }, { cookie: ref })).status, 204);
+  }
+  assert.deepEqual((await me()).engagement, { chapter: 1, film: 1, flipkart: 1 });
+  assert.equal((await me()).retail.balance, 0);
+  const row = 'flipkart,PR50READ,statement-001,2,110.50,verified';
+  const record = rows => post('retail', { rows, confirmed: true });
+  assert.equal((await call('POST', '/api/admin/retail', { rows: row, confirmed: true }, { cookie })).status, 401);
+  assert.equal((await post('retail', { rows: row })).status, 400);
+  assert.equal((await record(row + '\nnot,a,sale')).status, 400);
+  assert.equal((await me()).retail.units, 0);
+  await Promise.all([record(row), record(row)]);
+  assert.equal((await me()).retail.balance, 2210);
+  assert.equal((await me()).retail.units, 2);
+  assert.ok(!JSON.stringify(await me()).includes('statement-001'));
+  assert.equal((await record(row.replace('110.50', '110.52'))).status, 400);
+  const pay = () => post('payout', { ledger: 'retail', partner_id: pid, amount: 22.1 });
+  assert.deepEqual((await Promise.all([pay(), pay()])).map(r => r.status).sort(), [200, 409]);
+  assert.equal((await me()).retail.balance, 0);
+  assert.equal((await record(row.replace('verified', 'refunded'))).status, 200);
+  await record(row);
+  assert.equal((await me()).retail.balance, -2210);
+  assert.equal((await me()).stats.balance, 0);
 });

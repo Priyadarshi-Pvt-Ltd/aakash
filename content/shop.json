@@ -71,8 +71,9 @@
     "helpline": "Tele-MANAS 14416 (free, 24×7, India)"
   },
   "partners": {
-    "open": true,
-    "applicationsOpen": false,
+    "open": false,
+    "applicationsOpen": true,
+    "maxActive": 10,
     "defaultDiscountPct": 10,
     "defaultCommissionPct": 10,
     "maxDiscountPct": 25,

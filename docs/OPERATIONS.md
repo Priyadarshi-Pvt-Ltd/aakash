@@ -201,8 +201,10 @@ Public identifiers in the repository (Turnstile site key, Kit form and tag ids) 
 > (the site runs as one replica, so this only matters while a deploy overlaps the old one). `content/shop.json` only holds the defaults.
 > - **Shop pages** (`visible`): `/book/buy` and `/book/collectors-edition` are public as a showcase. Off: visitors are
 >   sent to `/book`; the author can still preview.
-> - **Partner programme** (`join`): anyone can join at `/partners`. The account is created only after the emailed link
->   is confirmed; partners then make their own codes at `/partner`. Own orders get the discount but no commission.
+> - **Partner programme** controls applications. With `partners.open` set to false, the server ignores
+>   any old `join` setting in Postgres. The admin switch now writes `applications`. Turning it on never
+>   enables automatic membership in this configuration. The admin settings API retains the `join` field
+>   for that switch. Public `/api/shop/config` reports `join: false` and `apply: true` when accepting applications.
 > - **Checkout**: takes orders only when the switch is on **and** nothing is missing: storage, the payment provider's keys and
 >   webhook secret (Stripe or Razorpay), a price and shipping for the Collector's Box, confirmed box contents, and the two numbers in the shop
 >   terms (days to dispatch, days to report damage). The page lists what is still missing. These replace the old
@@ -212,7 +214,7 @@ Public identifiers in the repository (Turnstile site key, Kit form and tag ids) 
 >   server tries a few times to reach the database at start-up and, if it cannot, logs `store_unavailable
 >   connect_failed` and keeps serving the site with the shop off. **Rollbacks need care:** only a build that reads
 >   PostgreSQL can settle and email the orders stored there (see "Bad deploy" in section 6).
-> - **Partner commission:** no commission is recorded on a partner's own order (same mailbox, or signed in as that
+> - **Direct order commission:** no commission is recorded on a partner's own order (same mailbox, or signed in as that
 >   partner). That cannot catch a second address, so look at the buyer before paying: commission is only owed after
 >   delivery, and every payout is made by hand.
 > - **Partner payout details**: set `PARTNER_PAYOUT_KEY` in Railway to enable the form at `/partner`. The author can
@@ -266,7 +268,7 @@ place preview orders with test keys (`rk_test_…` / `sk_test_…` / `rzp_test_�
   after shipping or cancellation (daily sweep). The support line comes from `letters.helpline`.
 - **Partners**: added at `/admin/partners` (or approved from `/partners` applications when `applicationsOpen`). They
   sign in at `/login` like the admin and land on `/partner`: their codes and links (`/r/CODE`, a 30-day cookie),
-  clicks, orders, sales, commission. Commission is payable once an order is delivered; record payouts by hand. Partners
+  clicks, orders, sales and commission. Direct commission becomes payable on delivery. Record payouts by hand. Partners
   never see customer details. Pausing a partner signs them out and stops their codes.
 - **Admin**: `/admin/orders` (filter, address, letter + print, status: paid → packed → shipped (tracking required) →
   delivered, or cancelled; CSV export). Refunds are made in the Stripe or Razorpay dashboard, then mark the order cancelled.
@@ -292,6 +294,36 @@ place preview orders with test keys (`rk_test_…` / `sk_test_…` / `rzp_test_�
    and admin list (marked test); a separate deployment and database for rehearsals keeps production completely clean.
 5. Add the publisher's Paperback, Kindle and Hardcover listing links in `site.json` once they exist. Add the shop (order details, letters, Stripe or Razorpay, couriers) to the privacy notice.
 6. Set `"enabled": true` (and `partners.applicationsOpen` when wanted) in a PR.
+
+### Reconciling retailer sales
+
+1. At `/admin/partners`, review the application and verify the email matches before approval. Assign a
+   code or let the partner create it. Existing accounts count towards `partners.maxActive`. New approvals,
+   invitations and resumptions share the same limit. If there are already ten or more, review the list before
+   pausing anyone. Waiting applicants receive no access. No existing account is removed by the migration.
+2. Agree the rate and attribution method in advance. A partner code is an internal label, not a retail coupon.
+   Arrange publisher reporting or eligible affiliate tracking separately. Maintain a mapping from each
+   external campaign ID to a partner code. A reader click, screenshot or self-report alone cannot establish a sale.
+   Each link tracks daily visits per code. Subsequent chapter opens, plays and retailer clicks are aggregate events
+   attributed to the last referral cookie for up to 30 days. They never create a payable entry.
+3. From a settled retailer or publisher report, remove customer data, returns, duplicate claims and self-orders.
+   Use a stable non-personal line reference across all reports and a separate reference for each independently
+   refundable item. Keep the original report privately. Under **Reconcile retailer sales**, paste 1 to 50
+   comma-separated rows without a header, quotes or currency symbols. Each row contains the retailer
+   (`amazon`, `flipkart`, `ziffybees` or `kindle`), partner code, reference, copies, total net author royalties
+   in INR for that row and `verified` or `refunded`. For example, `flipkart,READS10,STATEMENT-001,2,100.00,verified`
+   credits ₹10 at a 10% rate. Use one retailer classification consistently per item.
+4. The import uses the partner's current commission percentage, rounded down to whole paise, and saves
+   the amount. References are hashed and unique per retailer without regard to case. Identical rows are
+   skipped. Conflicting data rejects the batch. To reverse, repeat the original row with `refunded`. A reversed
+   reference stays reversed. A refund after payment can produce a negative balance carried forward.
+5. Review the retail balance and recent entries. Pay manually and choose **Verified retailer sales** when
+   recording the payout. This ledger is independent of direct test and live orders. A retail import always
+   records actual earnings, even with checkout disabled. Use only an isolated local database for tests.
+
+After deployment, confirm one Cloudflare analytics script, a fresh CSP nonce and no blocked detection
+script in a clean browser. Check the sitemap while applications are open and verify the public checkout
+and signup flags. Do not submit a real application as a smoke test.
 
 ## 5c. Email templates
 

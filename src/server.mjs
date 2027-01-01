@@ -161,8 +161,13 @@ function sendVideo(req, res, entry, headers) {
   stream.on('error', () => res.destroy());
   stream.pipe(res);
 }
+// Cloudflare JS Detections reads a fresh nonce from the response header.
+function htmlSecurity() {
+  const nonce = crypto.randomBytes(18).toString('base64');
+  return { ...SECURITY, 'Content-Security-Policy': CSP.replace("script-src 'self'", `script-src 'self' 'nonce-${nonce}'`) };
+}
 function sendFile(req, res, entry, status = 200, extra = {}) {
-  const headers = { ...SECURITY, 'Content-Type': entry.type, 'Last-Modified': entry.mtime, Vary: 'Accept-Encoding', ...extra };
+  const headers = { ...(entry.type.startsWith('text/html') ? htmlSecurity() : SECURITY), 'Content-Type': entry.type, 'Last-Modified': entry.mtime, Vary: 'Accept-Encoding', ...extra };
   if (entry.file) return sendVideo(req, res, entry, headers);
   const ae = req.headers['accept-encoding'] || '';
   let body = entry.body;
@@ -402,7 +407,7 @@ function sendAdmin(req, res, name, status = 200, swap = s => s, { index = false 
   let html = swap(entry.body.toString('utf8'));
   if (!index && name === 'buy') html = html.replace(/<script src="\/assets\/ga\.js[^>]*><\/script>/, '');
   const body = Buffer.from(index ? html.replace('<meta name="robots" content="noindex, follow">', '<meta name="robots" content="index, follow, max-image-preview:large, max-snippet:-1">') : html);
-  res.writeHead(status, { ...SECURITY, 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store', ...(index ? {} : { 'X-Robots-Tag': 'noindex, nofollow' }), 'Referrer-Policy': 'same-origin', 'Content-Length': body.length });
+  res.writeHead(status, { ...htmlSecurity(), 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store', ...(index ? {} : { 'X-Robots-Tag': 'noindex, nofollow' }), 'Referrer-Policy': 'same-origin', 'Content-Length': body.length });
   res.end(req.method === 'HEAD' ? undefined : body);
 }
 /* Sign-in is an email address and a password. Email is used only to prove an address: a 6-digit code to set a password the
@@ -885,7 +890,7 @@ async function contact(req, res) {
 }
 
 /* ---------- POST /api/event: allowlisted names and properties only ---------- */
-const EVENTS = new Set(['pageview', 'mode_switch', 'book_turn', 'yay_click', 'signup_start', 'signup_success', 'signup_error', 'confirm_page_view', 'prefs_page_view', 'signed_copy_request',
+const EVENTS = new Set(['video_start', 'pageview', 'mode_switch', 'book_turn', 'yay_click', 'signup_start', 'signup_success', 'signup_error', 'confirm_page_view', 'prefs_page_view', 'signed_copy_request',
   'excerpt_cta', 'excerpt_open', 'excerpt_progress', 'excerpt_end_cta', 'retailer_click', 'notify_click', 'outbound_click', 'download', 'cv_download', 'cv_request',
   'contact_start', 'contact_topic', 'contact_success', 'contact_error', 'project_filter', 'project_view', 'reader_letter_sent', 'card_download', 'review_click', 'copy_link', 'share', 'quote_view', 'article_view']);
 const PROP_KEYS = new Set(['label', 'href', 'form', 'interests', 'code', 'to', 'how', 'percent', 'topic', 'filter', 'slug', 'network', 'kind', 'shape', 'state', 'partial']);
@@ -906,6 +911,9 @@ async function event(req, res) {
   const utm = {};
   if (b.utm && typeof b.utm === 'object' && !Array.isArray(b.utm)) for (const k of ['utm_source', 'utm_medium', 'utm_campaign', 'utm_term', 'utm_content']) if (typeof b.utm[k] === 'string') utm[k] = b.utm[k].replace(/[^\w\-. ]/g, '').slice(0, 80);
   const ref = typeof b.ref === 'string' ? (() => { try { return new URL(b.ref).hostname.slice(0, 100); } catch { return ''; } })() : '';
+  if (shop && ['excerpt_open', 'video_start', 'retailer_click'].includes(name)) {
+    await shop.engagement(req, name, props.label).catch(() => log('partner_event_failed', { name }));
+  }
   log('event', { name, path: cleanPage(typeof b.path === 'string' ? b.path : '/'), props, utm, ref });
   done();
 }
@@ -955,6 +963,13 @@ const server = http.createServer(async (req, res) => {
     const file = dearyou && dearyouSignupReady() ? path.join(DIST, '.apps', 'dearyou-signup.html') : resolve(p);
     const entry = file && load(file);
     if (entry) {
+      if (p === '/sitemap.xml' && shop) {
+        // Admin visibility can change without a rebuild. Keep closed pages out of discovery.
+        const visible = shop.state().visible;
+        const xml = entry.body.toString().replace(/<url><loc>https?:\/\/[^/]+(\/book\/buy|\/book\/collectors-edition|\/partners)<\/loc><\/url>/g,
+          (tag, route) => visible && (route !== '/partners' || shop.joinOpen() || shop.applyOpen()) ? tag : '');
+        return sendFile(req, res, { type: entry.type, body: Buffer.from(xml), mtime: entry.mtime }, 200, { 'Cache-Control': 'no-store' });
+      }
       const isAsset = p.startsWith('/assets/');
       const headers = { 'Cache-Control': isAsset ? (url.search ? 'public, max-age=31536000, immutable' : 'public, max-age=86400') : 'public, max-age=0, must-revalidate' };
       if (markdown) Object.assign(headers, negotiated);

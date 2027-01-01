@@ -643,6 +643,16 @@
     }
     if (opening) go();
     function touch(how) { if (!touched) { touched = true; el.classList.add('touched'); track('book_turn', { how: how }); } }
+    // The reverse face is never visible during the opening animation.
+    function loadBack() {
+      var template = b.querySelector('.b3-back template');
+      if (!template) return;
+      template.content.querySelector('img').loading = 'eager';
+      template.replaceWith(template.content);
+    }
+    ['pointerenter', 'pointerdown', 'focus', 'click'].forEach(function (event) {
+      b.addEventListener(event, loadBack, { once: true });
+    });
     b.addEventListener('click', function () {
       if (suppress) { suppress = false; return; }
       if (op.p > 0.02) return;

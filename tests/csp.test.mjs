@@ -135,6 +135,13 @@ test('GA4 loads after opt-in only, scopes events to the book funnel, and respect
 test('CSP: production headers are sent and enforced (not bypassed)', async () => {
   const { ctx, headers, violations } = await open('/');
   assert.match(headers['content-security-policy'], /default-src 'self'/);
+  const nonce = h => h['content-security-policy'].match(/script-src [^;]*'nonce-([^']+)'/)?.[1];
+  assert.ok(nonce(headers));
+  const second = await open('/book');
+  assert.ok(nonce(second.headers));
+  assert.notEqual(nonce(headers), nonce(second.headers));
+  await second.ctx.close();
+  assert.doesNotMatch(headers['content-security-policy'], /script-src [^;]*'unsafe-inline'/);
   assert.match(headers['content-security-policy'], /upgrade-insecure-requests/);
   assert.match(headers['content-security-policy'], /object-src 'none'/);
   assert.match(headers['strict-transport-security'] || '', /max-age=/);
@@ -187,8 +194,11 @@ for (const [p, vp] of [
 test('CSP: interactive features work under the production policy (3D book, mode switch, newsletter form)', async () => {
   const { page, ctx, errors, violations } = await open('/');
   const book = page.locator('.b3').first();
+  assert.equal(await book.locator('.b3-back img').count(), 0);
+  assert.equal(await page.evaluate(() => performance.getEntriesByType('resource').some(e => e.name.includes('/book-back.'))), false);
   await book.click({ force: true }); await page.waitForTimeout(300);
   assert.equal(await book.getAttribute('aria-pressed'), 'true');
+  await book.locator('.b3-back img').evaluate(img => img.decode());
   await page.locator('[data-mode-link="developer"]').first().click();
   await page.waitForURL(ORIGIN + '/developer'); await page.waitForTimeout(600);
   assert.equal(await page.evaluate(() => document.documentElement.dataset.mode), 'developer');

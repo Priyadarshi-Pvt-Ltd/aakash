@@ -56,7 +56,7 @@ const book3d = (alt) => `<div class="book3d" data-book3d>
 <span class="b3-face b3-inside" aria-hidden="true"><span class="b3-tp"><small>A novella</small><strong>${esc(B.title)}</strong><i></i><em>${esc(P.name)}</em></span></span></span>
 <span class="b3-spine" aria-hidden="true"><span>${esc(B.title)}</span></span>
 <span class="b3-pages" aria-hidden="true"></span>
-<span class="b3-face b3-back">${pic('book-back', `Back cover of ${B.title}: the blurb and a short note about the author`, { w: 640, h: 965 })}</span>
+<span class="b3-face b3-back"><template>${pic('book-back', `Back cover of ${B.title}: the blurb and a short note about the author`, { w: 640, h: 965 })}</template></span>
 </button></div>
 <div class="b3-shadow" aria-hidden="true"></div>
 <p class="b3-hint" aria-hidden="true"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-3-6.7L21 8"/><path d="M21 3v5h-5"/></svg><span>Drag or tap to turn the book</span><span class="b3-hint-open"> · scroll to open it</span></p>
@@ -82,7 +82,7 @@ let analytics = '';
 if (A.cloudflareBeaconToken) analytics += `<script defer src="https://static.cloudflareinsights.com/beacon.min.js" data-cf-beacon='${JSON.stringify({ token: A.cloudflareBeaconToken })}'></script>`;
 if (A.posthogKey) analytics += `<script src="/assets/ph.js" defer></script>`;
 const gaChoice = (settings = false) => `<section class="ga-choice${settings ? '' : ' container'}" data-ga-choice lang="en" aria-label="Optional analytics" hidden>
-<p>${settings ? 'Choose whether to allow Google Analytics on public pages.' : 'May I use Google Analytics to understand how readers find the book?'} ${settings ? '' : '<a href="/privacy#analytics-settings">Analytics settings</a>'}</p>
+<p>${settings ? 'Choose whether to allow Google Analytics on public pages.' : 'Allow Google Analytics?'} ${settings ? '' : '<a href="/privacy#analytics-settings">Analytics settings</a>'}</p>
 <div class="row"><button type="button" class="btn btn-ghost" data-ga-consent="denied">Decline analytics</button><button type="button" class="btn btn-ghost" data-ga-consent="granted">Allow analytics</button></div>
 <p class="muted" data-ga-status role="status"></p>
 </section>`;
@@ -153,7 +153,7 @@ function footer(mode, bookCaption = REL) {
     a(L.github, 'GitHub'), ...(dev ? [a(L.scholar, 'Google Scholar', true), a(L.leetcode, 'LeetCode', true)] : []), a(`mailto:${P.email}`, 'Email')];
   const cols = dev
     ? [col('Work', [DEV_LINKS.about, DEV_LINKS.projects, DEV_LINKS.experience, ...DEV_LINKS.evidence, DEV_LINKS.articles, DEV_LINKS.apps].map(([h, l]) => a(h, l.replace(/^\.\//, '').replace(/^./, c => c.toUpperCase())))), col('Get in touch', [a('/developer/contact', 'Contact'), a('/', 'Author side'), a('/privacy', 'Privacy')]), col('Connect', connect)]
-    : [col('Read', [a('/book', 'The book'), ...(SHOP.visible ? [a('/book/buy', 'Shop'), a('/book/collectors-edition', 'Collector’s Edition')] : []), a('/films', 'Films'), a('/journal', 'Journal'), a('/quotes', 'Thoughts'), ...(SHOP.visible && SHOP.partners.open ? [a('/partners', 'Partner programme')] : [])]), col('About me', [a('/about', 'About'), a('/journey', 'Journey'), a('/press', 'Press'), a('/events', 'Events'), a('/contact', 'Contact')]), col('Connect', connect)];
+    : [col('Read', [a('/book', 'The book'), ...(SHOP.visible ? [a('/book/buy', 'Shop'), a('/book/collectors-edition', 'Collector’s Edition')] : []), a('/films', 'Films'), a('/journal', 'Journal'), a('/quotes', 'Thoughts'), ...(SHOP.visible && (SHOP.partners.open || SHOP.partners.applicationsOpen) ? [a('/partners', 'Partner programme')] : [])]), col('About me', [a('/about', 'About'), a('/journey', 'Journey'), a('/press', 'Press'), a('/events', 'Events'), a('/contact', 'Contact')]), col('Connect', connect)];
   const book = dev ? '' : `<a class="foot-book" href="/book">${pic('book-cover', `Cover of ${B.title}`, { w: 640, h: 965 })}<span class="foot-book-cap"><span>${esc(bookCaption)}</span><span class="foot-more">Discover the book</span></span></a>`;
   return `<footer class="site-footer" lang="en">${dev ? '' : footArt}<div class="container foot-top">
 <div class="foot-sign"><p class="foot-name">Aakash <em>Priyadarshi</em></p><p class="foot-line">${dev ? 'AI has to be correct, not just confident.' : 'Engineer by day, storyteller by night.'}</p></div>
@@ -510,7 +510,7 @@ const readerThankYouPage = page({
     <p>Was there a moment when you recognised someone you love in Aayan? If you’d like to tell me, I’d love to hear from you.</p>
     <div class="row" id="reader-tools" hidden>
       <button type="button" class="btn btn-primary" id="write" aria-controls="letter" aria-expanded="false">Write to Aakash</button>
-      <button type="button" class="btn btn-ghost" id="finished" aria-controls="cards" aria-expanded="false">Share that I finished</button>
+      <button type="button" class="btn btn-ghost" id="finished" aria-controls="cards" aria-expanded="false">Create my finished-reading card</button>
     </div>
     <noscript><a href="mailto:${esc(P.email)}">Write to Aakash by email</a></noscript>
     <div class="letter-panel" id="letter" hidden>
@@ -1027,6 +1027,7 @@ ${h2p('9. Service providers')}
 <p>I do not sell or share your information with anyone else, and I do not use it for advertising.</p>
 
 ${h2p('10. Partner payout details')}
+<p>Opening a partner link sets an <code>ap_ref</code> cookie for ${SHOP.partners.cookieDays} days. I use it to count chapter opens, video plays and retailer clicks for that partner and to credit eligible direct orders. A daily hash derived from the IP address and browser helps avoid counting repeated visits. Retail commissions require a separate verified report. I store a hash of the report reference and the amounts for reconciliation. Partners see aggregate activity and their own commissions without buyer details.</p>
 <p>If you join the partner programme, you can save your Indian bank account holder name, account number and IFSC, or a UPI ID or UPI Number. The site encrypts these details in the database. You see a masked summary in your dashboard. I can look up the full details to pay your commission through my bank or UPI app. To replace them, save new details in your dashboard. To request removal, contact me from the email address on your partner account.</p>
 </article>`
 });
@@ -1366,7 +1367,7 @@ const adminLogin = authPage('/login', 'Sign in', `<h1 class="auth-title" data-au
 </form>
 <section class="auth-join" data-auth-join hidden aria-labelledby="auth-join-title">
 <h2 id="auth-join-title">New to the programme?</h2>
-<p>Get a referral link and discount code for your audience.</p>
+<p>Apply for a place in the partner programme.</p>
 <a class="auth-join-link" href="/partners">__PARTNER_ENTRY_LABEL__<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m13 5 7 7-7 7M4 12h15"/></svg></a>
 </section>
 <noscript><p class="auth-hint">JavaScript is needed to sign in.</p></noscript>`);
@@ -1484,7 +1485,7 @@ ${insideBox}
 <button class="btn btn-primary shop-pay" type="button" data-pay>Pay securely</button>
 <p class="shop-secure muted">Secure payment by Stripe or Razorpay. Your card details go straight to them and never reach this website.</p>
 </div></aside>
-</div></section>`, { index: !!SHOP.enabled });
+</div></section>`, { index: !!SHOP.visible });
 const orderPage = shopPage('/book/order', 'Your order', 'Your order.', `<section class="section shop-order"><div class="container shop-narrow" data-order>
 <div class="o-yay" data-o-yay hidden><button type="button" class="yay" data-o-yay-btn aria-label="Celebrate again"><span class="yay-ring" aria-hidden="true"></span><span class="yay-ring r2" aria-hidden="true"></span><svg class="yay-badge" viewBox="0 0 96 96" aria-hidden="true"><circle class="yay-disc" cx="48" cy="48" r="44"/><path class="yay-check" d="M29 49.5l12.5 12.5L68 35.5" fill="none" stroke-width="7" stroke-linecap="round" stroke-linejoin="round"/></svg></button></div>
 <p class="eyebrow in">Your order</p><h1 class="h2 o-title" data-o-title>Loading your order…</h1>
@@ -1514,17 +1515,17 @@ const orderPage = shopPage('/book/order', 'Your order', 'Your order.', `<section
 <p class="shop-help muted" data-help></p>
 </section>
 </div></section>`);
-const applyPage = shopPage('/partners', 'Partner with Aakash', `Share the Collector’s Box of ${B.title} with your audience and earn commission.`, `<section class="section"><div class="container">
+const applyPage = shopPage('/partners', 'Partner with Aakash', `Apply to share ${B.title} with your audience. See how referral links and verified sales work.`, `<section class="section"><div class="container">
 <div class="shop-preview" data-preview hidden><strong>Preview.</strong> Only you can see this page; it goes live when applications open.</div>
 <div class="pa-hero">
 <div><p class="eyebrow in">Partners</p><h1 class="h1">${words('Share the book.', { load: true })} <em class="accent">${words('Earn with it.', { load: true, base: 0.32 })}</em></h1>
-<p class="lead muted in d4">If your audience would love ${esc(B.title)}, ${SHOP.partners.open ? 'join as a partner' : 'apply to be a partner'}. You’ll get a referral link, a discount code for your followers and commission on each Collector’s Box sold through them.</p></div>
+<p class="lead muted in d4">Introduce ${esc(B.title)} to your readers. Aakash reviews every application. Up to ${SHOP.partners.maxActive} partners can be active at a time. When places are full, applications stay on the waiting list.</p></div>
 <div class="pa-cards" aria-hidden="true" data-pa-cards>
-<div class="pa-card pa-c1 in d2"><p class="eyebrow">Your code</p><p class="pa-code">YOURNAME10</p><p class="muted">Your followers save ${SHOP.partners.defaultDiscountPct}%</p></div>
-<div class="pa-card pa-c2 in d3"><p class="eyebrow">Your link</p><p class="pa-link">aakashpriyadarshi.com/r/<b>YOURNAME10</b></p></div>
-<div class="pa-card pa-c3 in d4"><span class="pa-cover">${coverImg()}</span><div><p class="eyebrow">You earn</p><p class="pa-pct">${SHOP.partners.defaultCommissionPct}%</p><p class="muted">of every sale</p></div></div>
+<div class="pa-card pa-c1 in d2"><p class="eyebrow">Example code</p><p class="pa-code">YOURNAME10</p><p class="muted">Collector’s Box only</p></div>
+<div class="pa-card pa-c2 in d3"><p class="eyebrow">Your link</p><p class="pa-link">aakashpriyadarshi.com/r/<wbr><b>YOURNAME10</b></p></div>
+<div class="pa-card pa-c3 in d4"><span class="pa-cover">${coverImg()}</span><div><p class="eyebrow">Standard rate</p><p class="pa-pct">${SHOP.partners.defaultCommissionPct}%</p><p class="muted">of verified net royalties</p></div></div>
 </div></div>
-<ol class="pa-steps"><li class="rv"><b>1</b><span><strong>${SHOP.partners.open ? 'Join' : 'Apply'}</strong> ${SHOP.partners.open ? 'Confirm your email with a code and choose a password. That’s it.' : 'Tell Aakash about your audience.'}</span></li><li class="rv"><b>2</b><span><strong>Get your code</strong> Sign in to see your link and codes.</span></li><li class="rv"><b>3</b><span><strong>Share</strong> Your followers save; you earn on each copy.</span></li></ol>
+<ol class="pa-steps"><li class="rv"><b>1</b><span><strong>${SHOP.partners.open ? 'Join' : 'Apply'}</strong> ${SHOP.partners.open ? 'Confirm your email with a code and choose a password. That’s it.' : 'Tell Aakash about your audience.'}</span></li><li class="rv"><b>2</b><span><strong>Get your code</strong> Once approved, sign in to get your link.</span></li><li class="rv"><b>3</b><span><strong>Share</strong> Use our films and disclose that you earn commission.</span></li></ol>
 <!-- both forms are built; shop.js shows the one that is open right now (the switch is in /admin/settings) -->
 <form class="shop-form shop-apply rv" data-join novalidate${SHOP.partners.open ? '' : ' hidden'}>
 <h2 class="h3" id="join">Join now</h2>
@@ -1557,6 +1558,7 @@ const applyPage = shopPage('/partners', 'Partner with Aakash', `Share the Collec
 <p class="form-status" role="status" aria-live="polite"></p>
 <p class="muted pa-have">No email? Check Updates and Spam, or <button type="button" class="auth-link" data-join-again>send the form again</button>.</p>
 </form>
+<p class="muted">A visit or a click earns no commission. Retailer sales count only when a publisher or retailer report confirms your referral. Your agreed percentage applies to net royalties. Unverified purchases, self-orders and refunds are excluded. Retailers do not accept website codes. Collector’s Box discounts apply only at direct checkout when available.</p>
 <form class="shop-form shop-apply rv" data-apply novalidate${SHOP.partners.open ? ' hidden' : ''}>
 <div class="shop-fields">
 <label class="shop-f">Name<input name="name" autocomplete="name" required maxlength="100"></label>
@@ -1622,12 +1624,20 @@ const partnerDash = page({ route: '/partner', title: 'Partner dashboard', desc: 
 <div class="adm-main"><section class="container" data-partner>
 <p class="eyebrow">Partner</p><h1 class="h2" data-p-hello>Your dashboard</h1>
 <p class="muted" data-p-terms></p>
-<p class="shop-preview" data-p-off hidden>Collector’s Box orders are coming soon. Your link and codes are ready now, so you can plan your posts; sales will appear here once it opens.</p>
+<p class="shop-preview" data-p-off hidden>Direct checkout is closed. Your link tracks visits. Website codes do not discount retailer purchases.</p>
 <div class="adm-stats" data-p-stats></div>
+<h2 class="h3 adm-h">Reader activity</h2><div class="adm-stats" data-engagement></div>
+<p class="muted">Activity counts are estimates. Only sales verified from retailer or publisher reports earn retail commission. Refunds reduce the balance.</p>
+<h2 class="h3 adm-h">Verified retail sales</h2><div class="adm-stats" data-retail-stats></div>
+<details class="adm-panel"><summary>Latest retail entries</summary><div data-retail-history></div></details>
+<h2 class="h3 adm-h">Share the story</h2>
+<p class="muted">Download a film, then copy an English or Hindi caption under your code. Each caption includes your link and a commission disclosure.</p>
+${films.partnerKit}
+<div class="adm-row"><a class="btn btn-ghost" href="/films">English films</a><a class="btn btn-ghost" href="/films/tum-bhi-kisi-ke-bete-ho" lang="hi">हिन्दी फ़िल्में</a><a class="btn btn-ghost" href="/press">Covers and photos</a></div>
 <h2 class="h3 adm-h">Your codes and links</h2>
 <div class="adm-codes" data-p-codes></div>
 <form class="adm-inline" data-p-newcode novalidate><label class="sr-only" for="p-code">New code</label><input class="adm-input" id="p-code" name="code" placeholder="NEWCODE" maxlength="16" autocapitalize="characters"><button class="btn btn-ghost" type="submit">Create code</button><p class="form-status" role="status" aria-live="polite"></p></form>
-<h2 class="h3 adm-h">Orders through you</h2>
+<h2 class="h3 adm-h">Direct orders through you</h2>
 <div class="adm-table-wrap"><table class="adm-table" data-p-orders><thead><tr><th>Date</th><th>Order</th><th>Edition</th><th>Status</th><th>Sale</th><th>Your commission</th></tr></thead><tbody></tbody></table></div>
 <p class="muted adm-note">Commission becomes payable once an order is delivered. Customer names and addresses are never shared.</p>
 <h2 class="h3 adm-h">Payouts</h2><div data-p-payouts class="muted">None yet.</div>
@@ -1651,7 +1661,7 @@ const adminSettings = adminPage('/admin/settings', 'Settings', `<section class="
 <p class="shop-preview" data-set-storage hidden>Storage isn't connected yet, so switches can't be saved and partners can't join. It needs the Railway Postgres database (DATABASE_URL).</p>
 <div class="adm-switches">
 ${sw('visible', 'Shop pages', 'Show the editions page and the Collector’s Edition page to everyone. No buying on its own.')}
-${sw('join', 'Partner programme', 'Let anyone join, make discount codes and get a referral link.')}
+${sw('join', 'Partner programme', 'Accept applications for manual review. Existing partners keep their accounts.')}
 ${sw('checkout', 'Checkout', 'Take real orders and payments for the Collector’s Box.')}
 </div>
 <div class="adm-row"><button class="btn btn-primary" type="button" data-set-all="on">Turn everything on</button><button class="btn btn-ghost" type="button" data-set-all="off">Turn everything off</button></div>
@@ -1686,7 +1696,15 @@ const adminOrders = adminPage('/admin/orders', 'Orders', `<section class="contai
 </section>`);
 const adminPartners = adminPage('/admin/partners', 'Partners', `<section class="container" data-adm-partners>
 <p class="eyebrow">Programme</p><h1 class="h2">Partners</h1>
-<p class="muted">Partners sign in at /login with the email you add here. Each gets a discount code and a link (aakashpriyadarshi.com/r/CODE); you earn the sale, they earn commission once the order is delivered.</p>
+<p class="muted" data-capacity role="status"></p>
+<p class="muted">Approve an application or invite a partner. Commission applies to verified net royalties from retailers and discounted product sales on this site. Discounts apply only to direct orders.</p>
+<details class="adm-panel"><summary>Reconcile retailer sales</summary>
+<p>Paste up to 50 comma-separated rows without a header. Use a stable report line ID, never customer details. Each row needs the retailer (amazon, flipkart, ziffybees or kindle), partner code, reference, copies, total net royalty in rupees and status. To reverse a row, repeat its original values with refunded as the status.</p>
+<form class="adm-form" data-retail-import>
+<label class="adm-label">Verified report rows<textarea class="adm-input" name="rows" rows="5" required maxlength="6000" placeholder="amazon,READS10,REPORT-001,2,100.00,verified"></textarea></label>
+<label class="adm-check"><input type="checkbox" name="confirmed" required> I checked attribution and royalties against the report and excluded self-orders.</label>
+<button class="btn btn-primary" type="submit">Import report</button><p class="form-status" role="status"></p>
+</form><div data-retail-summary></div></details>
 <details class="adm-panel" data-new-partner open><summary>Add a partner</summary>
 <form class="adm-form" data-partner-form novalidate>
 <label class="adm-label">Name<input class="adm-input" name="name" required maxlength="100"></label>
@@ -1703,6 +1721,7 @@ const adminPartners = adminPage('/admin/partners', 'Partners', `<section class="
 <div class="adm-table-wrap"><table class="adm-table" data-partners><thead><tr><th>Partner</th><th>Codes</th><th>Discount</th><th>Commission</th><th>Clicks</th><th>Orders</th><th>Sales</th><th>Payable</th><th></th></tr></thead><tbody></tbody></table></div>
 <details class="adm-panel"><summary>Record a payout</summary>
 <form class="adm-form" data-payout-form novalidate>
+<label class="adm-label">Payout type<select class="adm-input" name="ledger"><option value="direct">Direct orders</option><option value="retail">Verified retailer sales</option></select></label>
 <label class="adm-label"><span id="payout-partner-label">Partner</span><select class="adm-input" name="partner_id" aria-labelledby="payout-partner-label" data-partner-select></select></label>
 <button class="btn btn-ghost" type="button" data-show-destination disabled>View payment details</button>
 <label class="adm-label">Amount (₹)<input class="adm-input" name="amount" type="number" min="1" step="0.01"></label>
@@ -1789,7 +1808,9 @@ function writeAll() {
   fs.writeFileSync(path.join(OUT, '.apps', 'dearyou-signup.html'), appPages.releasePage);
   fs.cpSync(path.join(ROOT, 'assets'), path.join(OUT, 'assets'), { recursive: true });
   if (A.posthogKey) fs.writeFileSync(path.join(OUT, 'assets/ph.js'), `!function(t,e){var o,n,p,r;e.__SV||(window.posthog=e,e._i=[],e.init=function(i,s,a){function g(t,e){var o=e.split(".");2==o.length&&(t=t[o[0]],e=o[1]),t[e]=function(){t.push([e].concat(Array.prototype.slice.call(arguments,0)))}}(p=t.createElement("script")).type="text/javascript",p.async=!0,p.src=s.api_host+"/static/array.js",(r=t.getElementsByTagName("script")[0]).parentNode.insertBefore(p,r);var u=e;for(void 0!==a?u=e[a]=[]:a="posthog",u.people=u.people||[],n="capture identify reset register".split(" "),o=0;o<n.length;o++)g(u,n[o]);e._i.push([i,s,a])},e.__SV=1)}(document,window.posthog||[]);posthog.init(${JSON.stringify(A.posthogKey)},{api_host:${JSON.stringify(A.posthogHost)},persistence:'memory',autocapture:false});`);
-  const indexable = routes.map(([r]) => r).filter(r => !pageMeta.get(r)?.noindex);
+  // Public shop pages are served from .admin but have public canonical URLs.
+  const indexable = [...routes.map(([r]) => r), '/book/buy', '/book/collectors-edition', '/partners']
+    .filter(r => pageMeta.has(r) && !pageMeta.get(r).noindex);
   // route list for tests and QA, written inside the output (a dotfile, which the server never serves)
   fs.writeFileSync(path.join(OUT, '.routes.json'), JSON.stringify(routes.map(([r]) => ({ route: r, ...pageMeta.get(r) })), null, 1));
   fs.writeFileSync(path.join(OUT, 'sitemap.xml'), `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9" xmlns:video="http://www.google.com/schemas/sitemap-video/1.1">\n${indexable.map(r => `  <url><loc>${esc(URL0 + r)}</loc>${films.sitemapVideos.get(r) || ''}</url>`).join('\n')}\n</urlset>\n`);
