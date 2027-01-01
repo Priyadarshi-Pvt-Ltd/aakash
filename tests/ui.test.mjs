@@ -615,6 +615,34 @@ test('before launch, the /read "Notify me when it’s available" form subscribes
 });
 
 const readerNote = '/book/a-happy-man-who-didnt-cry/thank-you';
+test('reader film choices open in place, return focus and keep a letter private', async () => {
+  const { page, ctx, errors } = await open(readerNote, { viewport: { width: 390, height: 844 }, reducedMotion: 'reduce' });
+  try {
+    assert.equal(await page.locator('video').count(), 0);
+    assert.equal(await page.evaluate(() => performance.getEntriesByType('resource').some(r => r.name.endsWith('.mp4'))), false);
+    await page.click('#write');
+    await page.fill('#reader-letter textarea', 'Private thoughts');
+    const choices = page.locator('[data-play-film]');
+    const films = await choices.evaluateAll(links => links.map(a => a.pathname));
+    assert.equal(new Set(films).size, 4);
+    assert.equal(films.filter(path => path === '/films/for-someone').length, 2); // Both title and poster.
+    for (const link of await choices.all()) {
+      const path = await link.getAttribute('href');
+      await link.click();
+      const modal = page.locator('dialog[open]');
+      assert.equal(await modal.locator('video').getAttribute('src'), '/assets' + path + '.mp4');
+      const share = await modal.locator('[data-film-action="whatsapp"]').getAttribute('href');
+      assert.ok(decodeURIComponent(share).includes('https://aakashpriyadarshi.com' + path));
+      assert.ok(!decodeURIComponent(share).includes('Private thoughts'));
+      await page.keyboard.press('Escape');
+      await page.locator('video').waitFor({ state: 'detached' });
+      assert.ok(await link.evaluate(a => a === document.activeElement));
+    }
+    assert.equal(await page.inputValue('#reader-letter textarea'), 'Private thoughts');
+    assert.deepEqual(errors, []);
+  } finally { await ctx.close(); }
+});
+
 test('reader signup is unavailable until the JSON submit handler is ready', async () => {
   const ctx = await browser.newContext({ viewport: { width: 360, height: 800 } });
   const page = await ctx.newPage();

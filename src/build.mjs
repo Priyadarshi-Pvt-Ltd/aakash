@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import { fileURLToPath } from 'node:url';
+import { renderFilms } from './films.mjs';
 import { renderApps } from './apps.mjs';
 import { ga4IdOf } from './analytics.mjs';
 import { markdownAlternates } from './markdown.mjs';
@@ -100,7 +101,7 @@ const DEV_LINKS = {
 const NAV = {
   author: {
     primary: [['/book', 'The book'], ...(SHOP.visible ? [['/book/buy', 'Shop']] : []), ['/apps', 'Apps']],
-    groups: [['Writing & profile', [['/about', 'About', 'Meet Aakash'], ['/journal', 'Journal', 'Essays and reflections']]],
+    groups: [['Writing & profile', [['/about', 'About', 'Meet Aakash'], ['/journal', 'Journal', 'Essays and reflections'], ['/films', 'Films', 'Watch and share']]],
       ['Stay in touch', [['/events', 'Events'], ['/contact', 'Contact'], ['/#newsletter', 'Get updates']]]]
   },
   developer: {
@@ -149,10 +150,10 @@ function footer(mode, bookCaption = REL) {
   const col = (h, links) => `<div><p class="foot-h">${h}</p>${links.join('')}</div>`;
   const connect = [a(L.instagram, 'Instagram', true), ...(dev || !L.facebook ? [] : [a(L.facebook, 'Facebook', true)]),
     a(L.linkedin, 'LinkedIn', true), ...(dev || !L.linktree ? [] : [a(L.linktree, 'Linktree', true)]),
-    a(L.github, 'GitHub'), a(`mailto:${P.email}`, 'Email')];
+    a(L.github, 'GitHub'), ...(dev ? [a(L.scholar, 'Google Scholar', true), a(L.leetcode, 'LeetCode', true)] : []), a(`mailto:${P.email}`, 'Email')];
   const cols = dev
     ? [col('Work', [DEV_LINKS.about, DEV_LINKS.projects, DEV_LINKS.experience, ...DEV_LINKS.evidence, DEV_LINKS.articles, DEV_LINKS.apps].map(([h, l]) => a(h, l.replace(/^\.\//, '').replace(/^./, c => c.toUpperCase())))), col('Get in touch', [a('/developer/contact', 'Contact'), a('/', 'Author side'), a('/privacy', 'Privacy')]), col('Connect', connect)]
-    : [col('Read', [a('/book', 'The book'), ...(SHOP.visible ? [a('/book/buy', 'Shop'), a('/book/collectors-edition', 'Collector’s Edition')] : []), a('/journal', 'Journal'), a('/quotes', 'Thoughts'), ...(SHOP.visible && SHOP.partners.open ? [a('/partners', 'Partner programme')] : [])]), col('About me', [a('/about', 'About'), a('/journey', 'Journey'), a('/press', 'Press'), a('/events', 'Events'), a('/contact', 'Contact')]), col('Connect', connect)];
+    : [col('Read', [a('/book', 'The book'), ...(SHOP.visible ? [a('/book/buy', 'Shop'), a('/book/collectors-edition', 'Collector’s Edition')] : []), a('/films', 'Films'), a('/journal', 'Journal'), a('/quotes', 'Thoughts'), ...(SHOP.visible && SHOP.partners.open ? [a('/partners', 'Partner programme')] : [])]), col('About me', [a('/about', 'About'), a('/journey', 'Journey'), a('/press', 'Press'), a('/events', 'Events'), a('/contact', 'Contact')]), col('Connect', connect)];
   const book = dev ? '' : `<a class="foot-book" href="/book">${pic('book-cover', `Cover of ${B.title}`, { w: 640, h: 965 })}<span class="foot-book-cap"><span>${esc(bookCaption)}</span><span class="foot-more">Discover the book</span></span></a>`;
   return `<footer class="site-footer">${dev ? '' : footArt}<div class="container foot-top">
 <div class="foot-sign"><p class="foot-name">Aakash <em>Priyadarshi</em></p><p class="foot-line">${dev ? 'AI has to be correct, not just confident.' : 'Engineer by day, storyteller by night.'}</p></div>
@@ -161,7 +162,7 @@ ${book}</div>
 <div class="container foot-base"><p>© ${new Date().getFullYear()} ${esc(P.name)} · ${esc(P.locationLine)}</p><p>${dev ? '<a href="/">Author side</a>' : '<a href="/developer">Developer side</a>'}<a href="/privacy">Privacy</a></p></div>
 </footer>`;
 }
-const CRUMB = { '/developer': 'Developer', '/quotes': 'Thoughts', '/journal': 'Journal', '/book': 'The book', '/apps': 'Apps', '/apps/dearyou': 'DearYou', '/about': 'About', '/journey': 'Journey', '/press': 'Press', '/events': 'Events', '/contact': 'Contact' };
+const CRUMB = { '/films': 'Films', '/developer': 'Developer', '/quotes': 'Thoughts', '/journal': 'Journal', '/book': 'The book', '/apps': 'Apps', '/apps/dearyou': 'DearYou', '/about': 'About', '/journey': 'Journey', '/press': 'Press', '/events': 'Events', '/contact': 'Contact' };
 function page({ mode = 'author', title, desc, route, og = mode === 'author' ? 'og-book.jpg' : 'og-developer.jpg', ogType, jsonld = [], body, current, noindex = false, bare = false, head = '', bookCaption }) {
   const canonical = URL0 + (route === '/' ? '/' : route);
   const markdown = noindex ? '' : markdownAlternates.get(route);
@@ -364,8 +365,9 @@ const newYearHead = newYearActive ? `
 <script src="/assets/new-year.js?v=${av('new-year.js')}" data-launch-date="${esc(B.releaseDateISO)}"${B.launchConfirmed === true ? ' data-launched' : ''}></script>
 <link rel="stylesheet" href="/assets/new-year.css?v=${av('new-year.css')}">` : '';
 
+const films = renderFilms({ page, webPage, websiteLD, personLD, bookLD, chapterLive, origin: URL0, esc, av });
 const home = page({
-  route: '/', current: '/', head: preloadImg('book-cover') + newYearHead,
+  route: '/', current: '/', head: preloadImg('book-cover') + newYearHead + films.head,
   title: `Aakash Priyadarshi — author of ${B.title}`,
   desc: `Meet Aakash Priyadarshi, ${chapterLive ? 'read Chapter One free, ' : ''}and discover his debut novella ${B.title}. ${REL}. ${prices}`,
   jsonld: [websiteLD, personLD, bookLD, webPage('/', `Aakash Priyadarshi — author of ${B.title}`, { about: { '@id': BOOK_ID } }), faqLD],
@@ -378,12 +380,13 @@ ${releaseUpdate}
 <h1 class="h1">${words(B.title, { load: true, hi: [3, 4, 5], italic: true })}</h1>
 <p class="lead in d5" style="max-width:500px">${esc(B.tagline)}</p>
 ${launchPrices}
-<div class="row in d6"><a class="btn btn-primary" href="/book#editions">Choose your edition</a>${chapterLive ? '<a class="btn btn-ghost" href="/read" data-track="excerpt_cta">Read Chapter One free</a>' : '<a class="btn btn-ghost" href="#newsletter">Notify me at launch</a>'}</div>
+<div class="row in d6"><a class="btn btn-primary" href="/book#editions">Choose your edition</a>${chapterLive ? '<a class="btn btn-ghost" href="/read" data-track="excerpt_cta">Read Chapter One free</a>' : '<a class="btn btn-ghost" href="#newsletter">Notify me at launch</a>'}${films.watch}</div>
 <div class="row in" style="animation-delay:.84s;gap:14px">${pic('author-smile', 'Aakash smiling', { w: 52, h: 52, cls: '', eager: false }).replace('<img ', '<img style="width:52px;height:52px;border-radius:50%;object-fit:cover;border:2px solid var(--accent)" ')}<p class="muted" style="margin:0;font-size:14px">Written by <strong style="color:var(--fg)">Aakash Priyadarshi</strong></p></div>
 </div>
 <div class="par" style="position:relative;display:flex;justify-content:center;padding:24px 0"><div class="glow"></div>
 ${book3d(`Cover of ${B.title} by Aakash Priyadarshi`)}
 </div></div></section></div>
+${films.dialog}
 ${GA4_ID ? gaChoice() : ''}
 ${editionLine}
 <section class="section"><div class="container split">
@@ -416,7 +419,7 @@ ${newsletterBand('home')}`
 const themes = ['masculinity', 'friendship', 'family', 'love', 'grief', 'emotional suppression', 'kindness', 'healing'];
 const appPages = renderApps({ config: APP_CATALOGUE, page, webPage, websiteLD, personLD, book: B, pic, signup, esc, origin: URL0, assetVersion: av });
 const bookPage = page({
-  route: '/book', current: '/book', title: `${B.title} by Aakash Priyadarshi`,
+  route: '/book', current: '/book', head: films.head, title: `${B.title} by Aakash Priyadarshi`,
   desc: `Discover Aayan’s story of friendship, grief and the courage to feel. ${chapterLive ? "Read Chapter One free. " : ""}${REL}. ${prices}`,
   jsonld: [websiteLD, personLD, bookLD, webPage('/book', `${B.title} by Aakash Priyadarshi`, { mainEntity: { '@id': BOOK_ID } })],
   body: `
@@ -445,6 +448,7 @@ ${editions.filter(e => !e.stores.length).map(e => `<div id="${esc(e.id)}"><dt>${
 ${releaseUpdate}
 </div></div></section>
 ${editionLine}
+${films.feature}${films.dialog}
 <section class="section"><div class="container">
 <div class="head-row"><h2 class="h2">${words('What the story holds')}</h2></div>
 <div class="row" style="gap:10px">${themes.map((t, i) => `<span class="chip fly" style="--x:${[-80, 60, -40, 90, -60, 40, -90, 70][i]}px;--y:${80 + (i % 3) * 30}px;--r:${[-8, 6, -4, 9, -6, 4, -9, 7][i]}deg;font-size:16px;padding:10px 18px">${esc(t)}</span>`).join('')}</div>
@@ -457,7 +461,6 @@ ${chapterLive ? '<div class="row"><a class="btn btn-primary" href="/read" data-t
 ${eventsUp.map(eventCard).join('')}
 <p class="muted" style="margin:0;font-size:14px">Author appearances will be announced here if they are confirmed. <a href="/events" class="link-arrow">All events</a></p></div>
 </div></section>
-${B.trailerUrl ? `<section class="section" style="padding-top:0"><div class="narrow"><h2 class="h2 rv" style="margin-bottom:24px">The trailer</h2><div class="rv" style="aspect-ratio:16/9;border-radius:18px;overflow:hidden;border:1px solid var(--line)"><iframe src="${esc(B.trailerUrl)}" title="Book trailer" style="width:100%;height:100%;border:0" loading="lazy" allow="encrypted-media; picture-in-picture" allowfullscreen></iframe></div></div></section>` : ''}
 ${B.reviews.length ? `<section class="section" style="padding-top:0"><div class="container"><h2 class="h2 rv" style="margin-bottom:32px">What readers say</h2><div class="grid">${B.reviews.map(r => `<figure class="card rv" style="margin:0"><blockquote style="margin:0;font-family:var(--font-display);font-size:19px">“${esc(r.quote)}”</blockquote><figcaption class="muted">${esc(r.name)}${r.source ? ` · ${esc(r.source)}` : ''}</figcaption></figure>`).join('')}</div></div></section>` : ''}
 <section class="section-sm"><div class="narrow stack">
 <h2 class="h2">Reading together?</h2>
@@ -483,7 +486,7 @@ const readerThankYouPage = page({
   route: readerThankYouRoute, current: '/book', title: 'Thank you for reading — Aakash Priyadarshi',
   desc: `A thank-you note for readers of ${B.title} by Aakash Priyadarshi.`,
   bookCaption: B.title,
-  head: `<link rel="stylesheet" href="/assets/reader-note.css?v=${av('reader-note.css')}">`,
+  head: films.head + `<link rel="stylesheet" href="/assets/reader-note.css?v=${av('reader-note.css')}">`,
   jsonld: [websiteLD, personLD, webPage(readerThankYouRoute, 'Thank you for reading')],
   body: `
 <article class="reader-note">
@@ -602,6 +605,7 @@ const readerThankYouPage = page({
     ${[['Facebook','https://www.facebook.com/sharer/sharer.php?u='],['X','https://twitter.com/intent/tweet?url='],['LinkedIn','https://www.linkedin.com/sharing/share-offsite/?url=']].map(([name, base]) => `<a href="${base}${encodeURIComponent(URL0 + '/book?utm_source=' + name.toLowerCase() + '&utm_medium=share&utm_campaign=book_launch')}" rel="noreferrer">${name}</a>`).join('')}
     <a href="/book/discussion">Book club questions</a>
   </div>
+  ${films.thanks}
   <section class="note-app">
     <div>
       <p class="eyebrow">${esc(dearYou.name)}</p>
@@ -898,6 +902,7 @@ ${hasExcerpt ? (B.excerpt.note ? `<p class="sub" style="font-style:italic">${esc
     : `<div class="reader-end reader-soon" style="border:0;margin:0"><p style="font-size:22px;font-family:var(--font-display);margin:0 0 8px">${esc(PRELAUNCH_LINE)}</p><p style="margin:0 0 22px">Chapter One will appear here, free, from the day the book launches. Leave your email and you’ll get one note when it’s available.</p>${notifyChapter('chapter-read')}</div>`}
 ${hasExcerpt ? `<div class="reader-end"><p class="end-mark" aria-hidden="true">❦</p><p style="font-size:24px;font-family:var(--font-display);margin:0 0 6px">Continue Aayan’s story</p><p>${esc(B.title)} · ${esc(REL)}</p>${retailerButtons(true)}
 <div class="end-btns"><a class="end-btn ghost" href="/book">About the book</a>
+<a class="end-btn ghost" href="/films">Watch and share the short films</a>
 <button type="button" class="end-btn ghost" data-share data-title="${esc(B.title)}" data-url="${URL0}/read?utm_source=reader&amp;utm_medium=share&amp;utm_campaign=book_launch&amp;utm_content=chapter">Send the first chapter to a friend</button><span class="share-note" role="status"></span></div></div>` : ''}
 </article></div>`
 });
@@ -931,7 +936,7 @@ const pressPage = page({
 <div class="panel stack rv"><p class="eyebrow">Longer bio</p><p style="margin:0">${esc(P.name)} was born in Patna, Bihar, and works internationally across India and the United Kingdom as a software engineer, AI researcher and entrepreneur. He began writing his first book in 2016 while studying engineering at Galgotias College, and completed his MSc in Computer Science at the University of Liverpool in 2024. Influenced by Indian culture, Buddhist philosophy and an interest in human psychology, his writing explores the gap between what people show the world and what they carry privately. His debut novella, <em>${esc(B.title)}</em>, explores masculinity, friendship, family, love, grief and healing, and is published by ${esc(B.publisher)}.</p></div>
 <div class="panel stack rv"><p class="eyebrow">Book facts</p><dl class="facts" style="border:0;padding:0"><div><dt>Title</dt><dd>${esc(B.title)}</dd></div><div><dt>Publisher</dt><dd>${esc(B.publisher)}</dd></div><div><dt>Release</dt><dd>${esc(REL)}</dd></div><div><dt>Length</dt><dd>${esc(B.pages)} pages</dd></div>${editionFacts}</dl>
 <p>Aayan is the one who makes everyone laugh. What happens when someone finally asks about the pain he carries?</p>
-<a class="link-arrow" href="/book#editions">Find the book and choose an edition</a></div>
+<a class="link-arrow" href="/book#editions">Find the book and choose an edition</a><a class="link-arrow" href="/films">Book trailer and short films</a></div>
 <div class="panel stack rv"><p class="eyebrow">Images</p><p class="muted" style="margin:0">Free to use for coverage of the book, with credit.</p><div class="row">
 <a class="btn btn-ghost" href="/assets/press/book-cover-front.png" download data-track="download" data-label="front-cover">Front cover (PNG)</a><a class="btn btn-ghost" href="/assets/press/book-cover-full.png" download data-track="download" data-label="full-cover-wrap">Full cover wrap (PNG)</a><a class="btn btn-ghost" href="/assets/press/book-back-full.jpg" download data-track="download" data-label="back-cover">Back cover (JPG)</a>
 <a class="btn btn-ghost" href="/assets/press/author-portrait.jpg" download data-track="download" data-label="author-portrait">Author portrait (JPG)</a><a class="btn btn-ghost" href="/assets/press/author-photo.jpg" download data-track="download" data-label="author-photo">Author photo, outdoors (JPG)</a>
@@ -941,7 +946,7 @@ ${site.press.length ? `<div class="panel stack rv"><p class="eyebrow">Coverage</
 </div></section>`
 });
 
-const PRIVACY_UPDATED = '2026-12-30';
+const PRIVACY_UPDATED = '2027-01-01';
 const h2p = t => `<h2 class="h3" style="color:var(--fg);margin:40px 0 12px">${t}</h2>`;
 const privacyPage = page({
   route: '/privacy', title: 'Privacy policy — Aakash Priyadarshi', desc: 'What this website collects through its forms and analytics, which services process it, how long it is kept, and how to unsubscribe or ask for deletion.',
@@ -980,7 +985,7 @@ ${h2p('3. Spam protection: Cloudflare Turnstile')}
 ${h2p('4. Visit statistics')}
 <p><strong>Cloudflare Web Analytics</strong> counts page views without cookies and without tracking you across other websites.</p>
 <p>The site also records a small number of anonymous interaction events on its own server, for example that a page was viewed, the book cover was turned, a sign-up started, succeeded or failed, an excerpt was read to a certain point, or a retailer or review link was clicked, a reader letter was sent or a card was saved or shared. Each event contains the event name, the page, a few non-personal details (such as which form was used), any campaign tags from the link you followed, and the domain of the website that referred you. Events never contain your name, email address, message or IP address. A retailer click only means a link was clicked; it does not show that a book was bought. These records are kept in Railway's server logs, which are deleted automatically after the retention period of the hosting plan.</p>
-${GA4_ID ? `<div id="analytics-settings"><h3>Google Analytics</h3><p>If you allow it, Google Analytics uses cookies on public pages to measure views, reading progress, newsletter requests, retailer and review clicks, letter submissions and sharing actions. It receives limited page and campaign information. The site does not send names, email addresses or form contents. Your choice is saved in this browser and can be changed here.</p>${gaChoice(true)}</div>` : ''}
+${GA4_ID ? `<div id="analytics-settings"><h3>Google Analytics</h3><p>If you allow it, Google Analytics uses cookies on public pages to measure views, reading progress, film plays, completions, downloads, clicks through to the chapter and editions, newsletter requests, retailer and review clicks, letter submissions and sharing actions. It receives limited page and campaign information. The site does not send names, email addresses or form contents. Your choice is saved in this browser and can be changed here.</p>${gaChoice(true)}</div>` : ''}
 
 ${h2p('5. Hosting, security and server logs')}
 <p>The site is hosted by <strong>Railway</strong> on servers in the United States, and all traffic passes through <strong>Cloudflare</strong>, which provides the domain name service, caching and protection against attacks. Like any web service, they process technical information such as your IP address and browser details in order to deliver pages and keep the site secure. Cloudflare may set strictly necessary security cookies (such as <code>__cf_bm</code>) to tell people apart from automated traffic.</p>
@@ -1091,7 +1096,7 @@ const researchPage = hasResearch ? page({
   body: `<div class="dev-grid-bg"><section class="container" style="padding-top:96px;padding-bottom:96px"><div class="stack" style="max-width:820px">
 <p class="eyebrow in">// research</p><h1 class="h1">${words('Research, patents and awards.', { load: true, hi: [0] })}</h1>
 <p class="lead in d3">Research, inventions and the awards that started it all, from school science exhibitions and taekwondo to machine learning papers.</p></div>
-${PUBS.length ? `<h2 class="h2 rv" style="margin:56px 0 12px">Publications</h2><p class="muted rv" style="margin:0 0 20px">Venues, co-authors and DOIs are listed on <a href="${P.links.scholar}">Google Scholar</a>.</p><div class="stack">${PUBS.map(x => `<div class="card rv"><h3 class="h3">${x.url ? `<a href="${esc(x.url)}">${esc(x.title)}</a>` : esc(x.title)}</h3><p class="muted">${[x.authors, x.venue, x.year].filter(Boolean).map(esc).join(' · ')}</p>${x.doi ? `<p class="faint" style="font-family:var(--font-mono);font-size:13px">DOI: <a href="https://doi.org/${esc(x.doi)}">${esc(x.doi)}</a></p>` : ''}</div>`).join('')}</div>` : ''}
+${PUBS.length ? `<h2 class="h2 rv" style="margin:56px 0 12px">Publications</h2><p class="muted rv" style="margin:0 0 20px">Venues, co-authors and DOIs are listed on <a href="${esc(P.links.scholar)}" rel="me">Google Scholar</a>.</p><div class="stack">${PUBS.map(x => `<div class="card rv"><h3 class="h3">${x.url ? `<a href="${esc(x.url)}">${esc(x.title)}</a>` : esc(x.title)}</h3><p class="muted">${[x.authors, x.venue, x.year].filter(Boolean).map(esc).join(' · ')}</p>${x.doi ? `<p class="faint" style="font-family:var(--font-mono);font-size:13px">DOI: <a href="https://doi.org/${esc(x.doi)}">${esc(x.doi)}</a></p>` : ''}</div>`).join('')}</div>` : ''}
 ${PATENTS.length ? `<h2 class="h2 rv" style="margin:56px 0 12px">Patents &amp; inventions</h2><p class="muted rv" style="margin:0 0 20px">Inventions I have filed as an inventor. Application numbers and status will be added here once confirmed from the official records.</p><div class="stack">${PATENTS.map(x => `<div class="card rv"><h3 class="h3">${esc(x.title)}</h3><p class="muted">${[x.area, x.office, x.number, x.status].filter(Boolean).map(esc).join(' · ')}</p></div>`).join('')}</div>` : ''}
 ${AWARDS.length ? `<h2 class="h2 rv" style="margin:56px 0 20px">Awards</h2><ol class="xp-line">${AWARDS.map(x => `<li class="rv"><p class="when">${esc(x.year)}</p><h3 class="h3">${esc(x.title)}</h3><p class="muted">${esc(x.by)}</p></li>`).join('')}</ol>` : ''}
 </section></div>`
@@ -1170,7 +1175,7 @@ ${signup({ id: 'tech', choose: [], hidden: ['technical_articles'], button: 'Subs
 <h2 class="h2" style="max-width:760px;line-height:1">Let's build, verify and ship something ambitious.</h2>
 <div class="row">
 <a class="btn" style="background:#0B0F14;color:#E6EDF3" href="/developer/contact">Send a message →</a><a class="btn" style="border:2px solid #0B0F14;color:#0B0F14" href="mailto:${P.email}">${P.email}</a>
-${['linkedin', 'github', 'scholar', 'kaggle'].map(k => `<a class="btn" style="border:2px solid #0B0F14;color:#0B0F14" href="${P.links[k]}">${{ linkedin: 'LinkedIn', github: 'GitHub', scholar: 'Google Scholar', kaggle: 'Kaggle' }[k]}</a>`).join('')}
+${['linkedin', 'github', 'scholar', 'leetcode', 'kaggle'].map(k => `<a class="btn" style="border:2px solid #0B0F14;color:#0B0F14" href="${esc(P.links[k])}" rel="me">${{ linkedin: 'LinkedIn', github: 'GitHub', scholar: 'Google Scholar', leetcode: 'LeetCode', kaggle: 'Kaggle' }[k]}</a>`).join('')}
 ${P.cvFile ? `<a class="btn" style="border:2px solid #0B0F14;color:#0B0F14" href="${esc(P.cvFile)}" download data-track="cv_download" data-label="cv">Download CV</a>` : `<a class="btn" style="border:2px solid #0B0F14;color:#0B0F14" href="mailto:${P.email}?subject=CV%20request" data-track="cv_request">Request my CV</a>`}
 </div>
 <a href="/" data-mode-link="author" style="color:#0B0F14;font-weight:600;text-decoration:underline">Also an author: see my first book →</a>
@@ -1752,7 +1757,7 @@ const adminSignature = adminPage('/admin/signature', 'Email signature', `<sectio
 /* ---------------- write ---------------- */
 function writeAll() {
   fs.rmSync(OUT, { recursive: true, force: true });
-  const routes = [['/', home], ['/book', bookPage], ['/book/discussion', discussion], [readerThankYouRoute, readerThankYouPage], ...appPages.routes, ['/about', aboutPage], ['/journey', journeyPage], ['/quotes', quotesPage], ...quotePages, ['/journal', journalPage], ['/read', readPage], ['/events', eventsPage], ['/press', pressPage], ['/privacy', privacyPage], ['/subscribed', subscribedPage], ['/preferences', preferencesPage], ['/contact', contactPage('author')], ['/developer', devPage], ['/developer/contact', contactPage('developer')], ...(researchPage ? [['/developer/research', researchPage]] : []), ...(mediaPage ? [['/developer/media', mediaPage]] : []), ...postPages, ...projectPages];
+  const routes = [['/', home], ['/book', bookPage], ['/book/discussion', discussion], [readerThankYouRoute, readerThankYouPage], ...appPages.routes, ...films.routes, ['/about', aboutPage], ['/journey', journeyPage], ['/quotes', quotesPage], ...quotePages, ['/journal', journalPage], ['/read', readPage], ['/events', eventsPage], ['/press', pressPage], ['/privacy', privacyPage], ['/subscribed', subscribedPage], ['/preferences', preferencesPage], ['/contact', contactPage('author')], ['/developer', devPage], ['/developer/contact', contactPage('developer')], ...(researchPage ? [['/developer/research', researchPage]] : []), ...(mediaPage ? [['/developer/media', mediaPage]] : []), ...postPages, ...projectPages];
   for (const [r, html] of routes) {
     const f = r === '/' ? path.join(OUT, 'index.html') : path.join(OUT, r, 'index.html');
     fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, html);
@@ -1787,6 +1792,7 @@ function writeAll() {
 ${editions.map(e => `- ${e.name} · ISBN ${e.isbn}${e.price ? ' · ₹' + e.price : ''}${e.published && B.launchConfirmed ? ' · ' + e.published : ''}${e.stores.length ? '' : ' · coming soon'}`).join('\n')}
 - Where to buy: ${live.length ? live.map(r => `[${r.name}](${r.url})`).join(', ') : `${B.retailers.map(r => r.name).join(', ')} (links will be added at launch)`}
 - Book page: ${URL0}/book
+- [Watch and share short films](${URL0}/films)
 
 ### Synopsis (from the back cover)
 
@@ -1806,6 +1812,7 @@ Public facts and sources for aakashpriyadarshi.com. Release dates, availability 
 
 - [Book details](${URL0}/book.md): ${B.pages} pages. ${prices}. ${editions.map(e => e.name + ' ISBN ' + e.isbn).join(', ')}. ${live.map(r => `[${r.name}](${r.url})`).join(', ')}.
 ${chapterLive ? `- [Chapter One](${URL0}/read.md): The free preview from the publisher's final edition.\n` : ''}- [Developer portfolio](${URL0}/developer.md): Public projects and links.
+- [Short films](${URL0}/films.md): Trailer, teaser, piano reel and reader’s cut.
 - [Sitemap](${URL0}/sitemap.xml): Index of public website pages.
 
 ## The book
@@ -1827,7 +1834,7 @@ ${projects}
 
 ## Links
 
-${[['GitHub', L.github], ['LinkedIn', L.linkedin], ['Instagram', L.instagram], ['Facebook', L.facebook], ['Linktree', L.linktree], ['Google Scholar', L.scholar], ['Kaggle', L.kaggle], ['Goodreads', L.goodreads]].filter(x => x[1]).map(([n, u]) => `- [${n}](${u})`).join('\n')}
+${[['GitHub', L.github], ['LinkedIn', L.linkedin], ['Instagram', L.instagram], ['Facebook', L.facebook], ['Linktree', L.linktree], ['Google Scholar', L.scholar], ['LeetCode', L.leetcode], ['Kaggle', L.kaggle], ['Goodreads', L.goodreads]].filter(x => x[1]).map(([n, u]) => `- [${n}](${u})`).join('\n')}
 
 ## Optional
 
@@ -1838,7 +1845,8 @@ ${posts.some(p => !p.draft) ? `- [Journal](${URL0}/journal)\n` : ''}
     fs.writeFileSync(path.join(OUT, 'llms.txt'), md);
     fs.writeFileSync(path.join(OUT, markdownAlternates.get('/')), md);
     fs.writeFileSync(path.join(OUT, markdownAlternates.get('/book')), `# ${B.title}\n\nThe debut novella by ${site.person.name}. [Book page](${URL0}/book).\n\n${bookFacts}`);
-    fs.writeFileSync(path.join(OUT, markdownAlternates.get('/developer')), `# ${site.person.name} — Developer portfolio\n\n[Portfolio and experience](${URL0}/developer) · [Research](${URL0}/developer/research)\n\n## Public projects\n\n${projects}\n`);
+    fs.writeFileSync(path.join(OUT, markdownAlternates.get('/films')), `# Stories Beyond the Pages\n\nShort films by ${site.person.name} inspired by *[${B.title}](${URL0}/book)*.\n\n${films.markdown}\n`);
+    fs.writeFileSync(path.join(OUT, markdownAlternates.get('/developer')), `# ${site.person.name} — Developer portfolio\n\n[Portfolio and experience](${URL0}/developer) · [Research](${URL0}/developer/research)\n\n[Google Scholar](${L.scholar}) · [LeetCode](${L.leetcode})\n\n## Public projects\n\n${projects}\n`);
     if (chapterLive) fs.writeFileSync(path.join(OUT, markdownAlternates.get('/read')), `# ${B.excerpt.title}\n\nFrom *${B.title}* by ${site.person.name}. [Book page](${URL0}/book) · [Web reader](${URL0}/read)\n\n${excerptText.trim()}\n`);
   }
   fs.writeFileSync(path.join(OUT, 'robots.txt'), `User-agent: *\nAllow: /\nDisallow: /api/\nDisallow: /admin\nDisallow: /login\nDisallow: /book/order\nDisallow: /r/\n\nSitemap: ${URL0}/sitemap.xml\n`);

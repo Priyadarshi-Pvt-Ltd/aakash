@@ -2,6 +2,7 @@
 export const markdownAlternates = new Map([
   ['/', 'llms.md'],
   ['/book', 'book.md'],
+  ['/films', 'films.md'],
   ['/read', 'read.md'],
   ['/developer', 'developer.md'],
 ]);

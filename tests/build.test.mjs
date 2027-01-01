@@ -60,6 +60,33 @@ test('book retailer links are distinct by format and render on the public book p
   }
 });
 
+test('film links, metadata and reader downloads point to the same media', () => {
+  const films = JSON.parse(fs.readFileSync(path.join(ROOT, 'content/films.json'), 'utf8'));
+  const guide = fs.readFileSync(path.join(DIST, 'films.md'), 'utf8');
+  for (const { slug, seconds } of films) {
+    const route = '/films/' + slug;
+    const video = ld(html[route])[0]['@graph'].find(n => n['@type'] === 'VideoObject');
+    assert.equal(video.duration, 'PT' + seconds + 'S');
+    assert.ok(guide.includes(route));
+    assert.match(html[route], /<video controls playsinline preload="none"/);
+    for (const media of [video.contentUrl, video.thumbnailUrl]) {
+      const file = new URL(media).pathname;
+      assert.ok(html[route].includes(file));
+      assert.ok(fs.statSync(path.join(DIST, file)).size > 0);
+    }
+    for (const page of [html['/films'], html['/book/a-happy-man-who-didnt-cry/thank-you']]) {
+      assert.ok(page.includes('href="' + route + '"'));
+      assert.ok(page.includes('download="' + slug + '.mp4"'));
+      assert.ok(page.includes(encodeURIComponent(site().siteUrl + route + '?utm_source=whatsapp')));
+    }
+  }
+  for (const key of ['scholar', 'leetcode']) {
+    const profile = site().person.links[key];
+    assert.ok(html['/developer'].includes(profile.replace('&', '&amp;')));
+    assert.ok(ld(html['/'])[0]['@graph'].find(n => n['@type'] === 'Person').sameAs.includes(profile));
+  }
+});
+
 test('book reader QR route shows a book-specific thank-you note', () => {
   const route = '/book/a-happy-man-who-didnt-cry/thank-you';
   assert.match(html[route], /<h1 class="h1">Thank you for reading\.<\/h1>/);
@@ -313,8 +340,12 @@ test('the release note is on both book entry points and the New Year assets load
 });
 
 test('no private data in the public output: personal email, drafts, unverified career items', () => {
-  const all = Object.values(html).join('\n') + fs.readFileSync(path.join(DIST, 'llms.txt'), 'utf8');
-  assert.doesNotMatch(all, /aakashm301/i);
+  const guides = fs.readdirSync(DIST).filter(f => f.endsWith('.md') || f === 'llms.txt');
+  const all = [...Object.values(html), ...guides.map(f => fs.readFileSync(path.join(DIST, f), 'utf8'))].join('\n');
+  // The author explicitly lists this public profile. The same handle remains private in any other context.
+  const publicProfile = /https:\/\/leetcode\.com\/u\/aakashm301\/(?=["')])/g;
+  assert.doesNotMatch(all.replace(publicProfile, ''), /aakashm301/i);
+  assert.doesNotMatch(all, /aakashm301(?:@|%40|&#0*64;|&#x0*40;|&commat;)/i);
   assert.doesNotMatch(all, /Draft for review/);
   for (const d of fs.readdirSync(path.join(ROOT, 'content/journal/drafts'))) {
     const slug = (fs.readFileSync(path.join(ROOT, 'content/journal/drafts', d), 'utf8').match(/^slug: (.+)$/m) || [])[1];
