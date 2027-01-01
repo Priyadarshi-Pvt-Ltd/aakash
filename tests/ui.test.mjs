@@ -615,6 +615,69 @@ test('before launch, the /read "Notify me when it’s available" form subscribes
 });
 
 const readerNote = '/book/a-happy-man-who-didnt-cry/thank-you';
+test('sharing a film retries a failed download and permits another share after cancellation', async () => {
+  const { page, ctx, errors } = await open('/films/on-the-bench');
+  try {
+    let requests = 0;
+    await page.route('**/assets/films/on-the-bench.mp4', r => r.fulfill(++requests === 1
+      ? { status: 503 }
+      : { contentType: 'video/mp4', body: 'test MP4 data' }));
+    await page.addInitScript(() => {
+      window.attempts = [];
+      Object.defineProperty(navigator, 'canShare', { value: ({ files }) => files.length === 1 && files[0].type === 'video/mp4' });
+      Object.defineProperty(navigator, 'share', { value: async ({ files: [file] }) => {
+        window.attempts.push({ name: file.name, type: file.type, content: await file.text() });
+        if (window.attempts.length === 1) throw new DOMException('Cancelled', 'AbortError');
+      } });
+    });
+    await page.reload();
+    const send = page.getByRole('button', { name: 'Share video', exact: true });
+    const note = page.locator('.film-actions [role=status]');
+    await send.click();
+    await note.filter({ hasText: 'Download the MP4' }).waitFor({ timeout: 5000 });
+    assert.ok(await send.isEnabled());
+    assert.deepEqual(await page.evaluate(() => window.attempts), []);
+    for (const count of [1, 2]) {
+      await send.click();
+      await page.waitForFunction(n => window.attempts.length === n && !document.querySelector('[data-send]').disabled, count, { timeout: 5000 });
+      assert.equal(await note.textContent(), '');
+      assert.deepEqual(await page.evaluate(() => window.attempts.at(-1)), {
+        name: 'on-the-bench.mp4', type: 'video/mp4', content: 'test MP4 data'
+      });
+    }
+    assert.equal(requests, 2, 'the prepared file is reused after cancellation');
+    assert.deepEqual(errors, []);
+  } finally { await ctx.close(); }
+});
+
+test('reader film choices open in place, return focus and keep a letter private', async () => {
+  const { page, ctx, errors } = await open(readerNote, { viewport: { width: 390, height: 844 }, reducedMotion: 'reduce' });
+  try {
+    assert.equal(await page.locator('video').count(), 0);
+    assert.equal(await page.evaluate(() => performance.getEntriesByType('resource').some(r => r.name.endsWith('.mp4'))), false);
+    await page.click('#write');
+    await page.fill('#reader-letter textarea', 'Private thoughts');
+    const choices = page.locator('[data-play-film]');
+    const films = await choices.evaluateAll(links => links.map(a => a.pathname));
+    assert.equal(new Set(films).size, 4);
+    assert.equal(films.filter(path => path === '/films/for-someone').length, 2); // Both title and poster.
+    for (const link of await choices.all()) {
+      const path = await link.getAttribute('href');
+      await link.click();
+      const modal = page.locator('dialog[open]');
+      assert.equal(await modal.locator('video').getAttribute('src'), '/assets' + path + '.mp4');
+      const share = await modal.locator('[data-film-action="whatsapp"]').getAttribute('href');
+      assert.ok(decodeURIComponent(share).includes('https://aakashpriyadarshi.com' + path));
+      assert.ok(!decodeURIComponent(share).includes('Private thoughts'));
+      await page.keyboard.press('Escape');
+      await page.locator('video').waitFor({ state: 'detached' });
+      assert.ok(await link.evaluate(a => a === document.activeElement));
+    }
+    assert.equal(await page.inputValue('#reader-letter textarea'), 'Private thoughts');
+    assert.deepEqual(errors, []);
+  } finally { await ctx.close(); }
+});
+
 test('reader signup is unavailable until the JSON submit handler is ready', async () => {
   const ctx = await browser.newContext({ viewport: { width: 360, height: 800 } });
   const page = await ctx.newPage();

@@ -65,6 +65,8 @@ test('GA4 loads after opt-in only, scopes events to the book funnel, and respect
   try {
     assert.deepEqual(analyticsRequests, []);
     await page.getByRole('button', { name: 'Decline analytics' }).click();
+    await page.evaluate(() => window.apGaEvent('video_start', { film: 'on-the-bench' }));
+    assert.equal(await page.evaluate(() => window.dataLayer?.length || 0), 0);
     assert.ok(await page.locator('[data-ga-choice]').isHidden());
     await page.reload();
     assert.ok(await page.locator('[data-ga-choice]').isHidden());
@@ -92,10 +94,17 @@ test('GA4 loads after opt-in only, scopes events to the book funnel, and respect
       apGaEvent('copy_link');
       apGaEvent('retailer_click', { label: 'Ziffybees Hardcover' });
       apGaEvent('contact_success', { email: 'reader@example.com' });
+      apGaEvent('video_start', { film: 'on-the-bench', caption: 'private words' });
+      apGaEvent('video_start', { film: 'unknown-film' });
+      apGaEvent('video_complete', { film: 'for-someone' });
       return dataLayer.map(args => Array.from(args)).filter(args => args[0] === 'event');
     });
     const names = events.map(e => e[1]);
-    assert.deepEqual(names, ['page_view', 'excerpt_open', 'generate_lead', 'retailer_click', 'retailer_click', 'retailer_click', 'retailer_click', 'excerpt_progress', 'reader_letter_sent', 'card_download', 'share', 'review_click', 'copy_link', 'retailer_click']);
+    assert.deepEqual(names, ['page_view', 'excerpt_open', 'generate_lead', 'retailer_click', 'retailer_click', 'retailer_click', 'retailer_click', 'excerpt_progress', 'reader_letter_sent', 'card_download', 'share', 'review_click', 'copy_link', 'retailer_click', 'video_start', 'video_complete']);
+    assert.deepEqual(events.slice(-2), [
+      ['event', 'video_start', { film: 'on-the-bench' }],
+      ['event', 'video_complete', { film: 'for-someone' }],
+    ]);
     assert.equal(events[0][2].page_location, ORIGIN + '/read?utm_source=kit&utm_medium=email&utm_campaign=chapter_one');
     assert.deepEqual(events[2][2], { lead_type: 'newsletter' });
     assert.deepEqual(events[3][2], { retailer: 'amazon', placement: 'chapter_end' });

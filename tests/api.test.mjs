@@ -35,6 +35,25 @@ const msg = (o = {}) => ({ name: 'Ria Sen', email: 'ria@example.com', topic: 're
 const kitCalls = () => mocks.state.calls.filter(c => c.svc === 'kit').map(c => `${c.method} ${c.path.split('?')[0]}`);
 
 /* ---------- static serving ---------- */
+test('films support seeking, partial downloads and captions', async () => {
+  const base = srv.url + '/assets/films/on-the-bench';
+  const head = await fetch(base + '.mp4', { method: 'HEAD' });
+  const size = Number(head.headers.get('content-length'));
+  assert.ok(size > 0);
+  assert.equal(head.headers.get('accept-ranges'), 'bytes');
+  assert.equal(head.headers.get('content-type'), 'video/mp4');
+  for (const [range, start, end] of [['0-1', 0, 1], ['-9', size - 9, size - 1], [size - 5 + '-', size - 5, size - 1]]) {
+    const res = await fetch(base + '.mp4', { headers: { Range: 'bytes=' + range } });
+    assert.equal(res.status, 206);
+    assert.equal(res.headers.get('content-range'), 'bytes ' + start + '-' + end + '/' + size);
+    assert.equal((await res.arrayBuffer()).byteLength, end - start + 1);
+  }
+  const invalid = await fetch(base + '.mp4', { headers: { Range: 'bytes=' + size + '-' } });
+  assert.equal(invalid.status, 416);
+  assert.equal(invalid.headers.get('content-range'), 'bytes */' + size);
+  assert.match((await fetch(base + '.vtt')).headers.get('content-type'), /^text\/vtt/);
+});
+
 test('pages return 200, unknown pages a real 404 with the 404 page', async () => {
   for (const p of ['/', '/book', '/developer', '/quotes', '/privacy']) assert.equal((await fetch(srv.url + p)).status, 200, p);
   const r = await fetch(srv.url + '/no-such-page');
@@ -42,7 +61,7 @@ test('pages return 200, unknown pages a real 404 with the 404 page', async () =>
   assert.match(await r.text(), /<title>Page not found/);
 });
 test('selected public pages negotiate Markdown without mixing HTML in caches', async () => {
-  for (const [route, alternate] of [['/', '/llms.md'], ['/book', '/book.md'], ['/developer', '/developer.md']]) {
+  for (const [route, alternate] of [['/', '/llms.md'], ['/book', '/book.md'], ['/films', '/films.md'], ['/developer', '/developer.md']]) {
     const html = await fetch(srv.url + route, { headers: { Accept: 'text/html, text/markdown;q=0.4' } });
     assert.match(html.headers.get('content-type'), /^text\/html/);
     assert.match(html.headers.get('vary'), /\bAccept\b/);

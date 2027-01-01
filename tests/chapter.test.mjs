@@ -51,6 +51,7 @@ test('before launch: no chapter text anywhere, the launch-day notice and a Kit n
       assert.match(h, /class="ts-slot" data-action="subscribe"/); // same Turnstile-protected signup as every other form
     }
     assert.match(read, /<meta name="robots" content="noindex/);
+    assert.doesNotMatch(read + book, /"@type":"Chapter"|\/read#chapter/);
     assert.match(read, /data-theme-btn="sepia"/); // reader interface stays in place
     assert.doesNotMatch(read + book + v.file('llms.txt') + v.file('llms.md'), new RegExp(marker.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')));
     assert.doesNotMatch(v.file('sitemap.xml'), /\/read</);

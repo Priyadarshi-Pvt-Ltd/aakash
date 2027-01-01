@@ -93,7 +93,7 @@ function clientIp(req) {
 }
 
 /* ---------- headers ---------- */
-const TYPES = { '.html': 'text/html; charset=utf-8', '.css': 'text/css; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.json': 'application/json', '.webmanifest': 'application/manifest+json', '.xml': 'application/xml; charset=utf-8', '.txt': 'text/plain; charset=utf-8', '.md': 'text/markdown; charset=utf-8', '.svg': 'image/svg+xml', '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.webp': 'image/webp', '.avif': 'image/avif', '.ico': 'image/x-icon', '.pdf': 'application/pdf', '.woff2': 'font/woff2', '.mp4': 'video/mp4', '.webm': 'video/webm' };
+const TYPES = { '.html': 'text/html; charset=utf-8', '.css': 'text/css; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.json': 'application/json', '.webmanifest': 'application/manifest+json', '.xml': 'application/xml; charset=utf-8', '.txt': 'text/plain; charset=utf-8', '.md': 'text/markdown; charset=utf-8', '.svg': 'image/svg+xml', '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.webp': 'image/webp', '.avif': 'image/avif', '.ico': 'image/x-icon', '.pdf': 'application/pdf', '.woff2': 'font/woff2', '.mp4': 'video/mp4', '.vtt': 'text/vtt; charset=utf-8', '.webm': 'video/webm' };
 const COMPRESSIBLE = /^(text\/|application\/(json|xml|manifest)|image\/svg)/;
 const A = site.analytics || {};
 const ga4 = Boolean(ga4IdOf(A));
@@ -121,6 +121,8 @@ function load(file) {
   if (cache.has(file)) return cache.get(file);
   let stat; try { stat = fs.lstatSync(file); } catch { return null; }
   if (!stat.isFile()) return null; // no directories, no symlinks
+  // Serve MP4s from disk so a viewer seeking in a film never fills the page cache.
+  if (path.extname(file).toLowerCase() === '.mp4') return { file, size: stat.size, type: TYPES['.mp4'], mtime: stat.mtime.toUTCString() };
   const body = fs.readFileSync(file), type = TYPES[path.extname(file).toLowerCase()] || 'application/octet-stream';
   const big = COMPRESSIBLE.test(type) && body.length > 1024;
   const entry = { body, type, gz: big ? zlib.gzipSync(body, { level: 9 }) : null, br: big ? zlib.brotliCompressSync(body) : null, mtime: stat.mtime.toUTCString() };
@@ -135,8 +137,33 @@ function resolve(urlPath) {
   if (abs !== DIST && !abs.startsWith(DIST + path.sep)) return null;
   return path.extname(abs) ? abs : path.join(abs, 'index.html');
 }
+function sendVideo(req, res, entry, headers) {
+  const { size, file } = entry;
+  headers['Accept-Ranges'] = 'bytes';
+  let start = 0, end = size - 1, status = 200;
+  // Support a single byte range, including suffixes. Fall back to the full file for multipart requests.
+  const range = req.method === 'GET' && !req.headers['if-range'] && /^bytes=(\d*)-(\d*)$/i.exec(req.headers.range || '');
+  if (range && (range[1] || range[2])) {
+    start = range[1] ? Number(range[1]) : Math.max(0, size - Number(range[2]));
+    if (range[1] && range[2]) end = Math.min(end, Number(range[2]));
+    if (start > end) {
+      res.writeHead(416, { ...headers, 'Content-Range': `bytes */${size}`, 'Content-Length': 0, 'Cache-Control': 'no-store' });
+      return res.end();
+    }
+    headers['Content-Range'] = `bytes ${start}-${end}/${size}`;
+    status = 206;
+  }
+  headers['Content-Length'] = end - start + 1;
+  res.writeHead(status, headers);
+  if (req.method === 'HEAD' || !size) return res.end();
+  const stream = fs.createReadStream(file, { start, end });
+  res.on('close', () => stream.destroy());
+  stream.on('error', () => res.destroy());
+  stream.pipe(res);
+}
 function sendFile(req, res, entry, status = 200, extra = {}) {
   const headers = { ...SECURITY, 'Content-Type': entry.type, 'Last-Modified': entry.mtime, Vary: 'Accept-Encoding', ...extra };
+  if (entry.file) return sendVideo(req, res, entry, headers);
   const ae = req.headers['accept-encoding'] || '';
   let body = entry.body;
   if (entry.br && /\bbr\b/.test(ae)) { body = entry.br; headers['Content-Encoding'] = 'br'; }
