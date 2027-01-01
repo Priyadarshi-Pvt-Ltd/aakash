@@ -9,6 +9,17 @@ export function renderFilms({ page, webPage, websiteLD, personLD, bookLD, chapte
     film.poster = '/assets/img/films/' + film.slug + '.jpg';
     film.size = (fs.statSync(new URL('..' + film.src, import.meta.url)).size / 1e6).toFixed(1);
   }
+  // Use the plain text of our English WebVTT cues for a readable, no-script transcript.
+  function transcript(film) {
+    const vtt = fs.readFileSync(new URL('../assets/films/' + film.slug + '.vtt', import.meta.url), 'utf8');
+    const lines = vtt.trim().split(/\r?\n(?:[ \t]*\r?\n)+/).slice(1).map(block => {
+      const cue = block.split(/\r?\n/);
+      const time = cue.findIndex(line => line.includes(' --> '));
+      return time < 0 ? '' : cue.slice(time + 1).join(' ').trim();
+    }).filter(Boolean);
+    if (!lines.length) throw new Error('Missing caption text for ' + film.slug);
+    return lines;
+  }
   const [trailer] = films;
   const reader = films.find(f => f.slug === 'for-someone');
   const originals = films.filter(f => f !== reader);
@@ -75,7 +86,7 @@ export function renderFilms({ page, webPage, websiteLD, personLD, bookLD, chapte
   </section>${galleryPlayers}`;
   const title = 'Stories Beyond the Pages';
   const index = page({
-    route: '/films', current: '/films', head, title: title + ' — Short films by Aakash Priyadarshi',
+    route: '/films', current: '/films', head, title: 'Short films from ' + bookLD.name + ' | Aakash Priyadarshi',
     desc: 'Watch and share three short films about fathers, sons and the courage to cry, inspired by A Happy Man Who Didn’t Cry by Aakash Priyadarshi.',
     og: 'films/og-' + trailer.slug + '.jpg',
     jsonld: [websiteLD, personLD, webPage('/films', title, { mainEntity: { '@type': 'ItemList',
@@ -89,15 +100,18 @@ export function renderFilms({ page, webPage, websiteLD, personLD, bookLD, chapte
   });
   function watchPage(f) {
     const name = f.title + ' — ' + f.format;
+    const lines = transcript(f);
     const id = origin + f.route + '#video';
     const video = {
       '@type': 'VideoObject', '@id': id, name: f.title, description: f.description,
-      thumbnailUrl: origin + f.poster, contentUrl: origin + f.src,
+      url: origin + f.route, mainEntityOfPage: { '@id': origin + f.route + '#page' },
+      thumbnailUrl: origin + f.poster, contentUrl: origin + f.src, encodingFormat: 'video/mp4',
+      isAccessibleForFree: true, transcript: lines.join('\n'),
       uploadDate: f.uploaded, duration: `PT${f.seconds}S`, inLanguage: 'en',
       creator: { '@id': personLD['@id'] }, isBasedOn: { '@id': bookLD['@id'] },
     };
     return page({
-      route: f.route, current: '/films', title: name + ' | Aakash Priyadarshi', desc: f.description,
+      route: f.route, current: '/films', title: name + ' | ' + bookLD.name, desc: f.description,
       og: 'films/og-' + f.slug + '.jpg', ogType: 'video.other',
       head: head + `\n<meta property="og:video" content="${video.contentUrl}"><meta property="og:video:type" content="video/mp4">
 <meta property="og:video:width" content="720"><meta property="og:video:height" content="1280">`,
@@ -108,12 +122,25 @@ export function renderFilms({ page, webPage, websiteLD, personLD, bookLD, chapte
           <a class="film-more" href="/films">← All films</a>
           <p class="eyebrow">${esc(f.format)} · ${f.seconds} seconds</p>
           <h1 class="h1">${esc(f.title)}</h1><p class="lead">${esc(f.description)}</p>
+          <p class="muted">Inspired by <a href="/book">${esc(bookLD.name)}</a> by <a href="/about">${esc(personLD.name)}</a>.</p>
+          <details class="film-transcript"><summary>Read the transcript</summary>
+            ${lines.map(line => `<p>${esc(line)}</p>`).join('\n')}
+          </details>
           <div id="share" class="film-send"><h2 class="h3">Share this film</h2>${actions(f)}
             <p class="muted">Save the video to post it as a Story or Reel.</p></div>
-          ${f === reader ? '<a class="film-more" href="/book">The book behind the film →</a>' : ctas}
+          ${f === reader ? '' : ctas}
         </div></article>`,
     });
   }
   const markdown = films.map(f => `- [${f.title}](${origin}${f.route}) · ${f.format}, ${f.seconds} seconds. ${f.description}`).join('\n');
-  return { head, watch, dialog, feature, thanks, markdown, routes: [['/films', index], ...films.map(f => [f.route, watchPage(f)])] };
+  // Only the dedicated watch pages have a film as their primary content.
+  const sitemapVideos = new Map(films.map(f => [f.route, `
+    <video:video>
+      <video:thumbnail_loc>${esc(origin + f.poster)}</video:thumbnail_loc>
+      <video:title>${esc(f.title)}</video:title>
+      <video:description>${esc(f.description)}</video:description>
+      <video:content_loc>${esc(origin + f.src)}</video:content_loc>
+      <video:duration>${f.seconds}</video:duration>
+    </video:video>`]));
+  return { head, watch, dialog, feature, thanks, markdown, sitemapVideos, routes: [['/films', index], ...films.map(f => [f.route, watchPage(f)])] };
 }

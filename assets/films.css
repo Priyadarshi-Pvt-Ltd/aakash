@@ -59,6 +59,10 @@ html:has(.cinema[open]){overflow:hidden}
 .cinema:has(.film-actions) .film-screen{width:min(100%,max(154px,calc((94dvh - 166px)*.5625)))}
 .cinema:has(.film-actions):has(.cinema-end:not([hidden])) .film-screen{width:min(100%,max(154px,calc((94dvh - 296px)*.5625)))}
 .film-send{scroll-margin-top:90px}
+.film-transcript{width:100%;text-align:left}
+.film-transcript summary{cursor:pointer;color:var(--accent);padding-block:10px;min-height:44px}
+.film-transcript p{margin-block:8px}
+.film-watch:has(.film-transcript[open]){align-items:start}
 @media(max-width:760px){
   .film-feature .container,.film-watch,.film-grid{grid-template-columns:1fr}
   .film-feature .container,.film-watch{text-align:center;padding-block:32px}

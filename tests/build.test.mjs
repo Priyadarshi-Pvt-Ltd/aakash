@@ -63,10 +63,24 @@ test('book retailer links are distinct by format and render on the public book p
 test('film links, metadata and reader downloads point to the same media', () => {
   const films = JSON.parse(fs.readFileSync(path.join(ROOT, 'content/films.json'), 'utf8'));
   const guide = fs.readFileSync(path.join(DIST, 'films.md'), 'utf8');
+  const sitemap = fs.readFileSync(path.join(DIST, 'sitemap.xml'), 'utf8');
+  assert.ok(sitemap.includes('xmlns:video="http://www.google.com/schemas/sitemap-video/1.1"'));
+  const entries = new Map([...sitemap.matchAll(/<url><loc>([^<]+)<\/loc>([\s\S]*?)<\/url>/g)].map(([, url, xml]) => [url, xml]));
+  assert.equal((sitemap.match(/<video:video>/g) || []).length, films.length);
   for (const { slug, seconds } of films) {
     const route = '/films/' + slug;
     const video = ld(html[route])[0]['@graph'].find(n => n['@type'] === 'VideoObject');
     assert.equal(video.duration, 'PT' + seconds + 'S');
+    assert.equal(video.url, site().siteUrl + route);
+    const entry = entries.get(video.url);
+    assert.ok(entry.includes(`<video:content_loc>${video.contentUrl}</video:content_loc>`));
+    assert.ok(entry.includes(`<video:thumbnail_loc>${video.thumbnailUrl}</video:thumbnail_loc>`));
+    assert.ok(entry.includes(`<video:duration>${seconds}</video:duration>`));
+    assert.match(entry, /<video:title>[^<]+<\/video:title>/);
+    assert.match(entry, /<video:description>[^<]+<\/video:description>/);
+    assert.ok(video.transcript.includes('Aakash Priyadarshi'));
+    assert.ok(!video.transcript.includes('-->'));
+    assert.match(html[route], /<details class="film-transcript">[\s\S]*?Aakash Priyadarshi[\s\S]*?<\/details>/);
     assert.ok(guide.includes(route));
     assert.match(html[route], /<video controls playsinline preload="none"/);
     for (const media of [video.contentUrl, video.thumbnailUrl]) {
@@ -295,6 +309,21 @@ test('sitemap lists exactly the indexable pages; noindex pages are excluded and 
   assert.match(robots, /Sitemap: https:\/\/aakashpriyadarshi\.com\/sitemap\.xml/); assert.match(robots, /Disallow: \/api\//); assert.doesNotMatch(robots, /Disallow: \/\s*$/m);
 });
 
+test('case studies have links from the public portfolio and from one another', () => {
+  const profile = ld(html['/developer'])[0]['@graph'].find(n => n['@type'] === 'ProfilePage');
+  const paths = profile.hasPart.map(part => new URL(part.url).pathname);
+  assert.deepEqual([...paths].sort(), Object.keys(html).filter(r => r.startsWith('/developer/projects/')).sort());
+  for (const route of paths) {
+    assert.ok(html['/developer'].includes(`href="${route}"`));
+    if (paths.length > 1) assert.ok(paths.some(other => other !== route && html[other].includes(`href="${route}"`)));
+  }
+  assert.ok(html['/book'].includes('href="/journey"'));
+  if (html['/developer/media']) assert.match(html['/developer/media'], /class="card rv"><span class="chip">[^<]*<\/span><h2 /);
+  for (const route of ['/developer/research', '/developer/media']) {
+    if (html[route]) assert.ok(html['/about'].includes(`href="${route}"`));
+  }
+});
+
 test('the excerpt approval gate controls both HTML and Markdown chapter output', () => {
   const { excerpt, launchConfirmed } = site().book;
   const on = excerpt.enabled && (launchConfirmed || excerpt.earlyReleaseApproved);
@@ -309,6 +338,13 @@ test('the excerpt approval gate controls both HTML and Markdown chapter output',
     assert.doesNotMatch(readHtml, /rel="alternate" type="text\/markdown"/);
   } else {
     assert.match(readHtml, /class="story"/);
+    const graph = ld(readHtml)[0]['@graph'];
+    const sample = graph.find(n => n['@type'] === 'Chapter');
+    const book = graph.find(n => n['@type'] === 'Book');
+    assert.equal(sample.name, excerpt.title);
+    assert.equal(sample.isPartOf['@id'], book['@id']);
+    assert.equal(sample.isAccessibleForFree, true);
+    assert.equal(book.hasPart['@id'], sample['@id']);
     assert.match(readHtml, /rel="alternate" type="text\/markdown" href="[^\"]+\/read\.md"/);
     const chapter = fs.readFileSync(path.join(ROOT, 'content/excerpt/excerpt.md'), 'utf8').trim();
     assert.ok(fs.readFileSync(path.join(DIST, 'read.md'), 'utf8').endsWith(chapter + '\n'));

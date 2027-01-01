@@ -615,6 +615,41 @@ test('before launch, the /read "Notify me when it’s available" form subscribes
 });
 
 const readerNote = '/book/a-happy-man-who-didnt-cry/thank-you';
+test('sharing a film retries a failed download and permits another share after cancellation', async () => {
+  const { page, ctx, errors } = await open('/films/on-the-bench');
+  try {
+    let requests = 0;
+    await page.route('**/assets/films/on-the-bench.mp4', r => r.fulfill(++requests === 1
+      ? { status: 503 }
+      : { contentType: 'video/mp4', body: 'test MP4 data' }));
+    await page.addInitScript(() => {
+      window.attempts = [];
+      Object.defineProperty(navigator, 'canShare', { value: ({ files }) => files.length === 1 && files[0].type === 'video/mp4' });
+      Object.defineProperty(navigator, 'share', { value: async ({ files: [file] }) => {
+        window.attempts.push({ name: file.name, type: file.type, content: await file.text() });
+        if (window.attempts.length === 1) throw new DOMException('Cancelled', 'AbortError');
+      } });
+    });
+    await page.reload();
+    const send = page.getByRole('button', { name: 'Share video', exact: true });
+    const note = page.locator('.film-actions [role=status]');
+    await send.click();
+    await note.filter({ hasText: 'Download the MP4' }).waitFor({ timeout: 5000 });
+    assert.ok(await send.isEnabled());
+    assert.deepEqual(await page.evaluate(() => window.attempts), []);
+    for (const count of [1, 2]) {
+      await send.click();
+      await page.waitForFunction(n => window.attempts.length === n && !document.querySelector('[data-send]').disabled, count, { timeout: 5000 });
+      assert.equal(await note.textContent(), '');
+      assert.deepEqual(await page.evaluate(() => window.attempts.at(-1)), {
+        name: 'on-the-bench.mp4', type: 'video/mp4', content: 'test MP4 data'
+      });
+    }
+    assert.equal(requests, 2, 'the prepared file is reused after cancellation');
+    assert.deepEqual(errors, []);
+  } finally { await ctx.close(); }
+});
+
 test('reader film choices open in place, return focus and keep a letter private', async () => {
   const { page, ctx, errors } = await open(readerNote, { viewport: { width: 390, height: 844 }, reducedMotion: 'reduce' });
   try {

@@ -308,6 +308,7 @@ const bookLD = {
   author: { '@id': PERSON_ID }, publisher: { '@type': 'Organization', name: B.publisher },
   image: URL0 + '/assets/img/book-cover.jpg', description: `${B.tagline} ${B.subtitleLine}`, inLanguage: 'en', genre: 'Literary fiction',
   bookEdition: B.edition, numberOfPages: Number(B.pages),
+  ...(chapterLive && { hasPart: { '@id': URL0 + '/read#chapter' } }),
   workExample: editions.map(e => ({
     '@type': 'Book', '@id': URL0 + '/book#' + e.id, name: B.title, isbn: e.isbn,
     author: { '@id': PERSON_ID }, publisher: { '@type': 'Organization', name: B.publisher },
@@ -464,6 +465,7 @@ ${eventsUp.map(eventCard).join('')}
 ${B.reviews.length ? `<section class="section" style="padding-top:0"><div class="container"><h2 class="h2 rv" style="margin-bottom:32px">What readers say</h2><div class="grid">${B.reviews.map(r => `<figure class="card rv" style="margin:0"><blockquote style="margin:0;font-family:var(--font-display);font-size:19px">“${esc(r.quote)}”</blockquote><figcaption class="muted">${esc(r.name)}${r.source ? ` · ${esc(r.source)}` : ''}</figcaption></figure>`).join('')}</div></div></section>` : ''}
 <section class="section-sm"><div class="narrow stack">
 <h2 class="h2">Reading together?</h2>
+<p>Before you meet, explore <a href="/journey">the story behind my first book</a>.</p>
 <p>Start a conversation about Aayan’s story with <a class="link-arrow" href="/book/discussion">five questions for your book club</a>.</p>
 </div></section>
 <section id="signed" class="section" style="padding-top:0"><div class="narrow"><div class="panel stack">
@@ -682,7 +684,7 @@ const chapters = [
 ];
 const ROMAN = ['I', 'II', 'III', 'IV', 'V', 'VI', 'VII', 'VIII', 'IX', 'X'];
 const journeyPage = page({
-  route: '/journey', current: '/about', title: 'A decade in the making — Aakash Priyadarshi',
+  route: '/journey', current: '/about', title: `Writing ${B.title} — Aakash Priyadarshi`,
   desc: `From a childhood in Patna to a debut novella with ${B.publisher}: the experiences, places and thoughts that became ${B.title}.`,
   jsonld: [websiteLD, personLD, webPage('/journey', 'A decade in the making', { about: { '@id': PERSON_ID } })],
   head: script('journey.js'),
@@ -726,7 +728,8 @@ const aboutPage = page({
 <p class="rv">When I joined Galgotias College in 2016, I began discovering different aspects of my personality. I became a club head, built meaningful connections, made friends, made mistakes and learned from them. It was also the year I started writing what would become my first book.</p>
 <p class="rv">Over time, I developed a belief that difficult experiences can help us recognise what needs to change, both within ourselves and in society. Rather than allowing those experiences to make me bitter, I wanted to understand them. I began documenting my observations, writing philosophical reflections and exploring human emotions through literature. Some of those early reflections are collected in <a href="/quotes">Thoughts Across the Years</a>.</p>
 <p class="rv">Those thoughts eventually became part of the foundation of my debut book, <a href="/book"><em>${esc(B.title)}</em></a>, a novella about masculinity, friendship, family, love, grief and the courage to feel. It has taken nearly a decade for the story to travel from its beginnings in 2016 to publication with ${esc(B.publisher)}. ${chapterLive ? `<a href="/read" data-track="excerpt_cta">Read the opening chapter of ${esc(B.title)}</a>.` : ''}</p>
-<p class="rv">Alongside writing, I became an engineer. My GitHub activity begins in 2017, and my work has moved from software development and computer vision to full-stack engineering, artificial intelligence, autonomous agents and reinforcement learning. In December 2024 I completed my MSc in Computer Science at the University of Liverpool, and I have taught computer science in the United Kingdom. Today I live in India and travel between India and the UK for work.</p>
+<p class="rv">Alongside writing, I became an engineer. My first projects on GitHub date back to 2017. I started with computer vision, then moved into full-stack engineering. My <a href="/developer">AI engineering portfolio</a> shows how I build and test software agents. In December 2024 I completed my MSc in Computer Science at the University of Liverpool, and I have taught computer science in the United Kingdom. Today I live in India and travel between India and the UK for work.</p>
+${hasResearch || hasMedia ? `<p class="row rv">${hasResearch ? '<a href="/developer/research">Research, patents and awards</a>' : ''}${hasMedia ? '<a href="/developer/media">Engineering in the press</a>' : ''}</p>` : ''}
 <p class="rv">My writing is influenced by Indian culture, Buddhist philosophy, compassion and what I notice in everyday life. I believe kindness is not a weakness, that vulnerability does not diminish strength, and that difficult experiences do not have to turn people bitter.</p>
 <p class="rv">Through engineering, I explore what technology can become. Through literature, I explore what human beings can become. Both are important parts of who I am.</p>
 </div></section>
@@ -889,6 +892,11 @@ const hasExcerpt = chapterLive;
 const readPage = page({
   route: '/read', og: hasExcerpt ? 'og-chapter.jpg' : 'og-book.jpg', title: hasExcerpt ? `Read Chapter One Free — ${B.title}` : `First chapter on launch day — ${B.title}`,
   desc: hasExcerpt ? `Read “The Answer’s Yes”, the opening chapter of ${B.title} by Aakash Priyadarshi, free. Continue in paperback or hardcover.` : `The first chapter of ${B.title} will be free to read here on launch day.`, bare: true, noindex: !hasExcerpt,
+  jsonld: hasExcerpt ? [websiteLD, personLD, bookLD,
+    webPage('/read', B.excerpt.title, { mainEntity: { '@id': URL0 + '/read#chapter' } }),
+    { '@type': 'Chapter', '@id': URL0 + '/read#chapter', name: B.excerpt.title, url: URL0 + '/read',
+      position: 1, isPartOf: { '@id': BOOK_ID }, author: { '@id': PERSON_ID }, inLanguage: 'en', isAccessibleForFree: true }
+  ] : [],
   body: `<div class="reader" data-theme="light">
 <div class="reader-bar"><div class="inner"><a href="/book">← The book</a>
 <div class="row" style="gap:6px" role="group" aria-label="Reading settings">
@@ -1047,6 +1055,7 @@ const preferencesPage = page({
 /* ---------------- developer pages ---------------- */
 const projects = pj.projects;
 const featured = projects.filter(p => p.featured);
+const caseStudies = featured.filter(p => p.detail);
 const catLabel = Object.fromEntries(pj.categories.map(c => [c.id, c.label]));
 const scatter = i => `--x:${[-160, 120, 200, -220, 90, -120, 180, -60][i % 8]}px;--y:${[140, 220, 120, 180, 260, 150, 200, 240][i % 8]}px;--r:${[-12, 9, -6, 14, -9, 7, -14, 11][i % 8]}deg`;
 const projCard = (p, i) => `<div class="proj fly" style="${scatter(i)};display:flex" data-tags="${p.tags.join(' ')}">
@@ -1091,7 +1100,7 @@ ${hasResearch || hasMedia ? `<p class="rv" style="margin-top:28px">${hasResearch
 </section>`;
 const researchPage = hasResearch ? page({
   mode: 'developer', route: '/developer/research', current: '/developer/research', title: 'Research, patents & awards — Aakash Priyadarshi',
-  desc: 'Publications, patents and awards by Aakash Priyadarshi, listed only where verified.',
+  desc: 'Explore Aakash Priyadarshi’s machine learning papers, patents, inventions and awards, with links to his research on Google Scholar.',
   jsonld: [websiteLD, personLD, webPage('/developer/research', 'Research, patents & awards'), ...PUBS.map((x, i) => ({ '@type': 'ScholarlyArticle', '@id': `${URL0}/developer/research#pub-${i}`, headline: x.title, author: { '@id': PERSON_ID }, ...(x.year ? { datePublished: x.year } : {}), ...(x.url ? { url: x.url } : {}), ...(x.doi ? { identifier: { '@type': 'PropertyValue', propertyID: 'DOI', value: x.doi } } : {}) }))],
   body: `<div class="dev-grid-bg"><section class="container" style="padding-top:96px;padding-bottom:96px"><div class="stack" style="max-width:820px">
 <p class="eyebrow in">// research</p><h1 class="h1">${words('Research, patents and awards.', { load: true, hi: [0] })}</h1>
@@ -1107,15 +1116,18 @@ const mediaPage = hasMedia ? page({
   jsonld: [websiteLD, personLD, webPage('/developer/media', 'Engineering in the media')],
   body: `<div class="dev-grid-bg"><section class="container" style="padding-top:96px;padding-bottom:96px"><div class="stack" style="max-width:820px">
 <p class="eyebrow in">// media</p><h1 class="h1">${words('Engineering in the media.', { load: true, hi: [2] })}</h1>
-<p class="lead in d3">Newspaper and video coverage of earlier engineering projects, most of them built with student teams. For book-related press, see the <a href="/press">author press page</a>.</p></div>
-<div class="grid" style="margin-top:48px">${MEDIA.map(x => `<${x.url ? `a href="${esc(x.url)}" rel="noopener"` : 'div'} class="card rv"><span class="chip">${esc(x.kind)}</span><h3 class="h3">${esc(x.project)}</h3><p class="muted">${esc(x.summary)}</p><p class="faint" style="font-size:13px">${[x.outlet, x.date && ym(x.date)].filter(Boolean).map(esc).join(' · ')}</p></${x.url ? 'a' : 'div'}>`).join('')}</div>
+<p class="lead in d3">Newspaper and video coverage of my earlier <a href="/developer#projects">engineering projects</a>, most of them built with student teams. For book-related press, see the <a href="/press">author press page</a>.</p></div>
+<div class="grid" style="margin-top:48px">${MEDIA.map(x => `<${x.url ? `a href="${esc(x.url)}" rel="noopener"` : 'div'} class="card rv"><span class="chip">${esc(x.kind)}</span><h2 class="h3">${esc(x.project)}</h2><p class="muted">${esc(x.summary)}</p><p class="faint" style="font-size:13px">${[x.outlet, x.date && ym(x.date)].filter(Boolean).map(esc).join(' · ')}</p></${x.url ? 'a' : 'div'}>`).join('')}</div>
 </section></div>`
 }) : null;
 
 const devPage = page({
   mode: 'developer', route: '/developer', current: '', title: 'Aakash Priyadarshi — AI engineer & full-stack developer',
-  desc: 'AI has to be correct, not just confident. Full-stack engineer and AI researcher working on evaluation, verifiers, RL environments, agents and production systems.',
-  jsonld: [websiteLD, personLD, profilePage('/developer', 'Aakash Priyadarshi — AI engineer & full-stack developer')],
+  desc: 'Explore Aakash Priyadarshi’s AI engineering portfolio, with case studies on evaluating AI agents, reinforcement learning environments and full-stack software.',
+  jsonld: [websiteLD, personLD, {
+    ...profilePage('/developer', 'Aakash Priyadarshi — AI engineer & full-stack developer'),
+    hasPart: caseStudies.map(p => ({ '@type': 'WebPage', name: p.name, url: URL0 + '/developer/projects/' + p.slug }))
+  }],
   body: `<div class="dev-grid-bg">
 <section id="home" class="container" style="padding-top:96px;padding-bottom:88px"><div class="split">
 <div class="stack">
@@ -1198,7 +1210,12 @@ const archSection = (slug, a) => `<section class="arch" id="arch-${esc(slug)}" d
 <details class="ar-list"><summary>All components (${a.nodes.length})</summary><ol>${a.nodes.map(n => `<li><strong>${esc(n.t)}</strong> · ${esc(n.s)}${n.body}</li>`).join('')}</ol>${a.srcNote ? `<p class="faint" style="font-size:13px">${esc(a.srcNote)}.</p>` : ''}</details>
 <script type="application/json" class="arch-data">${JSON.stringify(a).replace(/</g, '\\u003c')}</script>
 </section>`;
-const projectPages = featured.filter(p => p.detail).map(p => [`/developer/projects/${p.slug}`, page({
+const nextCase = i => {
+  if (caseStudies.length < 2) return '';
+  const next = caseStudies[(i + 1) % caseStudies.length];
+  return `<p class="rv"><a class="link-arrow" href="/developer/projects/${esc(next.slug)}">Next case study · ${esc(next.name)} →</a></p>`;
+};
+const projectPages = caseStudies.map((p, i) => [`/developer/projects/${p.slug}`, page({
   mode: 'developer', route: `/developer/projects/${p.slug}`, current: '/developer#projects', title: `${p.name} — Aakash Priyadarshi`, desc: p.summary,
   head: ARCH[p.slug] ? script('arch.js') : '',
   jsonld: [websiteLD, personLD, webPage(`/developer/projects/${p.slug}`, p.name, { about: { '@id': `${URL0}/developer/projects/${p.slug}#code` } }), { '@type': 'SoftwareSourceCode', '@id': `${URL0}/developer/projects/${p.slug}#code`, name: p.name, description: p.summary, author: { '@id': PERSON_ID }, ...(p.repo ? { codeRepository: p.repo } : {}), programmingLanguage: p.stack }],
@@ -1223,6 +1240,7 @@ ${(p.detail.media || []).length ? `<h2 class="rv">${(p.detail.media || []).some(
 ${ARCH[p.slug] ? archSection(p.slug, ARCH[p.slug]) : ''}
 ${p.repoNote ? `<p class="faint rv" style="font-size:14px">${esc(p.repoNote)}</p>` : ''}
 <div class="row rv" style="margin-top:36px">${p.repo ? `<a class="btn btn-primary" href="${esc(p.repo)}">View on GitHub</a>` : '<span class="chip">Private · no public repository</span>'}<a class="btn btn-ghost" href="/developer#projects">All projects</a></div>
+${nextCase(i)}
 </article>`
 })]);
 
@@ -1773,7 +1791,7 @@ function writeAll() {
   const indexable = routes.map(([r]) => r).filter(r => !pageMeta.get(r)?.noindex);
   // route list for tests and QA, written inside the output (a dotfile, which the server never serves)
   fs.writeFileSync(path.join(OUT, '.routes.json'), JSON.stringify(routes.map(([r]) => ({ route: r, ...pageMeta.get(r) })), null, 1));
-  fs.writeFileSync(path.join(OUT, 'sitemap.xml'), `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${indexable.map(r => `  <url><loc>${URL0}${r === '/' ? '/' : r}</loc></url>`).join('\n')}\n</urlset>\n`);
+  fs.writeFileSync(path.join(OUT, 'sitemap.xml'), `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9" xmlns:video="http://www.google.com/schemas/sitemap-video/1.1">\n${indexable.map(r => `  <url><loc>${esc(URL0 + r)}</loc>${films.sitemapVideos.get(r) || ''}</url>`).join('\n')}\n</urlset>\n`);
   // llms.txt: a plain-Markdown summary for AI assistants, generated from the same content files
   {
     const P = pj.projects, groups = pj.groups, L = site.person.links;
