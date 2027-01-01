@@ -60,6 +60,31 @@ test('book retailer links are distinct by format and render on the public book p
   }
 });
 
+test('a Hindi-first catalogue keeps distinct English and Hindi trailer links and players', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'film-order-'));
+  try {
+    for (const name of ['src', 'content']) fs.cpSync(path.join(ROOT, name), path.join(dir, name), { recursive: true });
+    fs.symlinkSync(path.join(ROOT, 'assets'), path.join(dir, 'assets'));
+    const file = path.join(dir, 'content/films.json');
+    const films = JSON.parse(fs.readFileSync(file, 'utf8'));
+    const hindi = films.filter(f => f.lang === 'hi');
+    const english = films.filter(f => !f.lang || f.lang === 'en');
+    fs.writeFileSync(file, JSON.stringify([...hindi, ...english]));
+    const out = path.join(dir, 'out');
+    const result = spawnSync(process.execPath, ['src/build.mjs'], {
+      cwd: dir, env: { ...process.env, DIST_DIR: out, BUILD_DRAFTS: '' }, encoding: 'utf8'
+    });
+    assert.equal(result.status, 0, result.stderr);
+    const expected = [english[0].slug, hindi[0].slug];
+    for (const route of ['index.html', 'book/index.html']) {
+      const h = fs.readFileSync(path.join(out, route), 'utf8');
+      const links = attr(h, /href="\/films\/([^"]+)" data-trailer/g);
+      assert.deepEqual([...new Set(links)], expected);
+      assert.deepEqual(attr(h, /<dialog class="cinema"[^>]* data-film="([^"]+)"/g), expected);
+    }
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
 test('film links, metadata and reader downloads point to the same media', () => {
   const films = JSON.parse(fs.readFileSync(path.join(ROOT, 'content/films.json'), 'utf8'));
   const guide = fs.readFileSync(path.join(DIST, 'films.md'), 'utf8');

@@ -651,6 +651,23 @@ test('sharing a film retries a failed download and permits another share after c
   } finally { await ctx.close(); }
 });
 
+test('Hindi watch pages keep English navigation and consent controls in English', async () => {
+  const films = JSON.parse(fs.readFileSync(path.join(ROOT, 'content/films.json'), 'utf8'));
+  for (const film of films.filter(f => f.lang === 'hi')) {
+    const { page, ctx } = await open('/films/' + film.slug);
+    try {
+      for (const selector of ['html', '.film-watch h1', '.film-transcript summary']) {
+        assert.ok(await page.locator(selector).evaluate(el => el.matches(':lang(hi)')), selector);
+      }
+      const controls = ['a.skip', '.site-header .menu-btn', '.site-footer .foot-line'];
+      if (await page.locator('[data-ga-choice]').count()) controls.push('[data-ga-consent="granted"]');
+      for (const selector of controls) {
+        assert.ok(await page.locator(selector).evaluate(el => el.matches(':lang(en)')), selector);
+      }
+    } finally { await ctx.close(); }
+  }
+});
+
 test('Hindi films include the Hindi message in native shares and support copying it separately', async () => {
   const { page, ctx, errors } = await open('/films');
   try {

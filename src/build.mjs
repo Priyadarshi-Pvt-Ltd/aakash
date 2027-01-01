@@ -81,7 +81,7 @@ const GA4_TOP_CHOICE = new Set(['/book', '/read']);
 let analytics = '';
 if (A.cloudflareBeaconToken) analytics += `<script defer src="https://static.cloudflareinsights.com/beacon.min.js" data-cf-beacon='${JSON.stringify({ token: A.cloudflareBeaconToken })}'></script>`;
 if (A.posthogKey) analytics += `<script src="/assets/ph.js" defer></script>`;
-const gaChoice = (settings = false) => `<section class="ga-choice${settings ? '' : ' container'}" data-ga-choice aria-label="Optional analytics" hidden>
+const gaChoice = (settings = false) => `<section class="ga-choice${settings ? '' : ' container'}" data-ga-choice lang="en" aria-label="Optional analytics" hidden>
 <p>${settings ? 'Choose whether to allow Google Analytics on public pages.' : 'May I use Google Analytics to understand how readers find the book?'} ${settings ? '' : '<a href="/privacy#analytics-settings">Analytics settings</a>'}</p>
 <div class="row"><button type="button" class="btn btn-ghost" data-ga-consent="denied">Decline analytics</button><button type="button" class="btn btn-ghost" data-ga-consent="granted">Allow analytics</button></div>
 <p class="muted" data-ga-status role="status"></p>
@@ -123,7 +123,7 @@ ${groupedLinks}</div><div class="nav-route-path" aria-hidden="true" hidden>/deve
   const mark = mode === 'author'
     ? `<img class="brand-mark" src="${brandAsset('author-portrait-seal.webp')}" alt="" width="38" height="38">`
     : `<svg class="brand-mark" width="38" height="38" viewBox="0 0 64 64" fill="currentColor" aria-hidden="true"><use href="${brandAsset('favicon.svg')}#ap"/></svg>`;
-  return `<header class="site-header"><div class="container"><nav class="nav" aria-label="Main">
+  return `<header class="site-header" lang="en"><div class="container"><nav class="nav" aria-label="Main">
 <a class="brand" href="${mode === 'author' ? '/' : '/developer'}">${mark}<span>Aakash Priyadarshi</span></a>
 <button class="menu-btn" type="button" aria-expanded="false" aria-controls="nav-menu" aria-label="Open menu">${icon.menu}<span>Menu</span></button>
 <div class="nav-menu" id="nav-menu">
@@ -155,7 +155,7 @@ function footer(mode, bookCaption = REL) {
     ? [col('Work', [DEV_LINKS.about, DEV_LINKS.projects, DEV_LINKS.experience, ...DEV_LINKS.evidence, DEV_LINKS.articles, DEV_LINKS.apps].map(([h, l]) => a(h, l.replace(/^\.\//, '').replace(/^./, c => c.toUpperCase())))), col('Get in touch', [a('/developer/contact', 'Contact'), a('/', 'Author side'), a('/privacy', 'Privacy')]), col('Connect', connect)]
     : [col('Read', [a('/book', 'The book'), ...(SHOP.visible ? [a('/book/buy', 'Shop'), a('/book/collectors-edition', 'Collector’s Edition')] : []), a('/films', 'Films'), a('/journal', 'Journal'), a('/quotes', 'Thoughts'), ...(SHOP.visible && SHOP.partners.open ? [a('/partners', 'Partner programme')] : [])]), col('About me', [a('/about', 'About'), a('/journey', 'Journey'), a('/press', 'Press'), a('/events', 'Events'), a('/contact', 'Contact')]), col('Connect', connect)];
   const book = dev ? '' : `<a class="foot-book" href="/book">${pic('book-cover', `Cover of ${B.title}`, { w: 640, h: 965 })}<span class="foot-book-cap"><span>${esc(bookCaption)}</span><span class="foot-more">Discover the book</span></span></a>`;
-  return `<footer class="site-footer">${dev ? '' : footArt}<div class="container foot-top">
+  return `<footer class="site-footer" lang="en">${dev ? '' : footArt}<div class="container foot-top">
 <div class="foot-sign"><p class="foot-name">Aakash <em>Priyadarshi</em></p><p class="foot-line">${dev ? 'AI has to be correct, not just confident.' : 'Engineer by day, storyteller by night.'}</p></div>
 <nav class="foot-cols" aria-label="Footer">${cols.join('')}</nav>
 ${book}</div>
@@ -217,7 +217,7 @@ ${gaScript}
 ${analytics}
 </head>
 <body>
-<a class="skip" href="#main">Skip to content</a>
+<a class="skip" href="#main" lang="en">Skip to content</a>
 ${bare ? '' : header(mode, current)}
 ${gaTopChoice ? gaChoice() : ''}
 <main id="main"${gaPage ? ' tabindex="-1"' : ''}>

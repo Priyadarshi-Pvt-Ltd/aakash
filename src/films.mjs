@@ -23,11 +23,12 @@ export function renderFilms({ page, webPage, websiteLD, personLD, bookLD, chapte
     if (!lines.length) throw new Error('Missing caption text for ' + film.slug);
     return lines;
   }
-  const [trailer] = films;
+  const trailer = films.find(f => f.lang === 'en');
   const reader = films.find(f => f.slug === 'for-someone');
   const originals = films.filter(f => f !== reader && f.lang === 'en');
   const hindi = films.filter(f => f.lang === 'hi');
   const [hindiFilm] = hindi;
+  if (!trailer || !hindiFilm) throw new Error('Both English and Hindi trailers are required');
   const label = (f, en, hi) => f.lang === 'hi' ? hi : en;
   const head = `<link rel="stylesheet" href="/assets/films.css?v=${av('films.css')}">
 <script defer src="/assets/films.js?v=${av('films.js')}"></script>`;
