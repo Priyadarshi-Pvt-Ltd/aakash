@@ -6,6 +6,8 @@
   const disable = 'ga-disable-' + gaId;
   const adsOff = { ad_storage: 'denied', ad_user_data: 'denied', ad_personalization: 'denied' };
   const retailers = new Map([['Amazon', 'amazon'], ['Amazon Paperback', 'amazon'], ['Amazon Hardcover', 'amazon'], ['Kindle', 'kindle'], ['Flipkart', 'flipkart'], ['Flipkart Paperback', 'flipkart'], ['Flipkart Hardcover', 'flipkart'], ['Clever Fox Publishing', 'clever_fox'], ['Ziffybees', 'ziffybees'], ['Ziffybees Paperback', 'ziffybees'], ['Ziffybees Hardcover', 'ziffybees']]);
+  const allowedMarkets = new Set(['IN', 'GB', 'US', 'CA', 'AU', 'DE', 'FR', 'IT', 'ES', 'NL', 'IE', 'JP', 'BR', 'MX', 'PL', 'SE', 'BE', 'all']);
+  const allowedFormats = new Set(['paperback', 'hardcover', 'kindle']);
   let started = false;
 
   function savedChoice() {
@@ -92,13 +94,22 @@
     if (name === 'retailer_click') {
       const retailer = retailers.get(props.label);
       const params = retailer ? { retailer } : {};
-      const format = / (Paperback|Hardcover)$/.exec(props.label)?.[1].toLowerCase();
-      const placement = new Map([['/', 'home'], ['/book', 'book'], ['/read', 'chapter_end'], ['/book/buy', 'shop']]).get(gaPage);
+      const format = allowedFormats.has(props.format) ? props.format : / (Paperback|Hardcover)$/.exec(props.label)?.[1].toLowerCase();
+      const placement = new Map([['/', 'home'], ['/book', 'book'], ['/read', 'chapter_end'], ['/book/buy', 'shop'], ['/book/worldwide', 'worldwide']]).get(gaPage);
       if (retailer && format) params.format = format;
+      if (retailer && allowedMarkets.has(props.market)) params.marketplace = props.market;
       if (placement) params.placement = placement;
       window.gtag('event', name, params);
     }
-    if (['reader_letter_sent', 'review_click'].includes(name)) window.gtag('event', name);
+    if (name === 'reader_letter_sent') window.gtag('event', name);
+    if (name === 'review_click') window.gtag('event', name, {
+      ...(allowedMarkets.has(props.market) && { marketplace: props.market }),
+      ...(allowedFormats.has(props.format) && { format: props.format })
+    });
+    if (name === 'marketplace_selected' && allowedMarkets.has(props.market)) window.gtag('event', name, { marketplace: props.market });
+    if (name === 'edition_unavailable' && allowedFormats.has(props.format) && allowedMarkets.has(props.market)) {
+      window.gtag('event', name, { format: props.format, marketplace: props.market });
+    }
     if (['card_download', 'share', 'copy_link'].includes(name)) {
       const params = {};
       if (['letter', 'launch', 'finished'].includes(props.kind)) params.card_type = props.kind;

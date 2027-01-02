@@ -11,6 +11,7 @@ import pg from 'pg';
 import { startMocks, startServer, build, ROOT, TEST_DB, dbName, dropSchema } from './helpers.mjs';
 import { openStore } from '../src/store.mjs';
 import { createShop, loadShopConfig } from '../src/shop.mjs';
+import { catalogFor, publicListings, validateListing } from '../src/marketplaces.mjs';
 
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 // State-based waiting for the race tests: how many database sessions are waiting on the session `pid`, and a bounded poll for a condition.
@@ -42,7 +43,7 @@ const env = extra => ({
   OUTBOX_RETRY_MS: 100, OUTBOX_INTERVAL_MS: 250, ...extra
 });
 before(async () => {
-  build();
+  build({ BUILD_DATE: '2027-01-02' });
   tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'ap-shop-'));
   cfgFile = path.join(tmp, 'shop.json'); fs.writeFileSync(cfgFile, JSON.stringify(shopCfg()));
   mocks = await startMocks();
@@ -52,15 +53,31 @@ after(async () => { await srv?.stop(); await mocks?.close(); fs.rmSync(tmp, { re
 beforeEach(() => mocks.reset());
 
 const seal = (purpose, data) => { const key = crypto.createHmac('sha256', AUTH_SECRET).update('admin-' + purpose + '-v1').digest(); const body = Buffer.from(JSON.stringify(data)).toString('base64url'); return body + '.' + crypto.createHmac('sha256', key).update(body).digest('base64url'); };
-const sessionFor = email => '__Host-ap_admin=' + seal('session', { e: email, x: Date.now() + 3600e3, k: 's' });
+const sessionFor = (email, now = Date.now()) => '__Host-ap_admin=' + seal('session', { e: email, x: now + 3600e3, k: 's' });
 const ADMIN_COOKIE = () => sessionFor(ADMIN);
 const codeOf = email => ((mocks.state.resend.sent.filter(m => m.body.to[0] === email).at(-1) || { body: { text: '' } }).body.text.match(/\b(\d{6})\b/) || [])[1];
 const cookieOf = r => (r.headers.get('set-cookie') || '').split(';')[0];
-async function call(method, p, body, { cookie, origin = ORIGIN, ip = nextIp(), headers = {} } = {}) {
+async function call(method, p, body, { cookie, origin = ORIGIN, ip = nextIp(), headers = {}, server = srv } = {}) {
   const h = { 'X-Real-IP': ip, ...headers }; if (origin) h.Origin = origin; if (cookie) h.Cookie = cookie; if (body !== undefined) h['Content-Type'] = 'application/json';
-  const r = await fetch(srv.url + p, { method, headers: h, body: body === undefined ? undefined : JSON.stringify(body), redirect: 'manual' });
+  const r = await fetch(server.url + p, { method, headers: h, body: body === undefined ? undefined : JSON.stringify(body), redirect: 'manual' });
   const text = await r.text(); let j = null; try { j = JSON.parse(text); } catch {}
   return { status: r.status, j, text, headers: r.headers };
+}
+async function startMarketplaceServer(t, instant, seed) {
+  const dataDir = path.join(tmp, instant);
+  const schema = dbName(dataDir);
+  let server;
+  t.after(async () => {
+    try { await server?.stop(); }
+    finally { await dropSchema(schema); }
+  });
+  if (seed) {
+    const store = await openStore({ url: TEST_DB, schema, retryDelays: [0] });
+    try { await seed(store); }
+    finally { await store.close(); }
+  }
+  server = await startServer(env({ DATA_DIR: dataDir, AP_TEST_NOW: instant }));
+  return server;
 }
 const buyer = (o = {}) => ({ product: 'hardcover', qty: 1, name: 'Ria Sen', email: 'ria@example.com', phone: '98765 43210', addr1: '12 Lake Road', addr2: '', city: 'Patna', state: 'Bihar', pincode: '800001', country: 'India', consent: true, turnstile: 'checkout:tok', ...o });
 const sign = (rzpOrder, payment) => crypto.createHmac('sha256', KEY_SECRET).update(`${rzpOrder}|${payment}`).digest('hex');
@@ -87,6 +104,170 @@ test('shop: the buy page, terms and config are public when switched on; the pric
   assert.deepEqual([q.j.subtotal, q.j.shipping, q.j.total], [139800, 6000, 145800]);
   assert.equal((await call('POST', '/api/shop/quote', { product: 'hardcover', qty: 4 })).status, 400);
   assert.equal((await call('POST', '/api/shop/quote', { product: 'paperback', qty: 1 })).status, 404);
+});
+
+test('marketplaces: admin publishes each edition independently and every public format uses the approved catalogue', async t => {
+  const instant = '2027-01-02T12:00:00.000Z';
+  const server = await startMarketplaceServer(t, instant);
+  const marketCall = (method, route, body, options) => call(method, route, body, { ...options, server });
+  const endpoint = '/api/admin/marketplaces';
+  const cookie = sessionFor(ADMIN, Date.parse(instant));
+  const siteBook = JSON.parse(fs.readFileSync(path.join(ROOT, 'content/site.json'), 'utf8')).book;
+  const staticListings = catalogFor(siteBook, [], '2027-01-02').kdp;
+  const staticKindleUrls = staticListings.filter(row => row.format === 'kindle').map(row => row.url);
+  const initialDirectory = await marketCall('GET', '/book/worldwide');
+  for (const url of staticKindleUrls) assert.ok(initialDirectory.text.includes(`href="${url}"`), `server-rendered Kindle link: ${url}`);
+  const gb = { market: 'GB', format: 'paperback', asin: 'B0TEST001A', price: '12.99', review: true, published: false };
+  const us = { market: 'US', format: 'kindle', asin: 'B0TEST002A', price: 2.99, indiaKindle: true, published: true };
+  const gbUrl = 'https://www.amazon.co.uk/dp/B0TEST001A';
+  const usUrl = 'https://www.amazon.com/dp/B0TEST002A';
+  assert.equal((await marketCall('GET', endpoint)).status, 401);
+  const initialAdmin = await marketCall('GET', endpoint, undefined, { cookie });
+  assert.equal(initialAdmin.status, 200);
+  for (const format of ['kindle', 'paperback', 'hardcover']) {
+    assert.ok(initialAdmin.j.listings.some(row => row.market === 'US' && row.format === format && row.published), `static US ${format} is editable before a saved override`);
+  }
+  assert.equal((await marketCall('POST', endpoint, gb)).status, 401);
+  assert.equal((await marketCall('POST', endpoint, gb, { cookie, origin: 'https://example.org' })).status, 403);
+  assert.equal((await marketCall('POST', endpoint, { ...gb, asin: 'https://example.org' }, { cookie })).status, 400);
+  assert.equal((await marketCall('POST', endpoint, { ...gb, market: 'IN' }, { cookie })).status, 400);
+  assert.equal((await marketCall('POST', endpoint, { market: 'US', format: 'hardcover', asin: 'B0HYDKVRXS', published: true }, { cookie })).status, 409, 'a static paperback ASIN cannot also be assigned to hardcover');
+  assert.equal((await marketCall('POST', endpoint, gb, { cookie })).status, 200);
+  assert.ok(!(await marketCall('GET', '/book/worldwide')).text.includes(gbUrl));
+  const [ukSave, usSave] = await Promise.all([
+    marketCall('POST', endpoint, { ...gb, published: true }, { cookie }),
+    marketCall('POST', endpoint, us, { cookie })
+  ]);
+  assert.deepEqual([ukSave.status, usSave.status], [200, 200]);
+  assert.equal((await marketCall('POST', endpoint, { ...gb, format: 'hardcover', published: true }, { cookie })).status, 409);
+  for (const page of ['/book', '/book/worldwide', '/', '/read', '/book/buy']) {
+    const response = await marketCall('GET', page);
+    assert.equal(response.status, 200);
+    assert.ok(response.text.includes(`href="${gbUrl}"`) && response.text.includes(`href="${usUrl}"`), page);
+    assert.ok(response.text.includes('https://amzn.in/d/07DaddF5'), page);
+    assert.ok(response.text.includes('href="https://www.amazon.in/dp/B0HYS8CPD5"'), page);
+    assert.ok(response.text.includes('ISBN 9788166213991'), page);
+    for (const row of staticListings.filter(row => !(row.market === 'US' && row.format === 'kindle') && !(row.market === 'GB' && row.format === 'paperback'))) {
+      assert.ok(response.text.includes(`href="${row.url}"`), `${page}: ${row.market} ${row.format}`);
+    }
+    assert.ok(!response.text.includes('/dp/B0TEST001A?'));
+  }
+  const directory = await marketCall('GET', '/book/worldwide');
+  assert.equal(directory.headers.get('cache-control'), 'no-store');
+  assert.match(directory.text, /<link rel="canonical" href="https:\/\/aakashpriyadarshi\.com\/book\/worldwide"/);
+  assert.match(directory.text, /"price":12\.99,"priceCurrency":"GBP","eligibleRegion":"GB"/);
+  assert.ok((await marketCall('GET', '/book/a-happy-man-who-didnt-cry/thank-you')).text.includes('https://www.amazon.co.uk/review/create-review?asin=B0TEST001A'));
+  for (const page of ['/llms.txt', '/llms.md', '/book.md', '/book/worldwide.md', '/book/worldwide']) {
+    const response = await marketCall('GET', page, undefined, { headers: { Accept: 'text/markdown' } });
+    assert.ok(response.text.includes(gbUrl) && response.text.includes(usUrl), page);
+    for (const row of staticListings.filter(row => !(row.market === 'US' && row.format === 'kindle') && !(row.market === 'GB' && row.format === 'paperback'))) {
+      assert.ok(response.text.includes(row.url), `${page}: ${row.market} ${row.format}`);
+    }
+    assert.doesNotMatch(response.text, /<!--\/?market:/);
+  }
+  const sitemap = (await marketCall('GET', '/sitemap.xml')).text;
+  assert.match(sitemap, /<loc>https:\/\/aakashpriyadarshi\.com\/book\/worldwide<\/loc><lastmod>\d{4}-\d{2}-\d{2}<\/lastmod>/);
+  assert.doesNotMatch(sitemap, /amazon\.(com|co\.uk)/);
+  assert.equal((await marketCall('POST', endpoint, gb, { cookie })).status, 200);
+  const hidden = await marketCall('GET', '/book/worldwide');
+  assert.ok(!hidden.text.includes(gbUrl) && hidden.text.includes(usUrl));
+
+  const india = staticListings.find(row => row.market === 'IN' && row.format === 'kindle');
+  const withdrawn = await marketCall('POST', endpoint, { ...india, published: false }, { cookie });
+  assert.equal(withdrawn.status, 200);
+  assert.ok(withdrawn.j.listings.some(row => row.market === 'IN' && row.format === 'kindle' && !row.published), 'the editor keeps the withdrawn static row and its ASIN');
+  assert.ok(!(await marketCall('GET', endpoint, undefined, { cookie })).j.listings.some(row => row.market === 'IN' && row.format === 'kindle' && row.published));
+  assert.doesNotMatch((await marketCall('GET', '/book')).text, /href="https:\/\/www\.amazon\.in\/dp\/B0HYS8CPD5"/);
+  assert.equal((await marketCall('POST', endpoint, { ...india, published: true }, { cookie })).status, 200, 'the static listing can be restored from the editor');
+});
+
+test('marketplaces: proxy country detection never changes the shared HTML', async () => {
+  const headers = { 'CF-IPCountry': 'GB', 'CF-Connecting-IP': '192.0.2.2' };
+  const detected = await call('GET', '/api/book/market', undefined, { ip: '173.245.48.1', headers });
+  assert.deepEqual(detected.j, { region: 'GB' });
+  assert.equal(detected.headers.get('cache-control'), 'no-store');
+  assert.deepEqual((await call('GET', '/api/book/market', undefined, { headers })).j, { region: null });
+  for (const code of ['XX', 'T1', 'GB, IN', 'ZZ']) {
+    assert.deepEqual((await call('GET', '/api/book/market', undefined, { ip: '173.245.48.1', headers: { 'CF-IPCountry': code } })).j, { region: null });
+  }
+  const uk = await call('GET', '/book/worldwide', undefined, { ip: '173.245.48.1', headers });
+  const india = await call('GET', '/book/worldwide', undefined, { ip: '173.245.48.1', headers: { 'CF-IPCountry': 'IN', 'User-Agent': 'Googlebot' } });
+  assert.equal(uk.text, india.text);
+});
+
+test('marketplaces: a deployment built before the India Kindle cutoff retires the static link and updates the sitemap', async t => {
+  const afterCutoff = await startMarketplaceServer(t, '2027-02-26T18:30:00.000Z'); // 27 February at midnight in India
+  for (const page of ['/book', '/book/worldwide', '/', '/read', '/book/buy', '/book.md', '/book/worldwide.md', '/llms.txt']) {
+    const response = await fetch(afterCutoff.url + page);
+    assert.equal(response.status, 200, page);
+    assert.doesNotMatch(await response.text(), /https:\/\/www\.amazon\.in\/dp\/B0HYS8CPD5/, page);
+  }
+  const sitemap = await fetch(afterCutoff.url + '/sitemap.xml');
+  assert.match(await sitemap.text(), /<loc>https:\/\/aakashpriyadarshi\.com\/book\/worldwide<\/loc><lastmod>2027-02-27<\/lastmod>/);
+});
+
+test('marketplaces: rescheduling an expired listing preserves the sitemap modification date', async t => {
+  const instant = '2027-01-15T12:00:00.000Z';
+  const listing = { market: 'GB', format: 'paperback', asin: 'B0TEST001A', published: true, ends: '2027-01-10' };
+  const server = await startMarketplaceServer(t, instant, store =>
+    store.setSetting('marketplace.GB.paperback', { ...listing, verifiedOn: '2027-01-02', publicModifiedOn: '2027-01-02' }));
+  const lastmod = /<loc>https:\/\/aakashpriyadarshi\.com\/book\/worldwide<\/loc><lastmod>2027-01-10<\/lastmod>/;
+  assert.match((await call('GET', '/sitemap.xml', undefined, { server })).text, lastmod);
+  const save = await call('POST', '/api/admin/marketplaces', { ...listing, starts: '2027-02-01', ends: '2027-02-02' },
+    { server, cookie: sessionFor(ADMIN, Date.parse(instant)) });
+  assert.equal(save.status, 200);
+  assert.match((await call('GET', '/sitemap.xml', undefined, { server })).text, lastmod);
+});
+
+test('marketplaces: dated offers, India Kindle fallback and input validation', () => {
+  const row = (market, asin, other = {}) => ({ market, asin, format: 'kindle', published: true, verifiedOn: '2027-01-02', ...other });
+  const india = row('IN', 'B0TEST001A');
+  const us = row('US', 'B0TEST002A', { indiaKindle: true });
+  assert.equal(publicListings([india, us], '2027-02-26').find(r => r.region === 'IN').market, 'IN');
+  assert.equal(publicListings([india, us], '2027-02-27').find(r => r.region === 'IN').market, 'US');
+  assert.equal(publicListings([india, { ...us, indiaKindle: false }], '2027-02-27').some(r => r.region === 'IN'), false);
+  const book = JSON.parse(fs.readFileSync(path.join(ROOT, 'content/site.json'), 'utf8')).book;
+  const combined = catalogFor(book, [row('US', 'B0TEST004A', { indiaKindle: true })], '2027-02-26');
+  assert.equal(combined.kdp.filter(r => r.region === 'IN' && r.format === 'kindle').length, 1, 'India fallback selection sees static and saved listings together');
+  const gb = row('GB', 'B0TEST003A', { starts: '2027-01-20', ends: '2027-03-01' });
+  assert.equal(publicListings([gb], '2027-01-19').length, 0);
+  assert.equal(publicListings([gb], '2027-01-20').length, 1);
+  assert.equal(publicListings([gb], '2027-03-01').length, 0);
+  assert.equal(publicListings([{ ...gb, verifiedOn: '' }], '2027-01-20').length, 0);
+  for (const bad of [{ market: ['GB'] }, { asin: '../BAD-ASIN' }, { isbn: '9788166213983' }, { price: true },
+    { price: -1 }, { starts: '2027-02-29' }, { ends: '2027-01-10' }, { indiaKindle: true }]) {
+    assert.throws(() => validateListing({ ...gb, ...bad }));
+  }
+});
+
+test('marketplaces: all supplied Amazon formats are static, country-specific links and India Kindle retires on schedule', () => {
+  const book = JSON.parse(fs.readFileSync(path.join(ROOT, 'content/site.json'), 'utf8')).book;
+  const before = catalogFor(book, [], '2027-02-26');
+  const indiaKindle = before.all.find(row => row.region === 'IN' && row.format === 'kindle');
+  assert.deepEqual({ asin: indiaKindle.asin, url: indiaKindle.url, isbn: indiaKindle.isbn }, {
+    asin: 'B0HYS8CPD5', url: 'https://www.amazon.in/dp/B0HYS8CPD5', isbn: '9788166213991'
+  });
+  assert.ok(before.all.some(row => row.url === 'https://amzn.in/d/07DaddF5'));
+  assert.ok(before.all.some(row => row.url === 'https://amzn.in/d/02dZoap4'));
+  assert.deepEqual(before.all.filter(row => row.format === 'kindle').map(row => row.region).sort(), ['AU', 'BR', 'CA', 'DE', 'ES', 'FR', 'GB', 'IN', 'IT', 'JP', 'MX', 'NL', 'US']);
+  const domains = { US: 'com', GB: 'co.uk', DE: 'de', FR: 'fr', ES: 'es', IT: 'it', NL: 'nl', JP: 'co.jp', BR: 'com.br', CA: 'ca', MX: 'com.mx', AU: 'com.au' };
+  for (const [format, asin, isbn] of [
+    ['kindle', 'B0HYS8CPD5', '9788166213991'],
+    ['paperback', 'B0HYDKVRXS', '9788166213984'],
+    ['hardcover', 'B0HYDDS7LS', '9788166214264']
+  ]) {
+    const rows = before.kdp.filter(row => row.format === format);
+    const expectedMarkets = format === 'kindle' ? ['AU', 'BR', 'CA', 'DE', 'ES', 'FR', 'GB', 'IN', 'IT', 'JP', 'MX', 'NL', 'US'] : ['AU', 'BR', 'CA', 'DE', 'ES', 'FR', 'GB', 'IT', 'JP', 'MX', 'NL', 'US'];
+    assert.deepEqual(rows.map(row => row.market).sort(), expectedMarkets);
+    for (const row of rows) {
+      const host = row.market === 'IN' ? 'in' : domains[row.market];
+      assert.equal(row.url, `https://www.amazon.${host}/dp/${asin}`);
+      assert.equal(row.isbn, isbn);
+    }
+  }
+  assert.equal(catalogFor(book, [], '2027-02-27').all.some(row => row.region === 'IN' && row.format === 'kindle'), false);
+  assert.equal(catalogFor(book, [{ market: 'IN', format: 'kindle', asin: 'B0TEST001A', published: false }], '2027-02-26').all.some(row => row.region === 'IN' && row.format === 'kindle'), false);
+  for (const row of before.all.filter(row => row.format === 'kindle')) assert.equal(row.url, `https://www.amazon.${{ IN: 'in', US: 'com', GB: 'co.uk', DE: 'de', FR: 'fr', ES: 'es', IT: 'it', NL: 'nl', JP: 'co.jp', BR: 'com.br', CA: 'ca', MX: 'com.mx', AU: 'com.au' }[row.region]}/dp/B0HYS8CPD5`);
 });
 
 test('shop: checkout validates details, needs Turnstile, and creates a Razorpay order for the server-computed amount', async () => {
@@ -919,6 +1100,14 @@ test('partner events never pay. Verified retail rows reconcile once, reverse and
     assert.equal((await call('POST', '/api/event', { name, props: { label } }, { cookie: ref })).status, 204);
   }
   assert.deepEqual((await me()).engagement, { chapter: 1, film: 1, flipkart: 1 });
+  const kindle = { label: 'Kindle', market: 'US', format: 'kindle', href: 'https://www.amazon.com/dp/B0HYS8CPD5' };
+  const click = props => call('POST', '/api/event', { name: 'retailer_click', props }, { cookie: ref });
+  assert.equal((await click(kindle)).status, 204);
+  assert.equal((await me()).engagement.amazon, 1);
+  for (const mismatch of [{ market: 'GB' }, { href: 'https://www.amazon.com/dp/B0TEST001A' }, { label: 'Unknown' }]) {
+    assert.equal((await click({ ...kindle, ...mismatch })).status, 204);
+  }
+  assert.equal((await me()).engagement.amazon, 1);
   assert.equal((await me()).retail.balance, 0);
   const row = 'flipkart,PR50READ,statement-001,2,110.50,verified';
   const record = rows => post('retail', { rows, confirmed: true });

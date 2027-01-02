@@ -71,6 +71,16 @@ Visitor ──► Cloudflare (DNS, proxy, WAF/bot features, edge rate-limit rule
 GitHub plan note: the `Protect main` ruleset exists but GitHub enforces rulesets on private repositories only on paid
 plans, so this workflow is followed by convention, by CodeRabbit's checks and by the agent instructions.
 
+### Marketplace listings
+
+Open **Settings → Book distribution** to manage Amazon listings for each marketplace and format. The author-confirmed Kindle, paperback and hardcover listings are recorded in `book.marketplaceListings` in `content/site.json`, which keeps all country links visible in the initial HTML and Markdown. India’s existing Amazon, Flipkart and Ziffybees print links remain in the Indian catalog. A saved dashboard entry for the same marketplace and format takes precedence, so an edition can be replaced or taken offline there. Enter an ASIN from the KDP Bookshelf and use the preview to verify the title, format and buy button. Enter an ISBN and local price only if you can verify them. Select the publishing checkbox and save to add the link to the public pages. Clear the checkbox and save to take a listing offline. Optional dates are inclusive for the first day to show and exclusive for the first day to hide, using the India calendar.
+
+The six Clever Fox print links in India come from the existing book configuration. For Kindle in India, Amazon.in links expire on 27 February 2027. The Amazon.com Kindle listing serves India only if you confirm Indian Kindle account eligibility in the editor. Verify this with an eligible Amazon account. The US price is shown in USD.
+
+The worldwide directory, book page, shop, chapter and AI-readable files use the same approved catalogue. The next request to the saving Railway replica gets the new links. Other replicas use the existing settings refresh interval. The public responses that contain catalogue fragments and the separate country lookup set `Cache-Control: no-store`. Preserve this behavior in any future Cloudflare cache rules. Automatic selection uses `CF-IPCountry` from the trusted proxy path. The selector remembers a manual choice on that browser. The admin preview uses a region parameter for that visit.
+
+When testing a new listing, use the raw HTML of `/book/worldwide` and `/book` to verify the direct destination and compare it with the equivalent Markdown. Verify that the directory appears in the sitemap and that the page works with JavaScript disabled. In Search Console, inspect the directory and compare the fetched HTML with the live listing. Amazon controls purchases and availability on its own storefronts.
+
 ## 3. Deployment
 
 - **Trigger:** a merge to `main` on `Priyadarshi-Pvt-Ltd/aakash`. Railway builds the `Dockerfile` and replaces the

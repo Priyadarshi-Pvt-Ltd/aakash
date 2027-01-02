@@ -512,6 +512,80 @@
     api('/api/admin/settings').then(function (r) { if (r.ok) renderS(r.j); else { $('[data-set-storage]').hidden = false; ['visible', 'join', 'checkout'].forEach(function (k) { as.querySelector('[data-set="' + k + '"]').disabled = true; }); } });
   }
 
+  var marketForm = $('[data-market-admin]');
+  if (marketForm) {
+    var marketFields = marketForm.elements;
+    var marketStatus = $('.form-status', marketForm);
+    var marketPreview = $('[data-market-preview]', marketForm);
+    var regionPreview = $('[data-market-region-preview]');
+    var marketRows = [];
+    var selectedMarket = function () { return marketFields.market.selectedOptions[0].dataset; };
+    var showMarketPreview = function () {
+      var asin = marketFields.asin.value.trim().toUpperCase();
+      marketPreview.hidden = !/^[A-Z0-9]{10}$/.test(asin);
+      if (!marketPreview.hidden) marketPreview.href = 'https://' + selectedMarket().host + '/dp/' + asin;
+      else marketPreview.removeAttribute('href');
+    };
+    var showListing = function () {
+      var market = marketFields.market.value;
+      var config = selectedMarket();
+      Array.from(marketFields.format.options).forEach(function (o) {
+        o.disabled = !config.formats.split(' ').includes(o.value);
+      });
+      if (!marketFields.format.selectedOptions.length || marketFields.format.selectedOptions[0].disabled) {
+        marketFields.format.value = config.formats.split(' ')[0];
+      }
+      var format = marketFields.format.value;
+      regionPreview.href = '/book/worldwide?region=' + encodeURIComponent(market);
+      var row = marketRows.find(function (r) { return r.market === market && r.format === format; });
+      ['asin', 'isbn', 'price', 'starts', 'ends'].forEach(function (key) { marketFields[key].value = row?.[key] ?? ''; });
+      ['published', 'review', 'indiaKindle'].forEach(function (key) { marketFields[key].checked = row?.[key] === true; });
+      $('[data-india-kindle]', marketForm).hidden = market !== 'US' || format !== 'kindle';
+      marketFields.price.step = config.currency === 'JPY' ? '1' : '0.01';
+      $('[data-market-currency]', marketForm).textContent = 'Verified local price (optional, ' + config.currency + ')';
+      $('[data-market-current]', marketForm).textContent = row?.published
+        ? 'Approved for display · Verified on ' + row.verifiedOn : row ? 'Saved as a draft' : 'No listing saved yet';
+      showMarketPreview();
+    };
+    ['market', 'format'].forEach(function (key) {
+      marketFields[key].addEventListener('change', function () { say(marketStatus, '', ''); showListing(); });
+    });
+    marketForm.addEventListener('input', function (e) {
+      if (e.target.name === 'asin') showMarketPreview();
+      if (['asin', 'isbn', 'price', 'starts', 'ends', 'indiaKindle', 'review'].includes(e.target.name)) marketFields.published.checked = false;
+    });
+    marketForm.addEventListener('submit', async function (e) {
+      e.preventDefault();
+      var input = Object.fromEntries(new FormData(marketForm));
+      ['published', 'review', 'indiaKindle'].forEach(function (key) { input[key] = marketFields[key].checked; });
+      var controls = Array.from(marketForm.elements);
+      controls.forEach(function (el) { el.disabled = true; });
+      say(marketStatus, '', 'Saving…');
+      try {
+        var res = await api('/api/admin/marketplaces', input);
+        controls.forEach(function (el) { el.disabled = false; });
+        if (res.ok) {
+          marketRows = res.j.listings;
+          showListing();
+          say(marketStatus, 'success', 'Saved.');
+        } else say(marketStatus, 'error', res.j.error || 'Could not save the listing.');
+      } catch {
+        say(marketStatus, 'error', 'Could not reach the server. Check the saved listing before retrying.');
+      } finally {
+        controls.forEach(function (el) { el.disabled = false; });
+      }
+    });
+    api('/api/admin/marketplaces').then(function (res) {
+      if (!res.ok) {
+        say($('[data-market-storage]'), 'error', res.j.error || 'Marketplace settings are unavailable.');
+        return;
+      }
+      marketRows = res.j.listings;
+      marketForm.hidden = false;
+      showListing();
+    }).catch(function () { say($('[data-market-storage]'), 'error', 'Could not load marketplace settings.'); });
+  }
+
   /* ---------- admin: partners ---------- */
   var ap = $('[data-adm-partners]');
   if (ap) {

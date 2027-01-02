@@ -13,7 +13,7 @@ const SECRET = 'ui-auth-secret-0123456789abcdefghijklmnopq', KEY_SECRET = 'rzp_u
 const SHOTS = process.env.SHOP_SHOTS || '';
 let srv, browser, mocks, tmp;
 before(async () => {
-  build();
+  build({ BUILD_DATE: '2027-01-02' });
   tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'ap-shopui-'));
   const c = JSON.parse(fs.readFileSync(path.join(ROOT, 'content/shop.json'), 'utf8'));
   c.enabled = true; c.shipDays = 3; c.returnDays = 7;
@@ -26,15 +26,15 @@ before(async () => {
 after(async () => { await browser?.close(); await srv?.stop(); await mocks?.close(); fs.rmSync(tmp, { recursive: true, force: true }); });
 
 const session = email => { const key = crypto.createHmac('sha256', SECRET).update('admin-session-v1').digest(); const body = Buffer.from(JSON.stringify({ e: email, x: Date.now() + 3600e3, k: 's' })).toString('base64url'); return body + '.' + crypto.createHmac('sha256', key).update(body).digest('base64url'); };
-async function open(p, { width = 1280, height = 900, cookieFor } = {}) {
+async function open(p, { width = 1280, height = 900, cookieFor, server = srv } = {}) {
   const ctx = await browser.newContext({ viewport: { width, height } });
-  if (cookieFor) await ctx.addCookies([{ name: 'ap_admin', value: session(cookieFor), url: srv.url }]);
+  if (cookieFor) await ctx.addCookies([{ name: 'ap_admin', value: session(cookieFor), url: server.url }]);
   const page = await ctx.newPage(); const errors = [];
   page.on('pageerror', e => { if (!/Transition was aborted because of invalid state/.test(String(e))) errors.push(String(e)); }); // Chromium noise on cross-document view transitions
   await page.route(/challenges\.cloudflare\.com|cloudflareinsights\.com/, r => r.abort());
   // Stand-in for Razorpay Checkout: records the options; the test completes the payment like Razorpay would.
   await page.route('https://checkout.razorpay.com/v1/checkout.js', r => r.fulfill({ contentType: 'text/javascript', body: 'window.Razorpay=function(o){this.o=o;window.__rzp=o;};Razorpay.prototype.on=function(){};Razorpay.prototype.open=function(){window.__rzpOpen=true;};' }));
-  await page.goto(srv.url + p);
+  await page.goto(server.url + p);
   return { ctx, page, errors };
 }
 let seq = 0;
@@ -54,6 +54,55 @@ async function seedOrder(o = {}) {
   return { id: c.j.order, access: c.j.access, url: `/book/order?o=${c.j.order}&k=${c.j.access}` };
 }
 const shot = (page, name, fullPage = true) => SHOTS ? page.screenshot({ path: path.join(SHOTS, name + '.png'), fullPage }) : null;
+
+test('marketplace editor publishes a verified link and the mobile selector remembers a manual choice', async () => {
+  const editor = await open('/admin/settings', { cookieFor: ADMIN });
+  const shopper = await browser.newContext({ viewport: { width: 360, height: 780 }, isMobile: true, hasTouch: true });
+  const url = 'https://www.amazon.co.uk/dp/B0TEST003A';
+  try {
+    const form = editor.page.locator('[data-market-admin]');
+    await form.waitFor({ state: 'visible' });
+    await form.getByLabel('Marketplace', { exact: true }).selectOption('GB');
+    await form.getByLabel('Format', { exact: true }).selectOption('paperback');
+    await form.getByLabel('Amazon ASIN').fill('B0TEST003A');
+    assert.equal(await form.getByRole('link', { name: 'Preview Amazon product page' }).getAttribute('href'), url);
+    await form.getByLabel('Verified local price', { exact: false }).fill('14.99');
+    await form.getByLabel('I verified the title', { exact: false }).check();
+    await form.getByRole('button', { name: 'Save marketplace listing' }).click();
+    await form.getByText('Saved.', { exact: true }).waitFor();
+    await editor.page.reload();
+    await form.waitFor({ state: 'visible' });
+    await form.getByLabel('Marketplace', { exact: true }).selectOption('GB');
+    await form.getByLabel('Format', { exact: true }).selectOption('paperback');
+    assert.ok(await form.getByLabel('I verified the title', { exact: false }).isChecked());
+    assert.equal(await editor.page.getByRole('link', { name: 'Preview the public buying guide' }).getAttribute('href'), '/book/worldwide?region=GB');
+
+    const page = await shopper.newPage();
+    await page.route('**/api/book/market', r => r.fulfill({ json: { region: 'GB' } }));
+    await page.goto(srv.url + '/book/worldwide');
+    const recommendation = page.locator('[data-market-recommended]');
+    await recommendation.getByRole('link', { name: 'Amazon United Kingdom · Paperback' }).waitFor();
+    assert.equal(await recommendation.getByRole('link', { name: 'Amazon United Kingdom · Paperback' }).getAttribute('href'), url);
+    assert.equal(await page.getByLabel('Shopping region').inputValue(), 'GB');
+    await page.getByLabel('Shopping region').selectOption('IN');
+    await recommendation.getByRole('link', { name: 'Amazon India · Paperback' }).waitFor();
+    await page.reload();
+    assert.equal(await page.getByLabel('Shopping region').inputValue(), 'IN');
+    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
+    await page.getByLabel('Shopping region').selectOption('');
+    assert.equal(await recommendation.isHidden(), true);
+    await page.reload();
+    assert.equal(await page.getByLabel('Shopping region').inputValue(), '');
+    await page.goto(srv.url + '/book/worldwide?region=GB');
+    await recommendation.getByRole('link', { name: 'Amazon United Kingdom · Paperback' }).waitFor();
+    assert.equal(await page.evaluate(() => localStorage.getItem('ap-book-market')), 'all');
+    assert.deepEqual(editor.errors, []);
+  } finally {
+    await shopper.close();
+    await editor.ctx.close();
+  }
+});
+
 const fill = async (page, o = {}) => {
   const v = { name: 'Ria Sen', email: 'ria@example.com', phone: '9876543210', addr1: '12 Lake Road', city: 'Patna', state: 'Bihar', pincode: '800001', ...o };
   for (const [k, val] of Object.entries(v)) await page.fill(`[data-co-form] [name=${k}]`, val);
@@ -79,14 +128,14 @@ test('buy page: four editions, retail ones link out, choosing one opens checkout
     assert.equal(await paperback.locator('a[data-retailer="Flipkart Paperback"]').getAttribute('href'), 'https://www.flipkart.com/happy-man-didn-t-cry/p/itm1e7ed10296da6?pid=9788166213984');
     assert.equal(await paperback.locator('a[data-retailer="Amazon Paperback"]').getAttribute('href'), 'https://amzn.in/d/07DaddF5');
     assert.equal(await paperback.locator('a[data-retailer="Ziffybees Paperback"]').getAttribute('href'), 'https://ziffybees.com/products/a-happy-man-who-didnt-cry-8627911618?variant=Paperback');
-    assert.equal(await paperback.locator('[data-price]').textContent(), '₹499 launch price', 'live paperback links replace Coming soon');
-    assert.match(await page.locator('.shop-card[data-format=kindle] [data-price]').textContent(), /Coming soon/, 'no Kindle retailer link yet');
+    assert.equal(await paperback.locator('[data-price]').textContent(), '₹499 India launch price', 'Indian print prices identify their market');
+    assert.equal(await page.locator('.shop-card[data-format=kindle] a[href="/book/worldwide"]').textContent(), 'Check availability by region', 'the Kindle card links to the managed, country-specific catalogue');
     const hardcover = page.locator('.shop-card[data-format=hardcover]');
     assert.equal(await hardcover.locator('a[data-retailer]').count(), 3, 'the hardcover card shows all live listings');
     assert.equal(await hardcover.locator('a[data-retailer="Flipkart Hardcover"]').getAttribute('href'), 'https://www.flipkart.com/happy-man-didn-t-cry/p/itm1e7ed10296da6?pid=9788166214264');
     assert.equal(await hardcover.locator('a[data-retailer="Amazon Hardcover"]').getAttribute('href'), 'https://amzn.in/d/02dZoap4');
     assert.equal(await hardcover.locator('a[data-retailer="Ziffybees Hardcover"]').getAttribute('href'), 'https://ziffybees.com/products/a-happy-man-who-didnt-cry-8627911618?variant=Hardback');
-    assert.equal(await hardcover.locator('[data-price]').textContent(), '₹799 launch price', 'live hardcover links replace Coming soon');
+    assert.equal(await hardcover.locator('[data-price]').textContent(), '₹799 India launch price', 'Indian print prices identify their market');
     assert.equal(await page.locator('.shop-card button.btn-primary').count(), 1, 'only the Collector’s Box can be bought here');
     assert.match(await page.locator('.shop-card[data-format=collector]').innerText(), /100 of 100 left[\s\S]*|Candle/);
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true, 'no sideways scroll');
@@ -101,6 +150,28 @@ test('buy page: four editions, retail ones link out, choosing one opens checkout
     if (width === 1280) await shot(page, 'checkout');
     assert.deepEqual(errors, []); await ctx.close();
   }
+});
+
+test('market selector keeps full India format availability after repeated selections', async t => {
+  const server = await startServer({ DATA_DIR: '', AP_TEST_NOW: '2027-01-02T12:00:00.000Z' });
+  t.after(() => server.stop());
+  const { ctx, page } = await open('/book', { server });
+  try {
+    const buy = page.locator('.marketplaces[data-marketplaces="buy"]');
+    const select = buy.locator('[data-market-select]');
+    const status = buy.locator('[data-market-status]');
+    await page.evaluate(() => {
+      window.marketEvents = [];
+      window.apGaEvent = (name, props) => window.marketEvents.push({ name, ...props });
+    });
+    await select.selectOption('IN');
+    await select.selectOption('US');
+    await select.selectOption('IN');
+    assert.equal(await status.textContent(), '', 'Indian print links and the Kindle link are all present on a repeated selection');
+    assert.equal(await buy.locator('[data-market-recommended] [data-market-group]').count(), 0, 'the recommendation clone cannot shadow the source availability group');
+    const events = await page.evaluate(() => window.marketEvents.filter(event => event.market === 'IN').map(event => event.name));
+    assert.deepEqual(events, ['marketplace_selected', 'marketplace_selected'], 'India selections do not report a format as unavailable');
+  } finally { await ctx.close(); }
 });
 
 test('checkout → payment → order page → letter: personal letter saved, generic when unticked', async () => {

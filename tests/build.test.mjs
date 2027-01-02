@@ -9,16 +9,18 @@ import { spawnSync } from 'node:child_process';
 import { build, ROOT, DIST } from './helpers.mjs';
 import { ga4IdOf } from '../src/analytics.mjs';
 import { prefersMarkdown } from '../src/markdown.mjs';
+import { catalogFor, mergedListingRows } from '../src/marketplaces.mjs';
 
 let routes, html = {};
 const fileFor = r => r === '/' ? path.join(DIST, 'index.html') : path.join(DIST, r, 'index.html');
 before(() => {
-  routes = build();
+  routes = build({ BUILD_DATE: '2027-01-02' });
   for (const r of routes) html[r.route] = fs.readFileSync(fileFor(r.route), 'utf8');
 });
 const site = () => JSON.parse(fs.readFileSync(path.join(ROOT, 'content/site.json'), 'utf8'));
 const attr = (h, re) => [...h.matchAll(re)].map(m => m[1]);
 const ld = h => attr(h, /<script type="application\/ld\+json">([\s\S]*?)<\/script>/g).map(j => JSON.parse(j));
+const ldNodes = h => ld(h).flatMap(block => block['@graph'] || [block]);
 
 test('every route is generated, plus 404, sitemap, robots, llms.txt and manifest', () => {
   for (const r of routes) assert.ok(fs.existsSync(fileFor(r.route)), r.route);
@@ -58,6 +60,59 @@ test('book retailer links are distinct by format and render on the public book p
       assert.ok(html[route].includes(`href="${url}" rel="noopener" data-track="retailer_click" data-label="${name}"`), `${route}: ${name}`);
     }
   }
+  for (const route of ['/', '/book', '/read']) assert.ok(html[route].includes('href="https://www.amazon.in/dp/B0HYS8CPD5"'), `${route}: India Kindle comes from the marketplace catalogue`);
+});
+
+test('marketplace rendering follows the build date and still works without Indian retailer URLs', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'aakash-marketplace-build-'));
+  try {
+    for (const name of ['src', 'content']) fs.cpSync(path.join(ROOT, name), path.join(dir, name), { recursive: true });
+    fs.symlinkSync(path.join(ROOT, 'assets'), path.join(dir, 'assets'));
+    const sitePath = path.join(dir, 'content/site.json');
+    const config = JSON.parse(fs.readFileSync(sitePath, 'utf8'));
+    config.book.retailers = config.book.retailers.map(row => ({ ...row, url: '' }));
+    fs.writeFileSync(sitePath, JSON.stringify(config));
+    const out = path.join(dir, 'out-before');
+    const result = spawnSync(process.execPath, ['src/build.mjs'], { cwd: dir, env: { ...process.env, DIST_DIR: out, BUILD_DATE: '2027-02-26' }, encoding: 'utf8' });
+    assert.equal(result.status, 0, result.stderr);
+    for (const route of ['index.html', 'book/index.html', 'read/index.html']) {
+      const page = fs.readFileSync(path.join(out, route), 'utf8');
+      assert.match(page, /amazon\.in\/dp\/B0HYS8CPD5/, `${route}: the live KDP catalogue is rendered`);
+      assert.doesNotMatch(page, /Notify me at launch/, `${route}: launch-confirmed links should not show the pre-launch CTA`);
+    }
+    config.book.launchConfirmed = false;
+    fs.writeFileSync(sitePath, JSON.stringify(config));
+    const prelaunch = path.join(dir, 'out-prelaunch');
+    const pending = spawnSync(process.execPath, ['src/build.mjs'], { cwd: dir, env: { ...process.env, DIST_DIR: prelaunch, BUILD_DATE: '2027-02-26' }, encoding: 'utf8' });
+    assert.equal(pending.status, 0, pending.stderr);
+    assert.match(fs.readFileSync(path.join(prelaunch, 'book/index.html'), 'utf8'), /Notify me at launch/);
+    assert.doesNotMatch(fs.readFileSync(path.join(prelaunch, 'book/index.html'), 'utf8'), /amazon\.in\/dp\/B0HYS8CPD5/);
+    config.book.launchConfirmed = true;
+    fs.writeFileSync(sitePath, JSON.stringify(config));
+    const after = path.join(dir, 'out-after');
+    const retired = spawnSync(process.execPath, ['src/build.mjs'], { cwd: dir, env: { ...process.env, DIST_DIR: after, BUILD_DATE: '2027-02-27' }, encoding: 'utf8' });
+    assert.equal(retired.status, 0, retired.stderr);
+    for (const route of ['index.html', 'book/index.html', 'read/index.html']) {
+      const page = fs.readFileSync(path.join(after, route), 'utf8');
+      assert.doesNotMatch(page, /amazon\.in\/dp\/B0HYS8CPD5/, `${route}: the India Kindle URL retires on the configured date`);
+    }
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('marketplace admin rows merge static listings with saved replacements and withdrawals', () => {
+  const book = site().book;
+  const initial = mergedListingRows(book, []);
+  for (const format of ['kindle', 'paperback', 'hardcover']) {
+    assert.ok(initial.some(row => row.market === 'US' && row.format === format && row.published), `US ${format} is editable from its static listing`);
+  }
+  const withdrawn = { market: 'US', format: 'paperback', asin: 'B0HYDKVRXS', published: false, verifiedOn: null };
+  const edited = mergedListingRows(book, [withdrawn]);
+  assert.equal(edited.filter(row => row.market === 'US' && row.format === 'paperback').length, 1);
+  assert.equal(edited.find(row => row.market === 'US' && row.format === 'paperback').published, false);
+  assert.equal(catalogFor(book, [withdrawn], '2027-01-02').kdp.some(row => row.market === 'US' && row.format === 'paperback'), false);
+  const savedUSKindle = { market: 'US', format: 'kindle', asin: 'B0TEST004A', published: true, verifiedOn: '2027-01-02', indiaKindle: true };
+  const withIndiaFallback = catalogFor(book, [savedUSKindle], '2027-01-02').kdp;
+  assert.equal(withIndiaFallback.filter(row => row.market === 'IN' && row.format === 'kindle').length, 1, 'fallback checks the merged static and saved listings together');
 });
 
 test('a Hindi-first catalogue keeps distinct English and Hindi trailer links and players', () => {
@@ -314,21 +369,23 @@ test('DearYou has a public privacy policy that describes the first Android relea
 test('structured data: one Person entity shared across the whole site, connected to Book, WebSite and pages', () => {
   const ids = new Set();
   for (const [r, h] of Object.entries(html)) {
-    const graphs = ld(h);
-    assert.ok(graphs.length <= 1, `${r} has a single JSON-LD block`);
-    for (const g of graphs) for (const n of g['@graph']) {
+    const blocks = ld(h);
+    assert.ok(blocks.length <= 2, `${r} has no more than the page graph and its marketplace data`);
+    for (const n of ldNodes(h)) {
       if (n['@type'] === 'Person') ids.add(n['@id']);
       for (const k of ['author', 'creator', 'mainEntity']) if (n[k] && n[k]['@id'] && /#person$/.test(n[k]['@id'])) assert.equal(n[k]['@id'], 'https://aakashpriyadarshi.com/#person', `${r} ${k}`);
     }
   }
   assert.deepEqual([...ids], ['https://aakashpriyadarshi.com/#person']);
-  const book = ld(html['/book'])[0]['@graph'].find(n => n['@type'] === 'Book');
+  const book = ldNodes(html['/book']).find(n => n['@type'] === 'Book' && n.numberOfPages);
   assert.equal(book.author['@id'], 'https://aakashpriyadarshi.com/#person');
   assert.equal(book.numberOfPages, Number(site().book.pages));
   assert.ok(!('datePublished' in book), 'no publication date until the release is confirmed');
-  const dev = ld(html['/developer'])[0]['@graph'];
+  const kdpBook = ldNodes(html['/book']).find(n => n['@type'] === 'Book' && n.workExample?.some(e => e.identifier?.value === 'B0HYS8CPD5'));
+  assert.ok(kdpBook.workExample.some(e => e.identifier.value === 'B0HYS8CPD5' && e.isbn === '9788166213991'));
+  const dev = ldNodes(html['/developer']);
   assert.ok(dev.some(n => n['@type'] === 'ProfilePage' && n.mainEntity['@id'].endsWith('/#person')));
-  const q = ld(html['/quotes/2020-03-06-rise-up-in-a-good-way'])[0]['@graph'].find(n => n['@type'] === 'Quotation');
+  const q = ldNodes(html['/quotes/2020-03-06-rise-up-in-a-good-way']).find(n => n['@type'] === 'Quotation');
   assert.match(q.text, /Rise up in a good way\.$/); assert.equal(q.dateCreated, '2020-03-06');
 });
 
@@ -589,6 +646,19 @@ test('social profiles: Facebook and Linktree are in the author footer and in the
   assert.doesNotMatch(fs.readFileSync(path.join(DIST, 'developer/index.html'), 'utf8'), />Facebook<\/a>/);
 });
 
+test('the Amazon author profile is linked from author pages, structured data and the public Markdown', () => {
+  const url = 'https://www.amazon.com/author/aakashpriyadarshi';
+  const anchor = `href="${url}" rel="me">Amazon author profile</a>`;
+  assert.ok(html['/'].split('<footer')[1].includes(anchor));
+  for (const route of ['/about', '/book']) {
+    assert.ok(html[route].split('<footer')[0].includes(anchor), route);
+    assert.ok(ldNodes(html[route]).find(node => node['@type'] === 'Person')?.sameAs.includes(url), route);
+  }
+  for (const file of ['llms.txt', 'llms.md', 'book.md']) {
+    assert.ok(fs.readFileSync(path.join(DIST, file), 'utf8').includes(`[Amazon author profile](${url})`), file);
+  }
+});
+
 test('social profiles: a profile URL with HTML-sensitive characters is escaped in the footer', () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'social-'));
   try {
@@ -616,7 +686,9 @@ test("home leads with the book title and keeps the author’s own lines", () => 
 });
 
 test('SEO: breadcrumbs on inner pages, FAQ data on the home page, preview-friendly robots meta, a heading on every quote page', () => {
-  const ld = f => JSON.parse(fs.readFileSync(path.join(DIST, f), 'utf8').match(/<script type="application\/ld\+json">([\s\S]*?)<\/script>/)[1])['@graph'];
+  const ld = f => attr(fs.readFileSync(path.join(DIST, f), 'utf8'), /<script type="application\/ld\+json">([\s\S]*?)<\/script>/g).flatMap(block => {
+    const parsed = JSON.parse(block); return parsed['@graph'] || [parsed];
+  });
   const crumbs = f => ld(f).find(n => n['@type'] === 'BreadcrumbList').itemListElement.map(i => [i.name, i.item.replace('https://aakashpriyadarshi.com', '')]);
   assert.deepEqual(crumbs('book/index.html'), [['Home', '/'], ['The book', '/book']]);
   assert.deepEqual(crumbs('developer/projects/wevory/index.html'), [['Home', '/'], ['Developer', '/developer'], ['Wevory', '/developer/projects/wevory']]);
@@ -640,7 +712,7 @@ test('the italic display font is preloaded only on pages whose main heading uses
 
 test('the launch is consistent across HTML, search data, public Markdown and the no-script shop', () => {
   const shop = fs.readFileSync(path.join(DIST, '.admin/buy.html'), 'utf8');
-  const editions = ld(html['/book'])[0]['@graph'].find(n => n['@type'] === 'Book').workExample;
+  const editions = ldNodes(html['/book']).find(n => n['@type'] === 'Book' && n.numberOfPages).workExample;
   assert.equal(editions.length, 3);
   const facts = [html['/book'], html['/press'], ...['book.md', 'llms.txt'].map(f => fs.readFileSync(path.join(DIST, f), 'utf8'))];
   for (const page of facts) assert.match(page, /316 pages/);

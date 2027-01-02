@@ -11,6 +11,17 @@ import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import { mailButton } from './mail.mjs';
+import { catalogFor, indiaKindleCutover, listingKey, mergedListingRows, todayInIndia, validateListing } from './marketplaces.mjs';
+
+function elapsedListingDates(row, today) {
+  if (!row) return [];
+  const dates = [row.publicModifiedOn];
+  if (row.published) {
+    dates.push(row.starts, row.ends);
+    if (row.market === 'IN' && row.format === 'kindle') dates.push(indiaKindleCutover);
+  }
+  return dates.filter(day => typeof day === 'string' && /^20\d{2}-\d{2}-\d{2}$/.test(day) && day <= today);
+}
 
 export function loadShopConfig(root, file = process.env.SHOP_CONFIG) { // SHOP_CONFIG: an alternative file, for tests only
   const cfg = JSON.parse(fs.readFileSync(file ? path.resolve(file) : path.join(root, 'content/shop.json'), 'utf8'));
@@ -96,9 +107,23 @@ export async function createShop(ctx) {
   // One refresh at a time: each read starts only after the previous one has been applied, so an older snapshot can never land after a
   // newer one and put a switch back. `snapshot` is a read that has already been made (start-up).
   let applying = Promise.resolve();
+  let listings = [], catalogueDate, catalogue;
+  const getCatalogue = () => {
+    const today = todayInIndia();
+    if (!catalogue || catalogueDate !== today) {
+      catalogue = catalogFor(site.book, listings);
+      catalogueDate = today;
+    }
+    return catalogue;
+  };
   const applySettings = snapshot => (applying = applying.catch(() => {}).then(() => applyOnce(snapshot)));
   async function applyOnce(snapshot) {
     const o = snapshot || (store ? await store.settings() : {});
+    const nextListings = Object.entries(o).filter(([key]) => key.startsWith('marketplace.')).map(([, row]) => row).filter(row => row && typeof row === 'object');
+    if (JSON.stringify(nextListings) !== JSON.stringify(listings)) {
+      listings = nextListings;
+      catalogue = undefined;
+    }
     const pick = (k, d) => o[k] === undefined || o[k] === null ? d : o[k];
     cfg.visible = !!pick('visible', DEFAULTS.visible); cfg.enabled = !!pick('checkout', DEFAULTS.checkout);
     // Ignore old self-registration overrides in approval-only deployments.
@@ -580,13 +605,18 @@ export async function createShop(ctx) {
     return json(res, 200, { ok: true, mode, copy, order: await view(await store.order(o.id)) });
   }
 
-  async function engagement(req, name, label) {
+  async function engagement(req, name, label, market, href) {
     const code = refOf(req);
     if (!store || !code) return;
     let key;
     if (name === 'excerpt_open') key = 'chapter';
     if (name === 'video_start') key = 'film';
-    if (name === 'retailer_click' && retailerUrl(label)) key = /^(Amazon|Flipkart|Ziffybees)\b/i.exec(label)?.[1].toLowerCase();
+    if (name === 'retailer_click') {
+      const kdp = getCatalogue().kdp.some(row => row.url === href && row.market === market &&
+        label === (row.format === 'kindle' ? 'Kindle' : `Amazon ${row.format === 'paperback' ? 'Paperback' : 'Hardcover'}`));
+      if (kdp) key = 'amazon';
+      else if (retailerUrl(label)) key = /^(Amazon|Flipkart|Ziffybees)\b/i.exec(label)?.[1].toLowerCase();
+    }
     if (key) await store.countEngagement(code, key);
   }
 
@@ -811,6 +841,7 @@ export async function createShop(ctx) {
         return res.end(body);
       }
       if (p === 'settings') return json(res, 200, settingsView());
+      if (p === 'marketplaces') return json(res, 200, { listings: mergedListingRows(site.book, listings) });
       if (p === 'partner/payout-details') {
         if (!payoutKey) return json(res, 503, { error: 'Payout details are temporarily unavailable.' });
         const pt = await store.partner(idOf(url.searchParams.get('id')));
@@ -831,6 +862,35 @@ export async function createShop(ctx) {
     let b; try { b = await readJson(req, 8192); } catch (e) { return json(res, e.status || 400, { error: 'Invalid request.' }); }
     const pct = (v, max) => { const n = Math.trunc(Number(v)); if (!Number.isFinite(n) || n < 0 || n > max) throw fail('bad_pct'); return n; };
     try {
+      if (p === 'marketplaces') {
+        if (!site.book.launchConfirmed) return json(res, 409, { error: 'Confirm the book launch before managing store links.' });
+        let listing;
+        try { listing = validateListing(b); }
+        catch (error) { return json(res, 400, { error: error.message }); }
+        const id = listingKey(listing);
+        const key = 'marketplace.' + id;
+        await store.tx(async t => {
+          await t.lock('marketplace-catalogue');
+          const settings = await t.settings();
+          const savedRows = Object.entries(settings).filter(([k]) => k.startsWith('marketplace.')).map(([, row]) => row)
+            .filter(row => row && typeof row === 'object');
+          const merged = mergedListingRows(site.book, savedRows);
+          const previous = merged.find(row => listingKey(row) === id);
+          const collision = merged.some(row => listingKey(row) !== id &&
+            row.market === listing.market && row.asin === listing.asin && row.published && listing.published);
+          if (collision) throw fail('marketplace_edition');
+          const today = todayInIndia();
+          listing.verifiedOn = listing.published ? today : null;
+          const before = catalogFor(site.book, savedRows, today);
+          const after = catalogFor(site.book, [...savedRows.filter(row => listingKey(row) !== id), listing], today);
+          // A replacement discards the old schedule. Retain its last public transition when the catalogue is unchanged.
+          listing.publicModifiedOn = JSON.stringify(before.kdp) === JSON.stringify(after.kdp)
+            ? elapsedListingDates(previous, today).sort().at(-1) ?? null : today;
+          await t.setSetting(key, listing);
+        });
+        await applySettings();
+        return json(res, 200, { listings: mergedListingRows(site.book, listings) });
+      }
       if (p === 'order') {
         const o = await store.order(String(b.id || ''));
         if (!o) return json(res, 404, { error: 'Not found' });
@@ -960,6 +1020,7 @@ export async function createShop(ctx) {
         return json(res, 200, { ok: true });
       }
     } catch (e) {
+      if (e.code === 'marketplace_edition') return json(res, 409, { error: 'This ASIN is already published for another format in the same marketplace.' });
       if (e.code === 'retail_row') return json(res, 400, { error: e.problem + ' No rows saved.' });
       if (e.code === 'overpayment') return json(res, 409, { error: 'Amount exceeds this balance. Refresh the ledger and check the payout type.' });
       if (e.code === 'partner_capacity') return json(res, 409, { error: 'All ' + P.maxActive + ' places are filled. Pause a partner before approving or resuming another.' });
@@ -1022,5 +1083,9 @@ export async function createShop(ctx) {
     const refresh = () => applySettings().catch(e => log('settings_refresh_error', { msg: String(e.message).slice(0, 160) }));
     setInterval(refresh, SETTINGS_MS).unref();
   }
-  return { handle, engagement, roleOf, isPartner, join, joinOpen, applyOpen, shopOn, payReady, state: () => ({ visible: showcase(), join: joinOpen(), store: !!store, provider: PROVIDER, payments: payReady, mode: MODE, webhook: !!HOOK, on: shopOn() }) };
+  const catalogueModifiedOn = () => {
+    const today = todayInIndia();
+    return mergedListingRows(site.book, listings).flatMap(row => elapsedListingDates(row, today)).sort().at(-1);
+  };
+  return { handle, engagement, getCatalogue, catalogueModifiedOn, roleOf, isPartner, join, joinOpen, applyOpen, shopOn, payReady, state: () => ({ visible: showcase(), join: joinOpen(), store: !!store, provider: PROVIDER, payments: payReady, mode: MODE, webhook: !!HOOK, on: shopOn() }) };
 }
