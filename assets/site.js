@@ -35,9 +35,74 @@
     var a = e.target.closest && e.target.closest('a[href]');
     if (!a) return;
     var kind = a.getAttribute('data-track');
-    if (kind) track(kind, { label: a.getAttribute('data-label') || a.textContent.trim().slice(0, 60), href: a.href });
+    if (kind) {
+      var props = { label: a.getAttribute('data-label') || a.textContent.trim().slice(0, 60), href: a.href };
+      if (a.dataset.market) props.market = a.dataset.market;
+      if (a.dataset.retailFormat) props.format = a.dataset.retailFormat;
+      track(kind, props);
+    }
     else if (a.host && a.host !== location.host) track('outbound_click', { href: a.href });
   });
+
+  /* ---------- bookstore region, with worldwide links in the initial page ---------- */
+  var marketBlocks = Array.from(doc.querySelectorAll('[data-marketplaces]'));
+  if (marketBlocks.length) {
+    var marketPreference = 'ap-book-market';
+    var savedMarket = ls.get(marketPreference);
+    var formatNames = { paperback: 'Paperback', hardcover: 'Hardcover', kindle: 'Kindle' };
+    var missingFormats = function (group) {
+      var present = group ? Array.from(group.querySelectorAll('[data-retail-format]'), function (a) { return a.dataset.retailFormat; }) : [];
+      return Object.keys(formatNames).filter(function (format) { return !present.includes(format); });
+    };
+    var chooseMarket = function (code) {
+      marketBlocks.forEach(function (block) {
+        var select = block.querySelector('[data-market-select]');
+        var status = block.querySelector('[data-market-status]');
+        var recommendation = block.querySelector('[data-market-recommended]');
+        var option = Array.from(select.options).find(function (o) { return o.value === code; });
+        select.value = option ? code : '';
+        var group = option && code ? block.querySelector('[data-market-group="' + code + '"]') : null;
+        var display = group?.cloneNode(true);
+        if (code === 'IN' && block.dataset.marketplaces === 'buy' && display) {
+          display.querySelectorAll('li').forEach(function (item) { if (!item.querySelector('[data-retail-format="kindle"]')) item.remove(); });
+        }
+        recommendation.replaceChildren();
+        recommendation.hidden = !display?.querySelector('li');
+        if (!recommendation.hidden) recommendation.append(display);
+        var missing = block.dataset.marketplaces === 'reviews' ? [] : missingFormats(group);
+        status.textContent = !code ? '' : !group ? 'No links are listed for this region yet. See the other storefronts below.' :
+          missing.length ? 'Check other storefronts for ' + missing.map(function (format) { return formatNames[format]; }).join(', ') + '.' : '';
+        status.hidden = !status.textContent;
+        var localStores = block.nextElementSibling;
+        if (localStores?.matches('[data-india-stores]')) localStores.open = !code || code === 'IN' || !group;
+      });
+      doc.querySelectorAll('[data-india-price]').forEach(function (el) { el.hidden = !!code && code !== 'IN'; });
+    };
+    marketBlocks.forEach(function (block) {
+      var select = block.querySelector('[data-market-select]');
+      select.closest('.market-control').hidden = false;
+      select.addEventListener('change', function () {
+        ls.set(marketPreference, select.value || 'all');
+        savedMarket = select.value || 'all';
+        chooseMarket(select.value);
+        track('marketplace_selected', { market: savedMarket });
+        if (select.value && block.dataset.marketplaces !== 'reviews') {
+          var group = block.querySelector('[data-market-group="' + select.value + '"]');
+          missingFormats(group).forEach(function (format) { track('edition_unavailable', { format: format, market: select.value }); });
+        }
+      });
+    });
+    var previewMarket = q.get('region');
+    if (previewMarket && marketBlocks.some(function (block) {
+      return Array.from(block.querySelector('[data-market-select]').options).some(function (o) { return o.value === previewMarket; });
+    })) {
+      savedMarket = previewMarket;
+      chooseMarket(previewMarket);
+    } else if (savedMarket) chooseMarket(savedMarket === 'all' ? '' : savedMarket);
+    else fetch('/api/book/market', { cache: 'no-store' }).then(function (res) {
+      return res.ok ? res.json() : {};
+    }).then(function (data) { if (!savedMarket) chooseMarket(data.region || ''); }).catch(function () {});
+  }
 
   /* ---------- share: native share sheet where available, otherwise copy the link ---------- */
   doc.querySelectorAll('[data-share]').forEach(function (btn) {

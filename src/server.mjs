@@ -18,6 +18,7 @@ import { keyRegistry, keyView, checkKeys } from './keys.mjs';
 import { escHtml, mailButton, renderMail } from './mail.mjs';
 import { ga4IdOf } from './analytics.mjs';
 import { markdownAlternates, prefersMarkdown } from './markdown.mjs';
+import { formats, markets, worldwide, marketplaceMarkdown, markListings, endListings, renderMarketSlots } from './marketplaces.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const DIST_BASE = path.resolve(process.env.DIST_DIR || path.join(ROOT, 'dist'));
@@ -83,13 +84,19 @@ const cfBlock = new net.BlockList();
 for (const c of CF_RANGES) { const [a, b] = c.split('/'); cfBlock.addSubnet(a, Number(b), a.includes(':') ? 'ipv6' : 'ipv4'); }
 const isCloudflare = ip => { try { return net.isIP(ip) ? cfBlock.check(ip, net.isIP(ip) === 6 ? 'ipv6' : 'ipv4') : false; } catch { return false; } };
 const TRUST_PROXY = env('TRUST_PROXY', IS_PROD ? 'railway' : 'none'); // 'railway' in production, 'none' locally
+const cloudflareRequest = req => TRUST_PROXY === 'railway' && isCloudflare(String(req.headers['x-real-ip'] || '').trim());
 function clientIp(req) {
   const sock = String(req.socket.remoteAddress || '').replace(/^::ffff:/, '');
   if (TRUST_PROXY !== 'railway') return sock;
   const edge = String(req.headers['x-real-ip'] || '').trim();
   if (!net.isIP(edge)) return sock;
   const cf = String(req.headers['cf-connecting-ip'] || '').trim();
-  return isCloudflare(edge) && net.isIP(cf) ? cf : edge;
+  return cloudflareRequest(req) && net.isIP(cf) ? cf : edge;
+}
+
+function shoppingRegion(req) {
+  const country = req.headers['cf-ipcountry'];
+  return cloudflareRequest(req) && typeof country === 'string' && Object.hasOwn(markets, country) ? country : null;
 }
 
 /* ---------- headers ---------- */
@@ -117,6 +124,26 @@ const EMAIL_IMAGES = new Set(['/assets/img/email-signature.jpg', '/assets/img/bo
 
 /* ---------- static files (cached in memory, pre-compressed), confined to DIST ---------- */
 const cache = new Map();
+const marketPages = new WeakMap();
+function withMarketplaceHtml(entry) {
+  if (!entry.hasMarketplace || !shop) return entry;
+  const catalog = shop.getCatalogue();
+  const cached = marketPages.get(entry);
+  if (cached?.catalog === catalog) return cached.entry;
+  let content = entry.body.toString();
+  if (entry.type.startsWith('text/html')) content = renderMarketSlots(content, catalog, site.book, CANONICAL.origin);
+  else {
+    const start = content.indexOf(markListings), end = content.indexOf(endListings);
+    if (start === -1 || end <= start) return entry;
+    content = content.slice(0, start) + marketplaceMarkdown(catalog) + content.slice(end + endListings.length);
+  }
+  const body = Buffer.from(content);
+  const modified = shop.catalogueModifiedOn();
+  const updated = { ...entry, body, gz: entry.gz && zlib.gzipSync(body), br: entry.br && zlib.brotliCompressSync(body),
+    mtime: modified ? new Date(Math.max(Date.parse(entry.mtime), Date.parse(`${modified}T00:00:00+05:30`))).toUTCString() : entry.mtime };
+  marketPages.set(entry, { catalog, entry: updated });
+  return updated;
+}
 function load(file) {
   if (cache.has(file)) return cache.get(file);
   let stat; try { stat = fs.lstatSync(file); } catch { return null; }
@@ -125,7 +152,8 @@ function load(file) {
   if (path.extname(file).toLowerCase() === '.mp4') return { file, size: stat.size, type: TYPES['.mp4'], mtime: stat.mtime.toUTCString() };
   const body = fs.readFileSync(file), type = TYPES[path.extname(file).toLowerCase()] || 'application/octet-stream';
   const big = COMPRESSIBLE.test(type) && body.length > 1024;
-  const entry = { body, type, gz: big ? zlib.gzipSync(body, { level: 9 }) : null, br: big ? zlib.brotliCompressSync(body) : null, mtime: stat.mtime.toUTCString() };
+  const hasMarketplace = /^text\/(html|markdown|plain)\b/.test(type) && body.includes('<!--market:');
+  const entry = { body, type, hasMarketplace, gz: big ? zlib.gzipSync(body, { level: 9 }) : null, br: big ? zlib.brotliCompressSync(body) : null, mtime: stat.mtime.toUTCString() };
   cache.set(file, entry); return entry;
 }
 function resolve(urlPath) {
@@ -401,7 +429,8 @@ const activeSession = async req => { const e = sessionEmail(req); return e && aw
 const adminOf = req => { const e = sessionEmail(req); return e && ADMIN_EMAILS.has(e) ? e : null; };
 const homeOf = e => ADMIN_EMAILS.has(e) ? '/admin' : '/partner';
 function sendAdmin(req, res, name, status = 200, swap = s => s, { index = false } = {}) {
-  const entry = load(path.join(DIST, '.admin', name + '.html'));
+  const original = load(path.join(DIST, '.admin', name + '.html'));
+  const entry = original && withMarketplaceHtml(original);
   if (!entry) return json(res, 500, { error: 'Server error' });
   // The built pages say "noindex"; a page that is public right now says so in its HTML as well as in its headers.
   let html = swap(entry.body.toString('utf8'));
@@ -892,8 +921,8 @@ async function contact(req, res) {
 /* ---------- POST /api/event: allowlisted names and properties only ---------- */
 const EVENTS = new Set(['video_start', 'pageview', 'mode_switch', 'book_turn', 'yay_click', 'signup_start', 'signup_success', 'signup_error', 'confirm_page_view', 'prefs_page_view', 'signed_copy_request',
   'excerpt_cta', 'excerpt_open', 'excerpt_progress', 'excerpt_end_cta', 'retailer_click', 'notify_click', 'outbound_click', 'download', 'cv_download', 'cv_request',
-  'contact_start', 'contact_topic', 'contact_success', 'contact_error', 'project_filter', 'project_view', 'reader_letter_sent', 'card_download', 'review_click', 'copy_link', 'share', 'quote_view', 'article_view']);
-const PROP_KEYS = new Set(['label', 'href', 'form', 'interests', 'code', 'to', 'how', 'percent', 'topic', 'filter', 'slug', 'network', 'kind', 'shape', 'state', 'partial']);
+  'contact_start', 'contact_topic', 'contact_success', 'contact_error', 'project_filter', 'project_view', 'reader_letter_sent', 'card_download', 'review_click', 'copy_link', 'share', 'quote_view', 'article_view', 'marketplace_selected', 'edition_unavailable']);
+const PROP_KEYS = new Set(['label', 'href', 'form', 'interests', 'code', 'to', 'how', 'percent', 'topic', 'filter', 'slug', 'network', 'kind', 'shape', 'state', 'partial', 'market', 'format']);
 function cleanHref(v) {
   try { const u = new URL(v); return (u.origin + u.pathname).slice(0, 200); } catch { return ''; } // no query strings: they can carry personal data
 }
@@ -906,13 +935,15 @@ async function event(req, res) {
   const props = {};
   if (b.props && typeof b.props === 'object' && !Array.isArray(b.props)) for (const [k, v] of Object.entries(b.props).slice(0, 10)) {
     if (!PROP_KEYS.has(k) || (typeof v !== 'string' && typeof v !== 'number' && typeof v !== 'boolean')) continue;
+    if (k === 'market' && (typeof v !== 'string' || (v !== 'all' && !Object.hasOwn(markets, v)))) continue;
+    if (k === 'format' && (typeof v !== 'string' || !Object.hasOwn(formats, v))) continue;
     props[k] = k === 'href' ? cleanHref(String(v)) : String(v).slice(0, 120);
   }
   const utm = {};
   if (b.utm && typeof b.utm === 'object' && !Array.isArray(b.utm)) for (const k of ['utm_source', 'utm_medium', 'utm_campaign', 'utm_term', 'utm_content']) if (typeof b.utm[k] === 'string') utm[k] = b.utm[k].replace(/[^\w\-. ]/g, '').slice(0, 80);
   const ref = typeof b.ref === 'string' ? (() => { try { return new URL(b.ref).hostname.slice(0, 100); } catch { return ''; } })() : '';
   if (shop && ['excerpt_open', 'video_start', 'retailer_click'].includes(name)) {
-    await shop.engagement(req, name, props.label).catch(() => log('partner_event_failed', { name }));
+    await shop.engagement(req, name, props.label, props.market, props.href).catch(() => log('partner_event_failed', { name }));
   }
   log('event', { name, path: cleanPage(typeof b.path === 'string' ? b.path : '/'), props, utm, ref });
   done();
@@ -929,6 +960,7 @@ const server = http.createServer(async (req, res) => {
     const fwdHost = String(req.headers['x-forwarded-host'] || '').toLowerCase();
     if (IS_PROD && !HOSTS.has(host) && !HOSTS.has(fwdHost)) { res.writeHead(301, { Location: CANONICAL.origin + req.url, ...SECURITY }); return res.end(); }
     if (p.startsWith('/api/')) {
+      if (p === '/api/book/market' && req.method === 'GET') return json(res, 200, { region: shoppingRegion(req) });
       if (shop && await shop.handle(req, res, url)) return;
       if (p === '/api/preferences' && (req.method === 'GET' || req.method === 'HEAD')) return preferencesLegacy(req, res, url);
       if (p === '/api/preferences/status' && (req.method === 'GET' || req.method === 'HEAD')) return preferencesStatus(req, res, url);
@@ -958,7 +990,7 @@ const server = http.createServer(async (req, res) => {
     const alternate = markdownAlternates.get(p);
     const markdown = alternate && load(path.join(DIST, alternate));
     const negotiated = { Vary: 'Accept, Accept-Encoding', 'Cache-Control': 'no-store' };
-    if (markdown && prefersMarkdown(req.headers.accept)) return sendFile(req, res, markdown, 200, negotiated);
+    if (markdown && prefersMarkdown(req.headers.accept)) return sendFile(req, res, withMarketplaceHtml(markdown), 200, negotiated);
     const dearyou = p === '/apps/dearyou' || p === '/apps/dearyou/index.html';
     const file = dearyou && dearyouSignupReady() ? path.join(DIST, '.apps', 'dearyou-signup.html') : resolve(p);
     const entry = file && load(file);
@@ -966,15 +998,19 @@ const server = http.createServer(async (req, res) => {
       if (p === '/sitemap.xml' && shop) {
         // Admin visibility can change without a rebuild. Keep closed pages out of discovery.
         const visible = shop.state().visible;
-        const xml = entry.body.toString().replace(/<url><loc>https?:\/\/[^/]+(\/book\/buy|\/book\/collectors-edition|\/partners)<\/loc><\/url>/g,
+        let xml = entry.body.toString().replace(/<url><loc>https?:\/\/[^/]+(\/book\/buy|\/book\/collectors-edition|\/partners)<\/loc><\/url>/g,
           (tag, route) => visible && (route !== '/partners' || shop.joinOpen() || shop.applyOpen()) ? tag : '');
+        const modified = shop.catalogueModifiedOn();
+        if (modified) xml = xml.replace(`<loc>${CANONICAL.origin}${worldwide}</loc>`, `<loc>${CANONICAL.origin}${worldwide}</loc><lastmod>${modified}</lastmod>`);
         return sendFile(req, res, { type: entry.type, body: Buffer.from(xml), mtime: entry.mtime }, 200, { 'Cache-Control': 'no-store' });
       }
       const isAsset = p.startsWith('/assets/');
       const headers = { 'Cache-Control': isAsset ? (url.search ? 'public, max-age=31536000, immutable' : 'public, max-age=86400') : 'public, max-age=0, must-revalidate' };
       if (markdown) Object.assign(headers, negotiated);
+      const published = withMarketplaceHtml(entry);
+      if (published !== entry) headers['Cache-Control'] = 'no-store';
       if (EMAIL_IMAGES.has(p)) headers['Cross-Origin-Resource-Policy'] = 'cross-origin';
-      return sendFile(req, res, entry, 200, headers);
+      return sendFile(req, res, published, 200, headers);
     }
     return sendFile(req, res, load(path.join(DIST, '404.html')), 404, { 'Cache-Control': 'no-store' });
   } catch (e) {

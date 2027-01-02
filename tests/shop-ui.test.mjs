@@ -54,6 +54,55 @@ async function seedOrder(o = {}) {
   return { id: c.j.order, access: c.j.access, url: `/book/order?o=${c.j.order}&k=${c.j.access}` };
 }
 const shot = (page, name, fullPage = true) => SHOTS ? page.screenshot({ path: path.join(SHOTS, name + '.png'), fullPage }) : null;
+
+test('marketplace editor publishes a verified link and the mobile selector remembers a manual choice', async () => {
+  const editor = await open('/admin/settings', { cookieFor: ADMIN });
+  const shopper = await browser.newContext({ viewport: { width: 360, height: 780 }, isMobile: true, hasTouch: true });
+  const url = 'https://www.amazon.co.uk/dp/B0TEST003A';
+  try {
+    const form = editor.page.locator('[data-market-admin]');
+    await form.waitFor({ state: 'visible' });
+    await form.getByLabel('Marketplace', { exact: true }).selectOption('GB');
+    await form.getByLabel('Format', { exact: true }).selectOption('paperback');
+    await form.getByLabel('Amazon ASIN').fill('B0TEST003A');
+    assert.equal(await form.getByRole('link', { name: 'Preview Amazon product page' }).getAttribute('href'), url);
+    await form.getByLabel('Verified local price', { exact: false }).fill('14.99');
+    await form.getByLabel('I verified the title', { exact: false }).check();
+    await form.getByRole('button', { name: 'Save marketplace listing' }).click();
+    await form.getByText('Saved.', { exact: true }).waitFor();
+    await editor.page.reload();
+    await form.waitFor({ state: 'visible' });
+    await form.getByLabel('Marketplace', { exact: true }).selectOption('GB');
+    await form.getByLabel('Format', { exact: true }).selectOption('paperback');
+    assert.ok(await form.getByLabel('I verified the title', { exact: false }).isChecked());
+    assert.equal(await editor.page.getByRole('link', { name: 'Preview the public buying guide' }).getAttribute('href'), '/book/worldwide?region=GB');
+
+    const page = await shopper.newPage();
+    await page.route('**/api/book/market', r => r.fulfill({ json: { region: 'GB' } }));
+    await page.goto(srv.url + '/book/worldwide');
+    const recommendation = page.locator('[data-market-recommended]');
+    await recommendation.getByRole('link', { name: 'Amazon United Kingdom · Paperback' }).waitFor();
+    assert.equal(await recommendation.locator('a').getAttribute('href'), url);
+    assert.equal(await page.getByLabel('Shopping region').inputValue(), 'GB');
+    await page.getByLabel('Shopping region').selectOption('IN');
+    await recommendation.getByRole('link', { name: 'Amazon India · Paperback' }).waitFor();
+    await page.reload();
+    assert.equal(await page.getByLabel('Shopping region').inputValue(), 'IN');
+    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
+    await page.getByLabel('Shopping region').selectOption('');
+    assert.equal(await recommendation.isHidden(), true);
+    await page.reload();
+    assert.equal(await page.getByLabel('Shopping region').inputValue(), '');
+    await page.goto(srv.url + '/book/worldwide?region=GB');
+    await recommendation.getByRole('link', { name: 'Amazon United Kingdom · Paperback' }).waitFor();
+    assert.equal(await page.evaluate(() => localStorage.getItem('ap-book-market')), 'all');
+    assert.deepEqual(editor.errors, []);
+  } finally {
+    await shopper.close();
+    await editor.ctx.close();
+  }
+});
+
 const fill = async (page, o = {}) => {
   const v = { name: 'Ria Sen', email: 'ria@example.com', phone: '9876543210', addr1: '12 Lake Road', city: 'Patna', state: 'Bihar', pincode: '800001', ...o };
   for (const [k, val] of Object.entries(v)) await page.fill(`[data-co-form] [name=${k}]`, val);
@@ -79,14 +128,14 @@ test('buy page: four editions, retail ones link out, choosing one opens checkout
     assert.equal(await paperback.locator('a[data-retailer="Flipkart Paperback"]').getAttribute('href'), 'https://www.flipkart.com/happy-man-didn-t-cry/p/itm1e7ed10296da6?pid=9788166213984');
     assert.equal(await paperback.locator('a[data-retailer="Amazon Paperback"]').getAttribute('href'), 'https://amzn.in/d/07DaddF5');
     assert.equal(await paperback.locator('a[data-retailer="Ziffybees Paperback"]').getAttribute('href'), 'https://ziffybees.com/products/a-happy-man-who-didnt-cry-8627911618?variant=Paperback');
-    assert.equal(await paperback.locator('[data-price]').textContent(), '₹499 launch price', 'live paperback links replace Coming soon');
-    assert.match(await page.locator('.shop-card[data-format=kindle] [data-price]').textContent(), /Coming soon/, 'no Kindle retailer link yet');
+    assert.equal(await paperback.locator('[data-price]').textContent(), '₹499 India launch price', 'Indian print prices identify their market');
+    assert.equal(await page.locator('.shop-card[data-format=kindle] [data-price] a').getAttribute('href'), '/book/worldwide', 'Kindle availability is shown in the worldwide guide');
     const hardcover = page.locator('.shop-card[data-format=hardcover]');
     assert.equal(await hardcover.locator('a[data-retailer]').count(), 3, 'the hardcover card shows all live listings');
     assert.equal(await hardcover.locator('a[data-retailer="Flipkart Hardcover"]').getAttribute('href'), 'https://www.flipkart.com/happy-man-didn-t-cry/p/itm1e7ed10296da6?pid=9788166214264');
     assert.equal(await hardcover.locator('a[data-retailer="Amazon Hardcover"]').getAttribute('href'), 'https://amzn.in/d/02dZoap4');
     assert.equal(await hardcover.locator('a[data-retailer="Ziffybees Hardcover"]').getAttribute('href'), 'https://ziffybees.com/products/a-happy-man-who-didnt-cry-8627911618?variant=Hardback');
-    assert.equal(await hardcover.locator('[data-price]').textContent(), '₹799 launch price', 'live hardcover links replace Coming soon');
+    assert.equal(await hardcover.locator('[data-price]').textContent(), '₹799 India launch price', 'Indian print prices identify their market');
     assert.equal(await page.locator('.shop-card button.btn-primary').count(), 1, 'only the Collector’s Box can be bought here');
     assert.match(await page.locator('.shop-card[data-format=collector]').innerText(), /100 of 100 left[\s\S]*|Candle/);
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true, 'no sideways scroll');

@@ -1353,6 +1353,20 @@ a.adm-tile:hover{border-color:var(--accent)}.adm-soon{opacity:.55}
 .edition-line{margin:0;padding:26px 20px;text-align:center;color:var(--accent-hi);border-block:1px solid var(--line);font:italic 400 19px/1.6 var(--font-display)}
 #editions{scroll-margin-top:100px}
 .edition-list{width:100%;border-top:1px solid var(--line-2)}
+.marketplaces{min-width:0;margin-block:10px;text-align:start}
+.marketplaces [hidden]{display:none!important}
+.marketplaces h3{font-size:1rem;margin:.7rem 0 .25rem}
+.marketplaces ul{margin:0 0 .65rem;padding-inline-start:1.2rem}
+.marketplaces li{margin-block:.2rem}
+.marketplaces small{display:block;overflow-wrap:anywhere}
+.market-control{display:flex;align-items:center;flex-wrap:wrap;gap:.5rem;margin-bottom:.4rem}
+.market-control select{min-height:44px;max-width:100%;font:inherit;padding:.3rem .6rem;border:1px solid currentColor;border-radius:6px;color:inherit;background:var(--bg)}
+.marketplaces summary,.market-india summary{display:list-item;cursor:pointer;line-height:1.5;padding-block:.65rem}
+.marketplaces a{display:inline-block;min-height:24px;padding-block:.12rem;text-decoration:underline;text-underline-offset:.2em}
+.marketplaces [data-market-recommended]{padding:.15rem .75rem;margin-bottom:.4rem;border-inline-start:2px solid var(--accent)}
+.reader-end .market-control select{background:var(--r-bg);color:var(--r-fg)}
+.reader-end .marketplaces a{color:var(--r-fg)}
+.shop .marketplaces{margin:1rem 0 2rem}
 .edition-row{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px;padding:17px 0;border-bottom:1px solid var(--line-2);text-align:left}
 .edition-row strong{font:500 20px/1.4 var(--font-display)}
 .edition-row small{display:block;color:var(--muted);font-size:13px;letter-spacing:.03em}
