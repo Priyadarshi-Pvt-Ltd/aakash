@@ -13,6 +13,16 @@ import crypto from 'node:crypto';
 import { mailButton } from './mail.mjs';
 import { catalogFor, indiaKindleCutover, listingKey, mergedListingRows, todayInIndia, validateListing } from './marketplaces.mjs';
 
+function elapsedListingDates(row, today) {
+  if (!row) return [];
+  const dates = [row.publicModifiedOn];
+  if (row.published) {
+    dates.push(row.starts, row.ends);
+    if (row.market === 'IN' && row.format === 'kindle') dates.push(indiaKindleCutover);
+  }
+  return dates.filter(day => typeof day === 'string' && /^20\d{2}-\d{2}-\d{2}$/.test(day) && day <= today);
+}
+
 export function loadShopConfig(root, file = process.env.SHOP_CONFIG) { // SHOP_CONFIG: an alternative file, for tests only
   const cfg = JSON.parse(fs.readFileSync(file ? path.resolve(file) : path.join(root, 'content/shop.json'), 'utf8'));
   if (!Number.isSafeInteger(cfg.partners.maxActive) || cfg.partners.maxActive < 1) cfg.partners.maxActive = 10;
@@ -857,20 +867,25 @@ export async function createShop(ctx) {
         let listing;
         try { listing = validateListing(b); }
         catch (error) { return json(res, 400, { error: error.message }); }
-        listing.verifiedOn = listing.published ? todayInIndia() : null;
-        const key = 'marketplace.' + listingKey(listing);
+        const id = listingKey(listing);
+        const key = 'marketplace.' + id;
         await store.tx(async t => {
           await t.lock('marketplace-catalogue');
           const settings = await t.settings();
           const savedRows = Object.entries(settings).filter(([k]) => k.startsWith('marketplace.')).map(([, row]) => row)
             .filter(row => row && typeof row === 'object');
-          const previous = settings[key];
-          const collision = mergedListingRows(site.book, savedRows).some(row => listingKey(row) !== listingKey(listing) &&
+          const merged = mergedListingRows(site.book, savedRows);
+          const previous = merged.find(row => listingKey(row) === id);
+          const collision = merged.some(row => listingKey(row) !== id &&
             row.market === listing.market && row.asin === listing.asin && row.published && listing.published);
           if (collision) throw fail('marketplace_edition');
-          const before = catalogFor(site.book, savedRows);
-          const after = catalogFor(site.book, [...savedRows.filter(row => listingKey(row) !== listingKey(listing)), listing]);
-          listing.publicModifiedOn = JSON.stringify(before.kdp) === JSON.stringify(after.kdp) ? previous?.publicModifiedOn || null : todayInIndia();
+          const today = todayInIndia();
+          listing.verifiedOn = listing.published ? today : null;
+          const before = catalogFor(site.book, savedRows, today);
+          const after = catalogFor(site.book, [...savedRows.filter(row => listingKey(row) !== id), listing], today);
+          // A replacement discards the old schedule. Retain its last public transition when the catalogue is unchanged.
+          listing.publicModifiedOn = JSON.stringify(before.kdp) === JSON.stringify(after.kdp)
+            ? elapsedListingDates(previous, today).sort().at(-1) ?? null : today;
           await t.setSetting(key, listing);
         });
         await applySettings();
@@ -1070,11 +1085,7 @@ export async function createShop(ctx) {
   }
   const catalogueModifiedOn = () => {
     const today = todayInIndia();
-    const dates = mergedListingRows(site.book, listings).flatMap(row => [
-      row.publicModifiedOn,
-      ...(row.published ? [row.starts, row.ends, ...(row.market === 'IN' && row.format === 'kindle' ? [indiaKindleCutover] : [])] : [])
-    ]);
-    return dates.filter(day => typeof day === 'string' && /^20\d{2}-\d{2}-\d{2}$/.test(day) && day <= today).sort().at(-1);
+    return mergedListingRows(site.book, listings).flatMap(row => elapsedListingDates(row, today)).sort().at(-1);
   };
   return { handle, engagement, getCatalogue, catalogueModifiedOn, roleOf, isPartner, join, joinOpen, applyOpen, shopOn, payReady, state: () => ({ visible: showcase(), join: joinOpen(), store: !!store, provider: PROVIDER, payments: payReady, mode: MODE, webhook: !!HOOK, on: shopOn() }) };
 }
