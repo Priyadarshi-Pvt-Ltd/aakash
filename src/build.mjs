@@ -20,7 +20,7 @@ const SHOP = JSON.parse(fs.readFileSync(path.join(ROOT, 'content/shop.json'), 'u
 const APP_CATALOGUE = JSON.parse(fs.readFileSync(path.join(ROOT, 'content/apps.json'), 'utf8'));
 const PREVIEW_DRAFTS = process.env.BUILD_DRAFTS === '1'; // local review only: also renders journal drafts (noindex, never deployed)
 const B = site.book, P = site.person, URL0 = site.siteUrl.replace(/\/$/, '');
-const staticCatalog = catalogFor(B, []);
+const staticCatalog = catalogFor(B, [], process.env.BUILD_DATE || todayInIndia());
 const marketSection = type => B.launchConfirmed
   ? marketSlot(type, renderMarketSlots(marketSlot(type), staticCatalog, B, URL0)) : '';
 const marketMarkdown = B.launchConfirmed ? `\n[Worldwide buying guide](${URL0}${worldwide})\n\n${markListings}\n\n${marketplaceMarkdown(staticCatalog)}${endListings}\n` : '';
@@ -74,7 +74,7 @@ if (B.excerpt.enabled === true && !chapterApproved) throw new Error('book.excerp
 if (B.excerpt.enabled === true && !fs.existsSync(excerptFile)) throw new Error('book.excerpt.enabled requires content/excerpt/excerpt.md');
 const chapterLive = B.excerpt.enabled === true;
 const excerptText = chapterLive ? fs.readFileSync(excerptFile, 'utf8') : '';
-if (chapterLive && B.launchConfirmed === true && !retailersLive.length) console.warn('warning: the first chapter is live but no retailer links are set in book.retailers');
+if (chapterLive && B.launchConfirmed === true && !retailersLive.length && !staticCatalog.kdp.length) console.warn('warning: the first chapter is live but no retailer links are set in the book catalogue');
 const PRELAUNCH_LINE = 'Read the first chapter for free on launch day.';
 const notifyChapter = id => signup({ id, choose: [], hidden: ['book_launch'], button: 'Notify me when it’s available' });
 const eventsUp = site.events;
@@ -276,19 +276,19 @@ function storeLink(r, css, shop = false) {
 function retailerButtons(reader = false) {
   const primary = reader ? 'end-btn' : 'btn btn-primary';
   const secondary = reader ? 'end-btn ghost' : 'btn btn-ghost';
-  if (!retailersLive.length) return reader ? '<a class="end-btn" href="/book#newsletter" data-track="excerpt_end_cta">Notify me at launch</a>' : '<a class="btn btn-primary" href="#newsletter" data-track="notify_click" data-label="retailer-pending">Notify me at launch</a>';
+  if (!B.launchConfirmed && !retailersLive.length) return reader ? '<a class="end-btn" href="/book#newsletter" data-track="excerpt_end_cta">Notify me at launch</a>' : '<a class="btn btn-primary" href="#newsletter" data-track="notify_click" data-label="retailer-pending">Notify me at launch</a>';
   const rows = available.map(e => `<div class="edition-row" id="${esc(e.id)}"><div><strong>${esc(e.name)}${e.price ? ' · ₹' + e.price : ''}</strong>${reader ? '' : `<small>ISBN ${esc(e.isbn)}</small>`}</div><div class="row">${e.stores.map((r, i) => storeLink(r, i ? secondary : primary)).join('')}</div></div>`);
   // A general store link can be published before individual formats are mapped.
   for (const r of retailersLive) if (!available.some(e => e.stores.includes(r))) {
     rows.push(`<a class="${primary}" href="${esc(r.url)}" rel="noopener" data-track="retailer_click" data-label="${esc(r.name)}">Buy on ${esc(r.name)}</a>`);
   }
   if (!B.launchConfirmed) return `<div class="edition-list">${rows.join('')}</div>`;
-  return `${marketSection('buy')}<details class="market-india" data-india-stores open><summary>Indian editions</summary><div class="edition-list">${rows.join('')}</div></details>`;
+  return `${marketSection('buy')}${rows.length ? `<details class="market-india" data-india-stores open><summary>Indian editions</summary><div class="edition-list">${rows.join('')}</div></details>` : ''}`;
 }
 const eventCard = e => `<div class="event-card"><p class="event-date">${esc(e.dateDisplay.split(' ')[0].slice(0, 3))}<small>${esc(e.dateDisplay.split(' ').slice(-1)[0])}</small></p><p style="margin:0;font-size:15px"><strong>${esc(e.name)}</strong>${e.location ? ` · ${esc(e.location)}` : ''}<br><span class="muted">${esc(e.description)}${e.authorAttending ? '' : ''}</span></p></div>`;
 const FAQ = [
   B.launchConfirmed ? ['Which editions can I buy?', `${esc(prices)}. ${comingSoon}`] : ['When does the book come out?', B.releaseConfirmed ? `It comes out on ${esc(B.releaseDisplay)}.` : `The expected release date is ${esc(B.releaseDisplay)}. Join the list and I'll let you know when the book is available.`],
-  ['Where can I buy it?', retailersLive.length ? `<a href="/book#editions">Choose your edition</a> on ${esc((storeNames.length ? storeNames : retailersLive.map(storeName)).join(' or '))}.` : `On ${B.retailers.filter(r => r.name !== 'Kindle').map(r => r.name).join(' and ')} once it launches. The links will appear here on launch day.`],
+  ['Where can I buy it?', retailersLive.length ? `<a href="/book#editions">Choose your edition</a> on ${esc((storeNames.length ? storeNames : retailersLive.map(storeName)).join(' or '))}.` : B.launchConfirmed && staticCatalog.kdp.length ? `Browse verified <a href="${worldwide}">Amazon editions by country</a>.` : B.launchConfirmed ? 'Store links are being updated.' : `On ${B.retailers.filter(r => r.name !== 'Kindle').map(r => r.name).join(' and ')} once it launches. The links will appear here on launch day.`],
   ...(chapterLive ? [['Can I read a sample?', '<a href="/read">Read Chapter One free</a> without signing up.']] : []),
   ['What kind of book is it?', `A ${B.pages}-page literary novella about silence, love, and the courage to heal.`],
   ['Will there be signed copies?', `Not confirmed yet. If you'd like one, request it on the <a href="/book#signed">book page</a> and you'll be emailed if signed copies become available.`],
@@ -1865,7 +1865,8 @@ function writeAll() {
   // llms.txt: a plain-Markdown summary for AI assistants, generated from the same content files
   {
     const P = pj.projects, groups = pj.groups, L = site.person.links;
-    const live = B.retailers.filter(r => r.url && (r.name !== 'Kindle' || todayInIndia() < indiaKindleCutover)), ev = site.events;
+    const live = B.retailers.filter(r => r.url), ev = site.events;
+    const whereToBuy = live.length ? live.map(r => `[${r.name}](${r.url})`).join(', ') : staticCatalog.kdp.length ? `[Verified Amazon editions by country](${URL0}${worldwide})` : `${B.retailers.map(r => r.name).join(', ')} (links will be added at launch)`;
     const projLine = x => {
       const page = x.featured ? `${URL0}/developer/projects/${x.slug}` : (x.repo || '');
       return `- ${page ? `[${x.name}](${page})` : x.name} (${x.kind}): ${x.summary}`;
@@ -1878,7 +1879,7 @@ function writeAll() {
 - Publisher: ${B.publisher}
 - Release: ${REL}${B.releaseConfirmed ? '' : ' (exact date not yet confirmed)'}
 ${editions.map(e => `- ${e.name} · ISBN ${e.isbn}${e.price ? ' · ₹' + e.price : ''}${e.published && B.launchConfirmed ? ' · ' + e.published : ''}${e.stores.length || B.launchConfirmed ? '' : ' · coming soon'}`).join('\n')}
-- Where to buy: ${live.length ? live.map(r => `[${r.name}](${r.url})`).join(', ') : `${B.retailers.map(r => r.name).join(', ')} (links will be added at launch)`}
+- Where to buy: ${whereToBuy}
 - Book page: ${URL0}/book
 ${B.launchConfirmed ? `- [Worldwide buying guide](${URL0}${worldwide})\n` : ''}- Store prices and delivery depend on the marketplace.
 - [हिन्दी फ़िल्में](${URL0}/films#hindi)
@@ -1900,7 +1901,7 @@ Public facts and sources for aakashpriyadarshi.com. Release dates, availability 
 
 ## Markdown pages
 
-- [Book details](${URL0}/book.md): ${B.pages} pages. ${prices}. ${editions.map(e => e.name + ' ISBN ' + e.isbn).join(', ')}. ${live.map(r => `[${r.name}](${r.url})`).join(', ')}.
+- [Book details](${URL0}/book.md): ${B.pages} pages. ${prices}. ${editions.map(e => e.name + ' ISBN ' + e.isbn).join(', ')}. ${whereToBuy}.
 ${chapterLive ? `- [Chapter One](${URL0}/read.md): The free preview from the publisher's final edition.\n` : ''}- [Developer portfolio](${URL0}/developer.md): Public projects and links.
 - [Short films](${URL0}/films.md): English and Hindi short films, teasers and the reader’s cut. [हिन्दी फ़िल्में](${URL0}/films#hindi).
 - [Sitemap](${URL0}/sitemap.xml): Index of public website pages.

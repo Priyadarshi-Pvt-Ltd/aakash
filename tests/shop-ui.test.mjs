@@ -13,14 +13,14 @@ const SECRET = 'ui-auth-secret-0123456789abcdefghijklmnopq', KEY_SECRET = 'rzp_u
 const SHOTS = process.env.SHOP_SHOTS || '';
 let srv, browser, mocks, tmp;
 before(async () => {
-  build();
+  build({ BUILD_DATE: '2027-01-02' });
   tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'ap-shopui-'));
   const c = JSON.parse(fs.readFileSync(path.join(ROOT, 'content/shop.json'), 'utf8'));
   c.enabled = true; c.shipDays = 3; c.returnDays = 7;
   const cb = c.products.find(p => p.id === 'collector'); cb.price = 2499; cb.shipping = 0; cb.contentsConfirmed = true;
   fs.writeFileSync(path.join(tmp, 'shop.json'), JSON.stringify(c));
   mocks = await startMocks();
-  srv = await startServer({ ADMIN_EMAILS: ADMIN, AUTH_SECRET: SECRET, PARTNER_PAYOUT_KEY: crypto.randomBytes(32).toString('hex'), SHOP_CONFIG: path.join(tmp, 'shop.json'), RAZORPAY_KEY_ID: 'rzp_test_ui', RAZORPAY_KEY_SECRET: KEY_SECRET, RAZORPAY_WEBHOOK_SECRET: 'ui_hook', RAZORPAY_API_BASE: mocks.base + '/razorpay' });
+  srv = await startServer({ AP_TEST_NOW: '2027-01-02T12:00:00.000Z', ADMIN_EMAILS: ADMIN, AUTH_SECRET: SECRET, PARTNER_PAYOUT_KEY: crypto.randomBytes(32).toString('hex'), SHOP_CONFIG: path.join(tmp, 'shop.json'), RAZORPAY_KEY_ID: 'rzp_test_ui', RAZORPAY_KEY_SECRET: KEY_SECRET, RAZORPAY_WEBHOOK_SECRET: 'ui_hook', RAZORPAY_API_BASE: mocks.base + '/razorpay' });
   browser = await chromium.launch();
 });
 after(async () => { await browser?.close(); await srv?.stop(); await mocks?.close(); fs.rmSync(tmp, { recursive: true, force: true }); });
@@ -129,7 +129,7 @@ test('buy page: four editions, retail ones link out, choosing one opens checkout
     assert.equal(await paperback.locator('a[data-retailer="Amazon Paperback"]').getAttribute('href'), 'https://amzn.in/d/07DaddF5');
     assert.equal(await paperback.locator('a[data-retailer="Ziffybees Paperback"]').getAttribute('href'), 'https://ziffybees.com/products/a-happy-man-who-didnt-cry-8627911618?variant=Paperback');
     assert.equal(await paperback.locator('[data-price]').textContent(), '₹499 India launch price', 'Indian print prices identify their market');
-    assert.equal(await page.locator('.shop-card[data-format=kindle] a[data-retailer="Kindle"]').getAttribute('href'), 'https://www.amazon.in/dp/B0HYS8CPD5', 'the live India Kindle edition links to its verified Amazon listing');
+    assert.equal(await page.locator('.shop-card[data-format=kindle] a[href="/book/worldwide"]').textContent(), 'Check availability by region', 'the Kindle card links to the managed, country-specific catalogue');
     const hardcover = page.locator('.shop-card[data-format=hardcover]');
     assert.equal(await hardcover.locator('a[data-retailer]').count(), 3, 'the hardcover card shows all live listings');
     assert.equal(await hardcover.locator('a[data-retailer="Flipkart Hardcover"]').getAttribute('href'), 'https://www.flipkart.com/happy-man-didn-t-cry/p/itm1e7ed10296da6?pid=9788166214264');
@@ -150,6 +150,20 @@ test('buy page: four editions, retail ones link out, choosing one opens checkout
     if (width === 1280) await shot(page, 'checkout');
     assert.deepEqual(errors, []); await ctx.close();
   }
+});
+
+test('market selector keeps full India format availability after repeated selections', async () => {
+  const { ctx, page } = await open('/book');
+  try {
+    const buy = page.locator('.marketplaces[data-marketplaces="buy"]');
+    const select = buy.locator('[data-market-select]');
+    const status = buy.locator('[data-market-status]');
+    await select.selectOption('IN');
+    await select.selectOption('US');
+    await select.selectOption('IN');
+    assert.equal(await status.textContent(), '', 'Indian print links and the Kindle link are all present on a repeated selection');
+    assert.equal(await buy.locator('[data-market-recommended] [data-market-group]').count(), 0, 'the recommendation clone cannot shadow the source availability group');
+  } finally { await ctx.close(); }
 });
 
 test('checkout → payment → order page → letter: personal letter saved, generic when unticked', async () => {

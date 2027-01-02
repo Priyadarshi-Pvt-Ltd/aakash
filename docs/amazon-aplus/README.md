@@ -50,11 +50,12 @@ As friendship deepens and love enters Aayan's life, the truth behind his smile s
 ## Upload Notes
 
 - Each JPEG is RGB, tagged at 300 DPI and under 2 MB. Header variants are exactly 970 × 600 pixels; overlay banners are 1940 × 600 pixels.
-- In KDP, open **Marketing → A+ Content Manager**, create English content for the relevant marketplace, add the three image-and-text modules, and apply it to the KDP ASINs available there: Kindle `B0HYS8CPD5`, paperback `B0HYDKVRXS`, and hardcover `B0HYDDS7LS`. KDP only accepts ASINs on your Bookshelf; add each format after it appears in that marketplace.
-- A+ content is managed by marketplace. For another Amazon store, confirm the Kindle detail page and ASIN are live there, then create or review the marketplace-specific English project before submitting.
+- In KDP, open **Marketing → A+ Content Manager** and create the English project for Amazon.com. Add the three image-and-text modules and apply it to the live US ASINs: Kindle `B0HYS8CPD5`, paperback `B0HYDKVRXS`, and hardcover `B0HYDDS7LS`. KDP only accepts ASINs on your Bookshelf; add each format after it appears in that marketplace.
+- A+ content is managed by marketplace and language. Before duplicating this English project, check KDP's current supported-language table. English is supported in the US, Canada, UK, Germany, Netherlands, India, Australia, and Japan. France requires French, Italy requires Italian, Spain and Mexico require Spanish, and Brazil requires Portuguese. Use a reviewed, approved translation for those projects; do not submit the English copy to a store that does not support it.
+- Confirm that each format's ASIN is on your KDP Bookshelf for the target marketplace before applying it. Submit only the ASINs that KDP recognizes there; an approved US project does not mean the other marketplace drafts are approved or live.
 - Preview desktop and mobile layouts, check the entered alt text, and submit for Amazon review when ready.
 
-Copy and image choices follow the current [KDP A+ Content Guidelines](https://kdp.amazon.com/en_US/help/topic/G4WB7VPPEAREHAAD) and [A+ Content creation instructions](https://kdp.amazon.com/en_US/help/topic/G8EP5W6H9CY7T8GS). The package includes no prices, discounts, purchase prompts, customer reviews, external links, or time-sensitive wording.
+Copy and image choices follow the current [KDP A+ Content Guidelines](https://kdp.amazon.com/en_US/help/topic/G4WB7VPPEAREHAAD) and [A+ Content creation instructions, including the supported marketplace languages](https://kdp.amazon.com/en_US/help/topic/G8EP5W6H9CY7T8GS). Recheck the language table before creating a localized project. The package includes no prices, discounts, purchase prompts, customer reviews, external links, or time-sensitive wording.
 
 ## Visual Direction
 

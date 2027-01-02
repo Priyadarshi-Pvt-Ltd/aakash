@@ -11,7 +11,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import { mailButton } from './mail.mjs';
-import { catalogFor, listingKey, todayInIndia, validateListing } from './marketplaces.mjs';
+import { catalogFor, listingKey, mergedListingRows, todayInIndia, validateListing } from './marketplaces.mjs';
 
 export function loadShopConfig(root, file = process.env.SHOP_CONFIG) { // SHOP_CONFIG: an alternative file, for tests only
   const cfg = JSON.parse(fs.readFileSync(file ? path.resolve(file) : path.join(root, 'content/shop.json'), 'utf8'));
@@ -831,7 +831,7 @@ export async function createShop(ctx) {
         return res.end(body);
       }
       if (p === 'settings') return json(res, 200, settingsView());
-      if (p === 'marketplaces') return json(res, 200, { listings });
+      if (p === 'marketplaces') return json(res, 200, { listings: mergedListingRows(site.book, listings) });
       if (p === 'partner/payout-details') {
         if (!payoutKey) return json(res, 503, { error: 'Payout details are temporarily unavailable.' });
         const pt = await store.partner(idOf(url.searchParams.get('id')));
@@ -862,17 +862,19 @@ export async function createShop(ctx) {
         await store.tx(async t => {
           await t.lock('marketplace-catalogue');
           const settings = await t.settings();
+          const savedRows = Object.entries(settings).filter(([k]) => k.startsWith('marketplace.')).map(([, row]) => row)
+            .filter(row => row && typeof row === 'object');
           const previous = settings[key];
-          const collision = Object.entries(settings).some(([k, row]) => k !== key && k.startsWith('marketplace.') &&
-            row?.market === listing.market && row?.asin === listing.asin && row?.published && listing.published);
+          const collision = mergedListingRows(site.book, savedRows).some(row => listingKey(row) !== listingKey(listing) &&
+            row.market === listing.market && row.asin === listing.asin && row.published && listing.published);
           if (collision) throw fail('marketplace_edition');
-          const before = catalogFor(site.book, previous ? [previous] : []);
-          const after = catalogFor(site.book, [listing]);
+          const before = catalogFor(site.book, savedRows);
+          const after = catalogFor(site.book, [...savedRows.filter(row => listingKey(row) !== listingKey(listing)), listing]);
           listing.publicModifiedOn = JSON.stringify(before.kdp) === JSON.stringify(after.kdp) ? previous?.publicModifiedOn || null : todayInIndia();
           await t.setSetting(key, listing);
         });
         await applySettings();
-        return json(res, 200, { listings });
+        return json(res, 200, { listings: mergedListingRows(site.book, listings) });
       }
       if (p === 'order') {
         const o = await store.order(String(b.id || ''));

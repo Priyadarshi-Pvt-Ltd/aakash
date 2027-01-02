@@ -9,11 +9,12 @@ import { spawnSync } from 'node:child_process';
 import { build, ROOT, DIST } from './helpers.mjs';
 import { ga4IdOf } from '../src/analytics.mjs';
 import { prefersMarkdown } from '../src/markdown.mjs';
+import { catalogFor, mergedListingRows } from '../src/marketplaces.mjs';
 
 let routes, html = {};
 const fileFor = r => r === '/' ? path.join(DIST, 'index.html') : path.join(DIST, r, 'index.html');
 before(() => {
-  routes = build();
+  routes = build({ BUILD_DATE: '2027-01-02' });
   for (const r of routes) html[r.route] = fs.readFileSync(fileFor(r.route), 'utf8');
 });
 const site = () => JSON.parse(fs.readFileSync(path.join(ROOT, 'content/site.json'), 'utf8'));
@@ -50,7 +51,7 @@ test('Markdown negotiation respects the most specific Accept quality and default
 });
 
 test('book retailer links are distinct by format and render on the public book pages', () => {
-  const expected = [["Amazon Paperback","https://amzn.in/d/07DaddF5"],["Amazon Hardcover","https://amzn.in/d/02dZoap4"],["Ziffybees Paperback","https://ziffybees.com/products/a-happy-man-who-didnt-cry-8627911618?variant=Paperback"],["Ziffybees Hardcover","https://ziffybees.com/products/a-happy-man-who-didnt-cry-8627911618?variant=Hardback"],["Kindle","https://www.amazon.in/dp/B0HYS8CPD5"],["Flipkart Paperback","https://www.flipkart.com/happy-man-didn-t-cry/p/itm1e7ed10296da6?pid=9788166213984"],["Flipkart Hardcover","https://www.flipkart.com/happy-man-didn-t-cry/p/itm1e7ed10296da6?pid=9788166214264"]];
+  const expected = [["Amazon Paperback","https://amzn.in/d/07DaddF5"],["Amazon Hardcover","https://amzn.in/d/02dZoap4"],["Ziffybees Paperback","https://ziffybees.com/products/a-happy-man-who-didnt-cry-8627911618?variant=Paperback"],["Ziffybees Hardcover","https://ziffybees.com/products/a-happy-man-who-didnt-cry-8627911618?variant=Hardback"],["Flipkart Paperback","https://www.flipkart.com/happy-man-didn-t-cry/p/itm1e7ed10296da6?pid=9788166213984"],["Flipkart Hardcover","https://www.flipkart.com/happy-man-didn-t-cry/p/itm1e7ed10296da6?pid=9788166214264"]];
   assert.deepEqual(site().book.retailers.filter(r => r.url).map(r => [r.name, r.url]), expected);
   assert.deepEqual(site().book.formats, ['Paperback', 'Hardcover']);
   assert.match(html['/book'], /<dt>Formats<\/dt><dd>Paperback, Hardcover<\/dd>/);
@@ -59,6 +60,59 @@ test('book retailer links are distinct by format and render on the public book p
       assert.ok(html[route].includes(`href="${url}" rel="noopener" data-track="retailer_click" data-label="${name}"`), `${route}: ${name}`);
     }
   }
+  for (const route of ['/', '/book', '/read']) assert.ok(html[route].includes('href="https://www.amazon.in/dp/B0HYS8CPD5"'), `${route}: India Kindle comes from the marketplace catalogue`);
+});
+
+test('marketplace rendering follows the build date and still works without Indian retailer URLs', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'aakash-marketplace-build-'));
+  try {
+    for (const name of ['src', 'content']) fs.cpSync(path.join(ROOT, name), path.join(dir, name), { recursive: true });
+    fs.symlinkSync(path.join(ROOT, 'assets'), path.join(dir, 'assets'));
+    const sitePath = path.join(dir, 'content/site.json');
+    const config = JSON.parse(fs.readFileSync(sitePath, 'utf8'));
+    config.book.retailers = config.book.retailers.map(row => ({ ...row, url: '' }));
+    fs.writeFileSync(sitePath, JSON.stringify(config));
+    const out = path.join(dir, 'out-before');
+    const result = spawnSync(process.execPath, ['src/build.mjs'], { cwd: dir, env: { ...process.env, DIST_DIR: out, BUILD_DATE: '2027-02-26' }, encoding: 'utf8' });
+    assert.equal(result.status, 0, result.stderr);
+    for (const route of ['index.html', 'book/index.html', 'read/index.html']) {
+      const page = fs.readFileSync(path.join(out, route), 'utf8');
+      assert.match(page, /amazon\.in\/dp\/B0HYS8CPD5/, `${route}: the live KDP catalogue is rendered`);
+      assert.doesNotMatch(page, /Notify me at launch/, `${route}: launch-confirmed links should not show the pre-launch CTA`);
+    }
+    config.book.launchConfirmed = false;
+    fs.writeFileSync(sitePath, JSON.stringify(config));
+    const prelaunch = path.join(dir, 'out-prelaunch');
+    const pending = spawnSync(process.execPath, ['src/build.mjs'], { cwd: dir, env: { ...process.env, DIST_DIR: prelaunch, BUILD_DATE: '2027-02-26' }, encoding: 'utf8' });
+    assert.equal(pending.status, 0, pending.stderr);
+    assert.match(fs.readFileSync(path.join(prelaunch, 'book/index.html'), 'utf8'), /Notify me at launch/);
+    assert.doesNotMatch(fs.readFileSync(path.join(prelaunch, 'book/index.html'), 'utf8'), /amazon\.in\/dp\/B0HYS8CPD5/);
+    config.book.launchConfirmed = true;
+    fs.writeFileSync(sitePath, JSON.stringify(config));
+    const after = path.join(dir, 'out-after');
+    const retired = spawnSync(process.execPath, ['src/build.mjs'], { cwd: dir, env: { ...process.env, DIST_DIR: after, BUILD_DATE: '2027-02-27' }, encoding: 'utf8' });
+    assert.equal(retired.status, 0, retired.stderr);
+    for (const route of ['index.html', 'book/index.html', 'read/index.html']) {
+      const page = fs.readFileSync(path.join(after, route), 'utf8');
+      assert.doesNotMatch(page, /amazon\.in\/dp\/B0HYS8CPD5/, `${route}: the India Kindle URL retires on the configured date`);
+    }
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('marketplace admin rows merge static listings with saved replacements and withdrawals', () => {
+  const book = site().book;
+  const initial = mergedListingRows(book, []);
+  for (const format of ['kindle', 'paperback', 'hardcover']) {
+    assert.ok(initial.some(row => row.market === 'US' && row.format === format && row.published), `US ${format} is editable from its static listing`);
+  }
+  const withdrawn = { market: 'US', format: 'paperback', asin: 'B0HYDKVRXS', published: false, verifiedOn: null };
+  const edited = mergedListingRows(book, [withdrawn]);
+  assert.equal(edited.filter(row => row.market === 'US' && row.format === 'paperback').length, 1);
+  assert.equal(edited.find(row => row.market === 'US' && row.format === 'paperback').published, false);
+  assert.equal(catalogFor(book, [withdrawn], '2027-01-02').kdp.some(row => row.market === 'US' && row.format === 'paperback'), false);
+  const savedUSKindle = { market: 'US', format: 'kindle', asin: 'B0TEST004A', published: true, verifiedOn: '2027-01-02', indiaKindle: true };
+  const withIndiaFallback = catalogFor(book, [savedUSKindle], '2027-01-02').kdp;
+  assert.equal(withIndiaFallback.filter(row => row.market === 'IN' && row.format === 'kindle').length, 1, 'fallback checks the merged static and saved listings together');
 });
 
 test('a Hindi-first catalogue keeps distinct English and Hindi trailer links and players', () => {

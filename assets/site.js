@@ -63,6 +63,9 @@
         select.value = option ? code : '';
         var group = option && code ? block.querySelector('[data-market-group="' + code + '"]') : null;
         var display = group?.cloneNode(true);
+        // The recommendation is inserted before the source directory. Do not
+        // let a later selection mistake this filtered clone for full availability.
+        display?.removeAttribute('data-market-group');
         if (code === 'IN' && block.dataset.marketplaces === 'buy' && display) {
           display.querySelectorAll('li').forEach(function (item) { if (!item.querySelector('[data-retail-format="kindle"]')) item.remove(); });
         }
