@@ -14,8 +14,7 @@ export const DIST = path.join(ROOT, 'dist');
 export function build(env = {}) {
   const merged = { ...process.env, ...env };
   const out = path.resolve(merged.DIST_DIR || path.join(ROOT, 'dist')); // same rule as src/build.mjs
-  const clock = merged.AP_TEST_NOW ? ['--require', path.join(ROOT, 'tests/fixed-clock.cjs')] : [];
-  execFileSync(process.execPath, [...clock, path.join(ROOT, 'src/build.mjs')], { cwd: ROOT, env: merged, stdio: 'pipe' });
+  execFileSync(process.execPath, [path.join(ROOT, 'src/build.mjs')], { cwd: ROOT, env: merged, stdio: 'pipe' });
   return JSON.parse(fs.readFileSync(path.join(out, '.routes.json'), 'utf8'));
 }
 

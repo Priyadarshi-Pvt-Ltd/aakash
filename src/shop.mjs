@@ -11,7 +11,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import { mailButton } from './mail.mjs';
-import { catalogFor, listingKey, mergedListingRows, todayInIndia, validateListing } from './marketplaces.mjs';
+import { catalogFor, indiaKindleCutover, listingKey, mergedListingRows, todayInIndia, validateListing } from './marketplaces.mjs';
 
 export function loadShopConfig(root, file = process.env.SHOP_CONFIG) { // SHOP_CONFIG: an alternative file, for tests only
   const cfg = JSON.parse(fs.readFileSync(file ? path.resolve(file) : path.join(root, 'content/shop.json'), 'utf8'));
@@ -1070,8 +1070,10 @@ export async function createShop(ctx) {
   }
   const catalogueModifiedOn = () => {
     const today = todayInIndia();
-    const dates = listings.flatMap(row => [row.publicModifiedOn, ...(row.published ? [row.starts, row.ends,
-      ...(row.market === 'IN' && row.format === 'kindle' ? ['2027-02-27'] : [])] : [])]);
+    const dates = mergedListingRows(site.book, listings).flatMap(row => [
+      row.publicModifiedOn,
+      ...(row.published ? [row.starts, row.ends, ...(row.market === 'IN' && row.format === 'kindle' ? [indiaKindleCutover] : [])] : [])
+    ]);
     return dates.filter(day => typeof day === 'string' && /^20\d{2}-\d{2}-\d{2}$/.test(day) && day <= today).sort().at(-1);
   };
   return { handle, engagement, getCatalogue, catalogueModifiedOn, roleOf, isPartner, join, joinOpen, applyOpen, shopOn, payReady, state: () => ({ visible: showcase(), join: joinOpen(), store: !!store, provider: PROVIDER, payments: payReady, mode: MODE, webhook: !!HOOK, on: shopOn() }) };

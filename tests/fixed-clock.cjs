@@ -1,4 +1,4 @@
-// Test child processes may pin the clock without exposing a production clock override.
+// Use only for isolated tests of calendar cutoffs. Timers that depend on elapsed wall time need the real clock.
 const instant = Date.parse(process.env.AP_TEST_NOW || '');
 if (Number.isFinite(instant)) {
   const NativeDate = Date;

@@ -20,21 +20,21 @@ before(async () => {
   const cb = c.products.find(p => p.id === 'collector'); cb.price = 2499; cb.shipping = 0; cb.contentsConfirmed = true;
   fs.writeFileSync(path.join(tmp, 'shop.json'), JSON.stringify(c));
   mocks = await startMocks();
-  srv = await startServer({ AP_TEST_NOW: '2027-01-02T12:00:00.000Z', ADMIN_EMAILS: ADMIN, AUTH_SECRET: SECRET, PARTNER_PAYOUT_KEY: crypto.randomBytes(32).toString('hex'), SHOP_CONFIG: path.join(tmp, 'shop.json'), RAZORPAY_KEY_ID: 'rzp_test_ui', RAZORPAY_KEY_SECRET: KEY_SECRET, RAZORPAY_WEBHOOK_SECRET: 'ui_hook', RAZORPAY_API_BASE: mocks.base + '/razorpay' });
+  srv = await startServer({ ADMIN_EMAILS: ADMIN, AUTH_SECRET: SECRET, PARTNER_PAYOUT_KEY: crypto.randomBytes(32).toString('hex'), SHOP_CONFIG: path.join(tmp, 'shop.json'), RAZORPAY_KEY_ID: 'rzp_test_ui', RAZORPAY_KEY_SECRET: KEY_SECRET, RAZORPAY_WEBHOOK_SECRET: 'ui_hook', RAZORPAY_API_BASE: mocks.base + '/razorpay' });
   browser = await chromium.launch();
 });
 after(async () => { await browser?.close(); await srv?.stop(); await mocks?.close(); fs.rmSync(tmp, { recursive: true, force: true }); });
 
 const session = email => { const key = crypto.createHmac('sha256', SECRET).update('admin-session-v1').digest(); const body = Buffer.from(JSON.stringify({ e: email, x: Date.now() + 3600e3, k: 's' })).toString('base64url'); return body + '.' + crypto.createHmac('sha256', key).update(body).digest('base64url'); };
-async function open(p, { width = 1280, height = 900, cookieFor } = {}) {
+async function open(p, { width = 1280, height = 900, cookieFor, server = srv } = {}) {
   const ctx = await browser.newContext({ viewport: { width, height } });
-  if (cookieFor) await ctx.addCookies([{ name: 'ap_admin', value: session(cookieFor), url: srv.url }]);
+  if (cookieFor) await ctx.addCookies([{ name: 'ap_admin', value: session(cookieFor), url: server.url }]);
   const page = await ctx.newPage(); const errors = [];
   page.on('pageerror', e => { if (!/Transition was aborted because of invalid state/.test(String(e))) errors.push(String(e)); }); // Chromium noise on cross-document view transitions
   await page.route(/challenges\.cloudflare\.com|cloudflareinsights\.com/, r => r.abort());
   // Stand-in for Razorpay Checkout: records the options; the test completes the payment like Razorpay would.
   await page.route('https://checkout.razorpay.com/v1/checkout.js', r => r.fulfill({ contentType: 'text/javascript', body: 'window.Razorpay=function(o){this.o=o;window.__rzp=o;};Razorpay.prototype.on=function(){};Razorpay.prototype.open=function(){window.__rzpOpen=true;};' }));
-  await page.goto(srv.url + p);
+  await page.goto(server.url + p);
   return { ctx, page, errors };
 }
 let seq = 0;
@@ -152,17 +152,25 @@ test('buy page: four editions, retail ones link out, choosing one opens checkout
   }
 });
 
-test('market selector keeps full India format availability after repeated selections', async () => {
-  const { ctx, page } = await open('/book');
+test('market selector keeps full India format availability after repeated selections', async t => {
+  const server = await startServer({ DATA_DIR: '', AP_TEST_NOW: '2027-01-02T12:00:00.000Z' });
+  t.after(() => server.stop());
+  const { ctx, page } = await open('/book', { server });
   try {
     const buy = page.locator('.marketplaces[data-marketplaces="buy"]');
     const select = buy.locator('[data-market-select]');
     const status = buy.locator('[data-market-status]');
+    await page.evaluate(() => {
+      window.marketEvents = [];
+      window.apGaEvent = (name, props) => window.marketEvents.push({ name, ...props });
+    });
     await select.selectOption('IN');
     await select.selectOption('US');
     await select.selectOption('IN');
     assert.equal(await status.textContent(), '', 'Indian print links and the Kindle link are all present on a repeated selection');
     assert.equal(await buy.locator('[data-market-recommended] [data-market-group]').count(), 0, 'the recommendation clone cannot shadow the source availability group');
+    const events = await page.evaluate(() => window.marketEvents.filter(event => event.market === 'IN').map(event => event.name));
+    assert.deepEqual(events, ['marketplace_selected', 'marketplace_selected'], 'India selections do not report a format as unavailable');
   } finally { await ctx.close(); }
 });
 

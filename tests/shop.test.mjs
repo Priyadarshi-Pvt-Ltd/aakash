@@ -35,7 +35,7 @@ const shopCfg = () => {
   return c;
 };
 const env = extra => ({
-  NODE_ENV: 'production', AP_TEST_NOW: '2027-01-02T12:00:00.000Z', TRUST_PROXY: 'railway', EXTRA_HOSTS: '127.0.0.1:{PORT}', ALLOWED_ORIGINS: ORIGIN,
+  NODE_ENV: 'production', TRUST_PROXY: 'railway', EXTRA_HOSTS: '127.0.0.1:{PORT}', ALLOWED_ORIGINS: ORIGIN,
   RESEND_API_KEY: 'test-resend', RESEND_API_BASE: mocks.base + '/resend',
   TURNSTILE_SECRET: 'test-secret', TURNSTILE_VERIFY_URL: mocks.base + '/turnstile', TURNSTILE_HOSTNAMES: '127.0.0.1',
   ADMIN_EMAILS: ADMIN, AUTH_SECRET, PARTNER_PAYOUT_KEY: PAYOUT_KEY, DATA_DIR: tmp, SHOP_CONFIG: cfgFile,
@@ -53,15 +53,25 @@ after(async () => { await srv?.stop(); await mocks?.close(); fs.rmSync(tmp, { re
 beforeEach(() => mocks.reset());
 
 const seal = (purpose, data) => { const key = crypto.createHmac('sha256', AUTH_SECRET).update('admin-' + purpose + '-v1').digest(); const body = Buffer.from(JSON.stringify(data)).toString('base64url'); return body + '.' + crypto.createHmac('sha256', key).update(body).digest('base64url'); };
-const sessionFor = email => '__Host-ap_admin=' + seal('session', { e: email, x: Date.now() + 3600e3, k: 's' });
+const sessionFor = (email, now = Date.now()) => '__Host-ap_admin=' + seal('session', { e: email, x: now + 3600e3, k: 's' });
 const ADMIN_COOKIE = () => sessionFor(ADMIN);
 const codeOf = email => ((mocks.state.resend.sent.filter(m => m.body.to[0] === email).at(-1) || { body: { text: '' } }).body.text.match(/\b(\d{6})\b/) || [])[1];
 const cookieOf = r => (r.headers.get('set-cookie') || '').split(';')[0];
-async function call(method, p, body, { cookie, origin = ORIGIN, ip = nextIp(), headers = {} } = {}) {
+async function call(method, p, body, { cookie, origin = ORIGIN, ip = nextIp(), headers = {}, server = srv } = {}) {
   const h = { 'X-Real-IP': ip, ...headers }; if (origin) h.Origin = origin; if (cookie) h.Cookie = cookie; if (body !== undefined) h['Content-Type'] = 'application/json';
-  const r = await fetch(srv.url + p, { method, headers: h, body: body === undefined ? undefined : JSON.stringify(body), redirect: 'manual' });
+  const r = await fetch(server.url + p, { method, headers: h, body: body === undefined ? undefined : JSON.stringify(body), redirect: 'manual' });
   const text = await r.text(); let j = null; try { j = JSON.parse(text); } catch {}
   return { status: r.status, j, text, headers: r.headers };
+}
+async function startMarketplaceServer(t, instant) {
+  const dataDir = path.join(tmp, instant);
+  let server;
+  t.after(async () => {
+    try { await server?.stop(); }
+    finally { await dropSchema(dbName(dataDir)); }
+  });
+  server = await startServer(env({ DATA_DIR: dataDir, AP_TEST_NOW: instant }));
+  return server;
 }
 const buyer = (o = {}) => ({ product: 'hardcover', qty: 1, name: 'Ria Sen', email: 'ria@example.com', phone: '98765 43210', addr1: '12 Lake Road', addr2: '', city: 'Patna', state: 'Bihar', pincode: '800001', country: 'India', consent: true, turnstile: 'checkout:tok', ...o });
 const sign = (rzpOrder, payment) => crypto.createHmac('sha256', KEY_SECRET).update(`${rzpOrder}|${payment}`).digest('hex');
@@ -90,39 +100,42 @@ test('shop: the buy page, terms and config are public when switched on; the pric
   assert.equal((await call('POST', '/api/shop/quote', { product: 'paperback', qty: 1 })).status, 404);
 });
 
-test('marketplaces: admin publishes each edition independently and every public format uses the approved catalogue', async () => {
+test('marketplaces: admin publishes each edition independently and every public format uses the approved catalogue', async t => {
+  const instant = '2027-01-02T12:00:00.000Z';
+  const server = await startMarketplaceServer(t, instant);
+  const marketCall = (method, route, body, options) => call(method, route, body, { ...options, server });
   const endpoint = '/api/admin/marketplaces';
-  const cookie = ADMIN_COOKIE();
+  const cookie = sessionFor(ADMIN, Date.parse(instant));
   const siteBook = JSON.parse(fs.readFileSync(path.join(ROOT, 'content/site.json'), 'utf8')).book;
   const staticListings = catalogFor(siteBook, [], '2027-01-02').kdp;
   const staticKindleUrls = staticListings.filter(row => row.format === 'kindle').map(row => row.url);
-  const initialDirectory = await call('GET', '/book/worldwide');
+  const initialDirectory = await marketCall('GET', '/book/worldwide');
   for (const url of staticKindleUrls) assert.ok(initialDirectory.text.includes(`href="${url}"`), `server-rendered Kindle link: ${url}`);
   const gb = { market: 'GB', format: 'paperback', asin: 'B0TEST001A', price: '12.99', review: true, published: false };
   const us = { market: 'US', format: 'kindle', asin: 'B0TEST002A', price: 2.99, indiaKindle: true, published: true };
   const gbUrl = 'https://www.amazon.co.uk/dp/B0TEST001A';
   const usUrl = 'https://www.amazon.com/dp/B0TEST002A';
-  assert.equal((await call('GET', endpoint)).status, 401);
-  const initialAdmin = await call('GET', endpoint, undefined, { cookie });
+  assert.equal((await marketCall('GET', endpoint)).status, 401);
+  const initialAdmin = await marketCall('GET', endpoint, undefined, { cookie });
   assert.equal(initialAdmin.status, 200);
   for (const format of ['kindle', 'paperback', 'hardcover']) {
     assert.ok(initialAdmin.j.listings.some(row => row.market === 'US' && row.format === format && row.published), `static US ${format} is editable before a saved override`);
   }
-  assert.equal((await call('POST', endpoint, gb)).status, 401);
-  assert.equal((await call('POST', endpoint, gb, { cookie, origin: 'https://example.org' })).status, 403);
-  assert.equal((await call('POST', endpoint, { ...gb, asin: 'https://example.org' }, { cookie })).status, 400);
-  assert.equal((await call('POST', endpoint, { ...gb, market: 'IN' }, { cookie })).status, 400);
-  assert.equal((await call('POST', endpoint, { market: 'US', format: 'hardcover', asin: 'B0HYDKVRXS', published: true }, { cookie })).status, 409, 'a static paperback ASIN cannot also be assigned to hardcover');
-  assert.equal((await call('POST', endpoint, gb, { cookie })).status, 200);
-  assert.ok(!(await call('GET', '/book/worldwide')).text.includes(gbUrl));
+  assert.equal((await marketCall('POST', endpoint, gb)).status, 401);
+  assert.equal((await marketCall('POST', endpoint, gb, { cookie, origin: 'https://example.org' })).status, 403);
+  assert.equal((await marketCall('POST', endpoint, { ...gb, asin: 'https://example.org' }, { cookie })).status, 400);
+  assert.equal((await marketCall('POST', endpoint, { ...gb, market: 'IN' }, { cookie })).status, 400);
+  assert.equal((await marketCall('POST', endpoint, { market: 'US', format: 'hardcover', asin: 'B0HYDKVRXS', published: true }, { cookie })).status, 409, 'a static paperback ASIN cannot also be assigned to hardcover');
+  assert.equal((await marketCall('POST', endpoint, gb, { cookie })).status, 200);
+  assert.ok(!(await marketCall('GET', '/book/worldwide')).text.includes(gbUrl));
   const [ukSave, usSave] = await Promise.all([
-    call('POST', endpoint, { ...gb, published: true }, { cookie }),
-    call('POST', endpoint, us, { cookie })
+    marketCall('POST', endpoint, { ...gb, published: true }, { cookie }),
+    marketCall('POST', endpoint, us, { cookie })
   ]);
   assert.deepEqual([ukSave.status, usSave.status], [200, 200]);
-  assert.equal((await call('POST', endpoint, { ...gb, format: 'hardcover', published: true }, { cookie })).status, 409);
+  assert.equal((await marketCall('POST', endpoint, { ...gb, format: 'hardcover', published: true }, { cookie })).status, 409);
   for (const page of ['/book', '/book/worldwide', '/', '/read', '/book/buy']) {
-    const response = await call('GET', page);
+    const response = await marketCall('GET', page);
     assert.equal(response.status, 200);
     assert.ok(response.text.includes(`href="${gbUrl}"`) && response.text.includes(`href="${usUrl}"`), page);
     assert.ok(response.text.includes('https://amzn.in/d/07DaddF5'), page);
@@ -133,33 +146,33 @@ test('marketplaces: admin publishes each edition independently and every public 
     }
     assert.ok(!response.text.includes('/dp/B0TEST001A?'));
   }
-  const directory = await call('GET', '/book/worldwide');
+  const directory = await marketCall('GET', '/book/worldwide');
   assert.equal(directory.headers.get('cache-control'), 'no-store');
   assert.match(directory.text, /<link rel="canonical" href="https:\/\/aakashpriyadarshi\.com\/book\/worldwide"/);
   assert.match(directory.text, /"price":12\.99,"priceCurrency":"GBP","eligibleRegion":"GB"/);
-  assert.ok((await call('GET', '/book/a-happy-man-who-didnt-cry/thank-you')).text.includes('https://www.amazon.co.uk/review/create-review?asin=B0TEST001A'));
+  assert.ok((await marketCall('GET', '/book/a-happy-man-who-didnt-cry/thank-you')).text.includes('https://www.amazon.co.uk/review/create-review?asin=B0TEST001A'));
   for (const page of ['/llms.txt', '/llms.md', '/book.md', '/book/worldwide.md', '/book/worldwide']) {
-    const response = await call('GET', page, undefined, { headers: { Accept: 'text/markdown' } });
+    const response = await marketCall('GET', page, undefined, { headers: { Accept: 'text/markdown' } });
     assert.ok(response.text.includes(gbUrl) && response.text.includes(usUrl), page);
     for (const row of staticListings.filter(row => !(row.market === 'US' && row.format === 'kindle') && !(row.market === 'GB' && row.format === 'paperback'))) {
       assert.ok(response.text.includes(row.url), `${page}: ${row.market} ${row.format}`);
     }
     assert.doesNotMatch(response.text, /<!--\/?market:/);
   }
-  const sitemap = (await call('GET', '/sitemap.xml')).text;
+  const sitemap = (await marketCall('GET', '/sitemap.xml')).text;
   assert.match(sitemap, /<loc>https:\/\/aakashpriyadarshi\.com\/book\/worldwide<\/loc><lastmod>\d{4}-\d{2}-\d{2}<\/lastmod>/);
   assert.doesNotMatch(sitemap, /amazon\.(com|co\.uk)/);
-  assert.equal((await call('POST', endpoint, gb, { cookie })).status, 200);
-  const hidden = await call('GET', '/book/worldwide');
+  assert.equal((await marketCall('POST', endpoint, gb, { cookie })).status, 200);
+  const hidden = await marketCall('GET', '/book/worldwide');
   assert.ok(!hidden.text.includes(gbUrl) && hidden.text.includes(usUrl));
 
   const india = staticListings.find(row => row.market === 'IN' && row.format === 'kindle');
-  const withdrawn = await call('POST', endpoint, { ...india, published: false }, { cookie });
+  const withdrawn = await marketCall('POST', endpoint, { ...india, published: false }, { cookie });
   assert.equal(withdrawn.status, 200);
   assert.ok(withdrawn.j.listings.some(row => row.market === 'IN' && row.format === 'kindle' && !row.published), 'the editor keeps the withdrawn static row and its ASIN');
-  assert.ok(!(await call('GET', endpoint, undefined, { cookie })).j.listings.some(row => row.market === 'IN' && row.format === 'kindle' && row.published));
-  assert.doesNotMatch((await call('GET', '/book')).text, /href="https:\/\/www\.amazon\.in\/dp\/B0HYS8CPD5"/);
-  assert.equal((await call('POST', endpoint, { ...india, published: true }, { cookie })).status, 200, 'the static listing can be restored from the editor');
+  assert.ok(!(await marketCall('GET', endpoint, undefined, { cookie })).j.listings.some(row => row.market === 'IN' && row.format === 'kindle' && row.published));
+  assert.doesNotMatch((await marketCall('GET', '/book')).text, /href="https:\/\/www\.amazon\.in\/dp\/B0HYS8CPD5"/);
+  assert.equal((await marketCall('POST', endpoint, { ...india, published: true }, { cookie })).status, 200, 'the static listing can be restored from the editor');
 });
 
 test('marketplaces: proxy country detection never changes the shared HTML', async () => {
@@ -176,15 +189,15 @@ test('marketplaces: proxy country detection never changes the shared HTML', asyn
   assert.equal(uk.text, india.text);
 });
 
-test('marketplaces: a deployment built before the India Kindle cutoff drops that link at request time', async () => {
-  const afterCutoff = await startServer(env({ AP_TEST_NOW: '2027-02-27T12:00:00.000Z' }));
-  try {
-    for (const page of ['/book', '/book/worldwide', '/', '/read', '/book/buy', '/book.md', '/book/worldwide.md', '/llms.txt']) {
-      const response = await fetch(afterCutoff.url + page);
-      assert.equal(response.status, 200, page);
-      assert.doesNotMatch(await response.text(), /https:\/\/www\.amazon\.in\/dp\/B0HYS8CPD5/, page);
-    }
-  } finally { await afterCutoff.stop(); }
+test('marketplaces: a deployment built before the India Kindle cutoff retires the static link and updates the sitemap', async t => {
+  const afterCutoff = await startMarketplaceServer(t, '2027-02-26T18:30:00.000Z'); // 27 February at midnight in India
+  for (const page of ['/book', '/book/worldwide', '/', '/read', '/book/buy', '/book.md', '/book/worldwide.md', '/llms.txt']) {
+    const response = await fetch(afterCutoff.url + page);
+    assert.equal(response.status, 200, page);
+    assert.doesNotMatch(await response.text(), /https:\/\/www\.amazon\.in\/dp\/B0HYS8CPD5/, page);
+  }
+  const sitemap = await fetch(afterCutoff.url + '/sitemap.xml');
+  assert.match(await sitemap.text(), /<loc>https:\/\/aakashpriyadarshi\.com\/book\/worldwide<\/loc><lastmod>2027-02-27<\/lastmod>/);
 });
 
 test('marketplaces: dated offers, India Kindle fallback and input validation', () => {
