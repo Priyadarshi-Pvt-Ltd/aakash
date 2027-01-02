@@ -8,19 +8,19 @@ export const markets = {
   GB: { name: 'United Kingdom', host: 'www.amazon.co.uk', currency: 'GBP' },
   US: { name: 'United States', host: 'www.amazon.com', currency: 'USD' },
   CA: { name: 'Canada', host: 'www.amazon.ca', currency: 'CAD' },
-  AU: { name: 'Australia', host: 'www.amazon.com.au', currency: 'AUD', formats: ['paperback', 'kindle'] },
+  AU: { name: 'Australia', host: 'www.amazon.com.au', currency: 'AUD' },
   DE: { name: 'Germany', host: 'www.amazon.de', currency: 'EUR' },
   FR: { name: 'France', host: 'www.amazon.fr', currency: 'EUR' },
   IT: { name: 'Italy', host: 'www.amazon.it', currency: 'EUR' },
   ES: { name: 'Spain', host: 'www.amazon.es', currency: 'EUR' },
   NL: { name: 'Netherlands', host: 'www.amazon.nl', currency: 'EUR' },
-  IE: { name: 'Ireland', host: 'www.amazon.ie', currency: 'EUR', formats: ['paperback', 'hardcover'] },
-  JP: { name: 'Japan', host: 'www.amazon.co.jp', currency: 'JPY', formats: ['paperback', 'kindle'] },
-  BR: { name: 'Brazil', host: 'www.amazon.com.br', currency: 'BRL', formats: ['kindle'] },
-  MX: { name: 'Mexico', host: 'www.amazon.com.mx', currency: 'MXN', formats: ['kindle'] },
-  PL: { name: 'Poland', host: 'www.amazon.pl', currency: 'PLN', formats: ['paperback', 'hardcover'] },
-  SE: { name: 'Sweden', host: 'www.amazon.se', currency: 'SEK', formats: ['paperback', 'hardcover'] },
-  BE: { name: 'Belgium', host: 'www.amazon.com.be', currency: 'EUR', formats: ['paperback', 'hardcover'] }
+  IE: { name: 'Ireland', host: 'www.amazon.ie', currency: 'EUR' },
+  JP: { name: 'Japan', host: 'www.amazon.co.jp', currency: 'JPY' },
+  BR: { name: 'Brazil', host: 'www.amazon.com.br', currency: 'BRL' },
+  MX: { name: 'Mexico', host: 'www.amazon.com.mx', currency: 'MXN' },
+  PL: { name: 'Poland', host: 'www.amazon.pl', currency: 'PLN' },
+  SE: { name: 'Sweden', host: 'www.amazon.se', currency: 'SEK' },
+  BE: { name: 'Belgium', host: 'www.amazon.com.be', currency: 'EUR' }
 };
 
 // Amazon India's switch takes effect on the local calendar date.
@@ -75,8 +75,12 @@ export function publicListings(saved, date = todayInIndia()) {
 export const marketSlot = (name, fallback = '') => `<!--market:${name}-->${fallback}<!--/market:${name}-->`;
 export const markListings = '<!--market:listings-->';
 export const endListings = '<!--/market:listings-->';
-export function catalogFor(book, rows) {
-  const kdp = book.launchConfirmed ? publicListings(rows) : [];
+export function catalogFor(book, rows, date = todayInIndia()) {
+  const savedRows = Array.isArray(rows) ? rows : [];
+  const savedKeys = new Set(savedRows.filter(row => row && typeof row.market === 'string' && typeof row.format === 'string').map(listingKey));
+  const staticRows = (Array.isArray(book.marketplaceListings) ? book.marketplaceListings : [])
+    .filter(row => row && !savedKeys.has(listingKey(row)));
+  const kdp = book.launchConfirmed ? [...publicListings(staticRows, date), ...publicListings(savedRows, date)] : [];
   const indian = book.launchConfirmed ? book.retailers.filter(r => r.url && / (Paperback|Hardcover)$/.test(r.name)).map(r => ({
     region: 'IN', market: 'IN', format: r.name.split(' ').at(-1).toLowerCase(), label: r.name, url: r.url,
     name: r.name.replace(/ (Paperback|Hardcover)$/, '').replace(/^Amazon$/, 'Amazon India'), isbn: book.editions.find(e => r.name.endsWith(e.name))?.isbn,

@@ -60,7 +60,7 @@
       },
       {
         "name": "Kindle",
-        "url": ""
+        "url": "https://www.amazon.in/dp/B0HYS8CPD5"
       },
       {
         "name": "Flipkart Paperback",
@@ -74,6 +74,45 @@
         "name": "Clever Fox Publishing",
         "url": ""
       }
+    ],
+    "marketplaceListings": [
+      { "market": "IN", "format": "kindle", "asin": "B0HYS8CPD5", "isbn": "9788166213991", "published": true, "review": false, "verifiedOn": "2027-01-02" },
+      { "market": "US", "format": "kindle", "asin": "B0HYS8CPD5", "isbn": "9788166213991", "published": true, "review": false, "verifiedOn": "2027-01-02" },
+      { "market": "GB", "format": "kindle", "asin": "B0HYS8CPD5", "isbn": "9788166213991", "published": true, "review": false, "verifiedOn": "2027-01-02" },
+      { "market": "DE", "format": "kindle", "asin": "B0HYS8CPD5", "isbn": "9788166213991", "published": true, "review": false, "verifiedOn": "2027-01-02" },
+      { "market": "FR", "format": "kindle", "asin": "B0HYS8CPD5", "isbn": "9788166213991", "published": true, "review": false, "verifiedOn": "2027-01-02" },
+      { "market": "ES", "format": "kindle", "asin": "B0HYS8CPD5", "isbn": "9788166213991", "published": true, "review": false, "verifiedOn": "2027-01-02" },
+      { "market": "IT", "format": "kindle", "asin": "B0HYS8CPD5", "isbn": "9788166213991", "published": true, "review": false, "verifiedOn": "2027-01-02" },
+      { "market": "NL", "format": "kindle", "asin": "B0HYS8CPD5", "isbn": "9788166213991", "published": true, "review": false, "verifiedOn": "2027-01-02" },
+      { "market": "JP", "format": "kindle", "asin": "B0HYS8CPD5", "isbn": "9788166213991", "published": true, "review": false, "verifiedOn": "2027-01-02" },
+      { "market": "BR", "format": "kindle", "asin": "B0HYS8CPD5", "isbn": "9788166213991", "published": true, "review": false, "verifiedOn": "2027-01-02" },
+      { "market": "CA", "format": "kindle", "asin": "B0HYS8CPD5", "isbn": "9788166213991", "published": true, "review": false, "verifiedOn": "2027-01-02" },
+      { "market": "MX", "format": "kindle", "asin": "B0HYS8CPD5", "isbn": "9788166213991", "published": true, "review": false, "verifiedOn": "2027-01-02" },
+      { "market": "AU", "format": "kindle", "asin": "B0HYS8CPD5", "isbn": "9788166213991", "published": true, "review": false, "verifiedOn": "2027-01-02" },
+      { "market": "US", "format": "paperback", "asin": "B0HYDKVRXS", "isbn": "9788166213984", "published": true, "review": false, "verifiedOn": "2027-01-02" },
+      { "market": "GB", "format": "paperback", "asin": "B0HYDKVRXS", "isbn": "9788166213984", "published": true, "review": false, "verifiedOn": "2027-01-02" },
+      { "market": "DE", "format": "paperback", "asin": "B0HYDKVRXS", "isbn": "9788166213984", "published": true, "review": false, "verifiedOn": "2027-01-02" },
+      { "market": "FR", "format": "paperback", "asin": "B0HYDKVRXS", "isbn": "9788166213984", "published": true, "review": false, "verifiedOn": "2027-01-02" },
+      { "market": "ES", "format": "paperback", "asin": "B0HYDKVRXS", "isbn": "9788166213984", "published": true, "review": false, "verifiedOn": "2027-01-02" },
+      { "market": "IT", "format": "paperback", "asin": "B0HYDKVRXS", "isbn": "9788166213984", "published": true, "review": false, "verifiedOn": "2027-01-02" },
+      { "market": "NL", "format": "paperback", "asin": "B0HYDKVRXS", "isbn": "9788166213984", "published": true, "review": false, "verifiedOn": "2027-01-02" },
+      { "market": "JP", "format": "paperback", "asin": "B0HYDKVRXS", "isbn": "9788166213984", "published": true, "review": false, "verifiedOn": "2027-01-02" },
+      { "market": "BR", "format": "paperback", "asin": "B0HYDKVRXS", "isbn": "9788166213984", "published": true, "review": false, "verifiedOn": "2027-01-02" },
+      { "market": "CA", "format": "paperback", "asin": "B0HYDKVRXS", "isbn": "9788166213984", "published": true, "review": false, "verifiedOn": "2027-01-02" },
+      { "market": "MX", "format": "paperback", "asin": "B0HYDKVRXS", "isbn": "9788166213984", "published": true, "review": false, "verifiedOn": "2027-01-02" },
+      { "market": "AU", "format": "paperback", "asin": "B0HYDKVRXS", "isbn": "9788166213984", "published": true, "review": false, "verifiedOn": "2027-01-02" },
+      { "market": "US", "format": "hardcover", "asin": "B0HYDDS7LS", "isbn": "9788166214264", "published": true, "review": false, "verifiedOn": "2027-01-02" },
+      { "market": "GB", "format": "hardcover", "asin": "B0HYDDS7LS", "isbn": "9788166214264", "published": true, "review": false, "verifiedOn": "2027-01-02" },
+      { "market": "DE", "format": "hardcover", "asin": "B0HYDDS7LS", "isbn": "9788166214264", "published": true, "review": false, "verifiedOn": "2027-01-02" },
+      { "market": "FR", "format": "hardcover", "asin": "B0HYDDS7LS", "isbn": "9788166214264", "published": true, "review": false, "verifiedOn": "2027-01-02" },
+      { "market": "ES", "format": "hardcover", "asin": "B0HYDDS7LS", "isbn": "9788166214264", "published": true, "review": false, "verifiedOn": "2027-01-02" },
+      { "market": "IT", "format": "hardcover", "asin": "B0HYDDS7LS", "isbn": "9788166214264", "published": true, "review": false, "verifiedOn": "2027-01-02" },
+      { "market": "NL", "format": "hardcover", "asin": "B0HYDDS7LS", "isbn": "9788166214264", "published": true, "review": false, "verifiedOn": "2027-01-02" },
+      { "market": "JP", "format": "hardcover", "asin": "B0HYDDS7LS", "isbn": "9788166214264", "published": true, "review": false, "verifiedOn": "2027-01-02" },
+      { "market": "BR", "format": "hardcover", "asin": "B0HYDDS7LS", "isbn": "9788166214264", "published": true, "review": false, "verifiedOn": "2027-01-02" },
+      { "market": "CA", "format": "hardcover", "asin": "B0HYDDS7LS", "isbn": "9788166214264", "published": true, "review": false, "verifiedOn": "2027-01-02" },
+      { "market": "MX", "format": "hardcover", "asin": "B0HYDDS7LS", "isbn": "9788166214264", "published": true, "review": false, "verifiedOn": "2027-01-02" },
+      { "market": "AU", "format": "hardcover", "asin": "B0HYDDS7LS", "isbn": "9788166214264", "published": true, "review": false, "verifiedOn": "2027-01-02" }
     ],
     "excerpt": {
       "enabled": true,

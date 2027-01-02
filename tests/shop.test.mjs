@@ -11,7 +11,7 @@ import pg from 'pg';
 import { startMocks, startServer, build, ROOT, TEST_DB, dbName, dropSchema } from './helpers.mjs';
 import { openStore } from '../src/store.mjs';
 import { createShop, loadShopConfig } from '../src/shop.mjs';
-import { publicListings, validateListing } from '../src/marketplaces.mjs';
+import { catalogFor, publicListings, validateListing } from '../src/marketplaces.mjs';
 
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 // State-based waiting for the race tests: how many database sessions are waiting on the session `pid`, and a bounded poll for a condition.
@@ -93,6 +93,11 @@ test('shop: the buy page, terms and config are public when switched on; the pric
 test('marketplaces: admin publishes each edition independently and every public format uses the approved catalogue', async () => {
   const endpoint = '/api/admin/marketplaces';
   const cookie = ADMIN_COOKIE();
+  const siteBook = JSON.parse(fs.readFileSync(path.join(ROOT, 'content/site.json'), 'utf8')).book;
+  const staticListings = catalogFor(siteBook, [], '2027-01-02').kdp;
+  const staticKindleUrls = staticListings.filter(row => row.format === 'kindle').map(row => row.url);
+  const initialDirectory = await call('GET', '/book/worldwide');
+  for (const url of staticKindleUrls) assert.ok(initialDirectory.text.includes(`href="${url}"`), `server-rendered Kindle link: ${url}`);
   const gb = { market: 'GB', format: 'paperback', asin: 'B0TEST001A', price: '12.99', review: true, published: false };
   const us = { market: 'US', format: 'kindle', asin: 'B0TEST002A', price: 2.99, indiaKindle: true, published: true };
   const gbUrl = 'https://www.amazon.co.uk/dp/B0TEST001A';
@@ -115,6 +120,11 @@ test('marketplaces: admin publishes each edition independently and every public 
     assert.equal(response.status, 200);
     assert.ok(response.text.includes(`href="${gbUrl}"`) && response.text.includes(`href="${usUrl}"`), page);
     assert.ok(response.text.includes('https://amzn.in/d/07DaddF5'), page);
+    assert.ok(response.text.includes('href="https://www.amazon.in/dp/B0HYS8CPD5"'), page);
+    assert.ok(response.text.includes('ISBN 9788166213991'), page);
+    for (const row of staticListings.filter(row => !(row.market === 'US' && row.format === 'kindle') && !(row.market === 'GB' && row.format === 'paperback'))) {
+      assert.ok(response.text.includes(`href="${row.url}"`), `${page}: ${row.market} ${row.format}`);
+    }
     assert.ok(!response.text.includes('/dp/B0TEST001A?'));
   }
   const directory = await call('GET', '/book/worldwide');
@@ -125,6 +135,9 @@ test('marketplaces: admin publishes each edition independently and every public 
   for (const page of ['/llms.txt', '/llms.md', '/book.md', '/book/worldwide.md', '/book/worldwide']) {
     const response = await call('GET', page, undefined, { headers: { Accept: 'text/markdown' } });
     assert.ok(response.text.includes(gbUrl) && response.text.includes(usUrl), page);
+    for (const row of staticListings.filter(row => !(row.market === 'US' && row.format === 'kindle') && !(row.market === 'GB' && row.format === 'paperback'))) {
+      assert.ok(response.text.includes(row.url), `${page}: ${row.market} ${row.format}`);
+    }
     assert.doesNotMatch(response.text, /<!--\/?market:/);
   }
   const sitemap = (await call('GET', '/sitemap.xml')).text;
@@ -165,6 +178,36 @@ test('marketplaces: dated offers, India Kindle fallback and input validation', (
     { price: -1 }, { starts: '2027-02-29' }, { ends: '2027-01-10' }, { indiaKindle: true }]) {
     assert.throws(() => validateListing({ ...gb, ...bad }));
   }
+});
+
+test('marketplaces: all supplied Amazon formats are static, country-specific links and India Kindle retires on schedule', () => {
+  const book = JSON.parse(fs.readFileSync(path.join(ROOT, 'content/site.json'), 'utf8')).book;
+  const before = catalogFor(book, [], '2027-02-26');
+  const indiaKindle = before.all.find(row => row.region === 'IN' && row.format === 'kindle');
+  assert.deepEqual({ asin: indiaKindle.asin, url: indiaKindle.url, isbn: indiaKindle.isbn }, {
+    asin: 'B0HYS8CPD5', url: 'https://www.amazon.in/dp/B0HYS8CPD5', isbn: '9788166213991'
+  });
+  assert.ok(before.all.some(row => row.url === 'https://amzn.in/d/07DaddF5'));
+  assert.ok(before.all.some(row => row.url === 'https://amzn.in/d/02dZoap4'));
+  assert.deepEqual(before.all.filter(row => row.format === 'kindle').map(row => row.region).sort(), ['AU', 'BR', 'CA', 'DE', 'ES', 'FR', 'GB', 'IN', 'IT', 'JP', 'MX', 'NL', 'US']);
+  const domains = { US: 'com', GB: 'co.uk', DE: 'de', FR: 'fr', ES: 'es', IT: 'it', NL: 'nl', JP: 'co.jp', BR: 'com.br', CA: 'ca', MX: 'com.mx', AU: 'com.au' };
+  for (const [format, asin, isbn] of [
+    ['kindle', 'B0HYS8CPD5', '9788166213991'],
+    ['paperback', 'B0HYDKVRXS', '9788166213984'],
+    ['hardcover', 'B0HYDDS7LS', '9788166214264']
+  ]) {
+    const rows = before.kdp.filter(row => row.format === format);
+    const expectedMarkets = format === 'kindle' ? ['AU', 'BR', 'CA', 'DE', 'ES', 'FR', 'GB', 'IN', 'IT', 'JP', 'MX', 'NL', 'US'] : ['AU', 'BR', 'CA', 'DE', 'ES', 'FR', 'GB', 'IT', 'JP', 'MX', 'NL', 'US'];
+    assert.deepEqual(rows.map(row => row.market).sort(), expectedMarkets);
+    for (const row of rows) {
+      const host = row.market === 'IN' ? 'in' : domains[row.market];
+      assert.equal(row.url, `https://www.amazon.${host}/dp/${asin}`);
+      assert.equal(row.isbn, isbn);
+    }
+  }
+  assert.equal(catalogFor(book, [], '2027-02-27').all.some(row => row.region === 'IN' && row.format === 'kindle'), false);
+  assert.equal(catalogFor(book, [{ market: 'IN', format: 'kindle', asin: 'B0TEST001A', published: false }], '2027-02-26').all.some(row => row.region === 'IN' && row.format === 'kindle'), false);
+  for (const row of before.all.filter(row => row.format === 'kindle')) assert.equal(row.url, `https://www.amazon.${{ IN: 'in', US: 'com', GB: 'co.uk', DE: 'de', FR: 'fr', ES: 'es', IT: 'it', NL: 'nl', JP: 'co.jp', BR: 'com.br', CA: 'ca', MX: 'com.mx', AU: 'com.au' }[row.region]}/dp/B0HYS8CPD5`);
 });
 
 test('shop: checkout validates details, needs Turnstile, and creates a Razorpay order for the server-computed amount', async () => {

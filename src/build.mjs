@@ -7,7 +7,7 @@ import { renderFilms } from './films.mjs';
 import { renderApps } from './apps.mjs';
 import { ga4IdOf } from './analytics.mjs';
 import { markdownAlternates } from './markdown.mjs';
-import { catalogFor, renderMarketSlots, marketSlot, marketplaceMarkdown, markListings, endListings, markets, formats, worldwide } from './marketplaces.mjs';
+import { catalogFor, renderMarketSlots, marketSlot, marketplaceMarkdown, markListings, endListings, markets, formats, worldwide, todayInIndia, indiaKindleCutover } from './marketplaces.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const OUT = path.resolve(process.env.DIST_DIR || path.join(ROOT, 'dist'));
@@ -66,7 +66,7 @@ const book3d = (alt) => `<div class="book3d" data-book3d>
 <div class="b3-shadow" aria-hidden="true"></div>
 <p class="b3-hint" aria-hidden="true"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-3-6.7L21 8"/><path d="M21 3v5h-5"/></svg><span>Drag or tap to turn the book</span><span class="b3-hint-open"> · scroll to open it</span></p>
 </div>`;
-const retailersLive = B.retailers.filter(r => r.url);
+const retailersLive = B.retailers.filter(r => r.url && (r.name !== 'Kindle' || todayInIndia() < indiaKindleCutover));
 /* Chapter One requires explicit approval independent of dates. Early approval applies only to the excerpt. */
 const excerptFile = path.join(ROOT, 'content/excerpt/excerpt.md');
 const chapterApproved = B.launchConfirmed === true || B.excerpt.earlyReleaseApproved === true;
@@ -283,7 +283,7 @@ function retailerButtons(reader = false) {
     rows.push(`<a class="${primary}" href="${esc(r.url)}" rel="noopener" data-track="retailer_click" data-label="${esc(r.name)}">Buy on ${esc(r.name)}</a>`);
   }
   if (!B.launchConfirmed) return `<div class="edition-list">${rows.join('')}</div>`;
-  return `${marketSection('buy')}<details class="market-india" data-india-stores open><summary>Indian print retailers</summary><div class="edition-list">${rows.join('')}</div></details>`;
+  return `${marketSection('buy')}<details class="market-india" data-india-stores open><summary>Indian editions</summary><div class="edition-list">${rows.join('')}</div></details>`;
 }
 const eventCard = e => `<div class="event-card"><p class="event-date">${esc(e.dateDisplay.split(' ')[0].slice(0, 3))}<small>${esc(e.dateDisplay.split(' ').slice(-1)[0])}</small></p><p style="margin:0;font-size:15px"><strong>${esc(e.name)}</strong>${e.location ? ` · ${esc(e.location)}` : ''}<br><span class="muted">${esc(e.description)}${e.authorAttending ? '' : ''}</span></p></div>`;
 const FAQ = [
@@ -1865,7 +1865,7 @@ function writeAll() {
   // llms.txt: a plain-Markdown summary for AI assistants, generated from the same content files
   {
     const P = pj.projects, groups = pj.groups, L = site.person.links;
-    const live = B.retailers.filter(r => r.url), ev = site.events;
+    const live = B.retailers.filter(r => r.url && (r.name !== 'Kindle' || todayInIndia() < indiaKindleCutover)), ev = site.events;
     const projLine = x => {
       const page = x.featured ? `${URL0}/developer/projects/${x.slug}` : (x.repo || '');
       return `- ${page ? `[${x.name}](${page})` : x.name} (${x.kind}): ${x.summary}`;

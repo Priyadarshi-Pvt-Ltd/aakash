@@ -82,7 +82,7 @@ test('marketplace editor publishes a verified link and the mobile selector remem
     await page.goto(srv.url + '/book/worldwide');
     const recommendation = page.locator('[data-market-recommended]');
     await recommendation.getByRole('link', { name: 'Amazon United Kingdom · Paperback' }).waitFor();
-    assert.equal(await recommendation.locator('a').getAttribute('href'), url);
+    assert.equal(await recommendation.getByRole('link', { name: 'Amazon United Kingdom · Paperback' }).getAttribute('href'), url);
     assert.equal(await page.getByLabel('Shopping region').inputValue(), 'GB');
     await page.getByLabel('Shopping region').selectOption('IN');
     await recommendation.getByRole('link', { name: 'Amazon India · Paperback' }).waitFor();
@@ -129,7 +129,7 @@ test('buy page: four editions, retail ones link out, choosing one opens checkout
     assert.equal(await paperback.locator('a[data-retailer="Amazon Paperback"]').getAttribute('href'), 'https://amzn.in/d/07DaddF5');
     assert.equal(await paperback.locator('a[data-retailer="Ziffybees Paperback"]').getAttribute('href'), 'https://ziffybees.com/products/a-happy-man-who-didnt-cry-8627911618?variant=Paperback');
     assert.equal(await paperback.locator('[data-price]').textContent(), '₹499 India launch price', 'Indian print prices identify their market');
-    assert.equal(await page.locator('.shop-card[data-format=kindle] [data-price] a').getAttribute('href'), '/book/worldwide', 'Kindle availability is shown in the worldwide guide');
+    assert.equal(await page.locator('.shop-card[data-format=kindle] a[data-retailer="Kindle"]').getAttribute('href'), 'https://www.amazon.in/dp/B0HYS8CPD5', 'the live India Kindle edition links to its verified Amazon listing');
     const hardcover = page.locator('.shop-card[data-format=hardcover]');
     assert.equal(await hardcover.locator('a[data-retailer]').count(), 3, 'the hardcover card shows all live listings');
     assert.equal(await hardcover.locator('a[data-retailer="Flipkart Hardcover"]').getAttribute('href'), 'https://www.flipkart.com/happy-man-didn-t-cry/p/itm1e7ed10296da6?pid=9788166214264');

@@ -19,6 +19,7 @@ before(() => {
 const site = () => JSON.parse(fs.readFileSync(path.join(ROOT, 'content/site.json'), 'utf8'));
 const attr = (h, re) => [...h.matchAll(re)].map(m => m[1]);
 const ld = h => attr(h, /<script type="application\/ld\+json">([\s\S]*?)<\/script>/g).map(j => JSON.parse(j));
+const ldNodes = h => ld(h).flatMap(block => block['@graph'] || [block]);
 
 test('every route is generated, plus 404, sitemap, robots, llms.txt and manifest', () => {
   for (const r of routes) assert.ok(fs.existsSync(fileFor(r.route)), r.route);
@@ -49,7 +50,7 @@ test('Markdown negotiation respects the most specific Accept quality and default
 });
 
 test('book retailer links are distinct by format and render on the public book pages', () => {
-  const expected = [["Amazon Paperback","https://amzn.in/d/07DaddF5"],["Amazon Hardcover","https://amzn.in/d/02dZoap4"],["Ziffybees Paperback","https://ziffybees.com/products/a-happy-man-who-didnt-cry-8627911618?variant=Paperback"],["Ziffybees Hardcover","https://ziffybees.com/products/a-happy-man-who-didnt-cry-8627911618?variant=Hardback"],["Flipkart Paperback","https://www.flipkart.com/happy-man-didn-t-cry/p/itm1e7ed10296da6?pid=9788166213984"],["Flipkart Hardcover","https://www.flipkart.com/happy-man-didn-t-cry/p/itm1e7ed10296da6?pid=9788166214264"]];
+  const expected = [["Amazon Paperback","https://amzn.in/d/07DaddF5"],["Amazon Hardcover","https://amzn.in/d/02dZoap4"],["Ziffybees Paperback","https://ziffybees.com/products/a-happy-man-who-didnt-cry-8627911618?variant=Paperback"],["Ziffybees Hardcover","https://ziffybees.com/products/a-happy-man-who-didnt-cry-8627911618?variant=Hardback"],["Kindle","https://www.amazon.in/dp/B0HYS8CPD5"],["Flipkart Paperback","https://www.flipkart.com/happy-man-didn-t-cry/p/itm1e7ed10296da6?pid=9788166213984"],["Flipkart Hardcover","https://www.flipkart.com/happy-man-didn-t-cry/p/itm1e7ed10296da6?pid=9788166214264"]];
   assert.deepEqual(site().book.retailers.filter(r => r.url).map(r => [r.name, r.url]), expected);
   assert.deepEqual(site().book.formats, ['Paperback', 'Hardcover']);
   assert.match(html['/book'], /<dt>Formats<\/dt><dd>Paperback, Hardcover<\/dd>/);
@@ -314,21 +315,23 @@ test('DearYou has a public privacy policy that describes the first Android relea
 test('structured data: one Person entity shared across the whole site, connected to Book, WebSite and pages', () => {
   const ids = new Set();
   for (const [r, h] of Object.entries(html)) {
-    const graphs = ld(h);
-    assert.ok(graphs.length <= 1, `${r} has a single JSON-LD block`);
-    for (const g of graphs) for (const n of g['@graph']) {
+    const blocks = ld(h);
+    assert.ok(blocks.length <= 2, `${r} has no more than the page graph and its marketplace data`);
+    for (const n of ldNodes(h)) {
       if (n['@type'] === 'Person') ids.add(n['@id']);
       for (const k of ['author', 'creator', 'mainEntity']) if (n[k] && n[k]['@id'] && /#person$/.test(n[k]['@id'])) assert.equal(n[k]['@id'], 'https://aakashpriyadarshi.com/#person', `${r} ${k}`);
     }
   }
   assert.deepEqual([...ids], ['https://aakashpriyadarshi.com/#person']);
-  const book = ld(html['/book'])[0]['@graph'].find(n => n['@type'] === 'Book');
+  const book = ldNodes(html['/book']).find(n => n['@type'] === 'Book' && n.numberOfPages);
   assert.equal(book.author['@id'], 'https://aakashpriyadarshi.com/#person');
   assert.equal(book.numberOfPages, Number(site().book.pages));
   assert.ok(!('datePublished' in book), 'no publication date until the release is confirmed');
-  const dev = ld(html['/developer'])[0]['@graph'];
+  const kdpBook = ldNodes(html['/book']).find(n => n['@type'] === 'Book' && n.workExample?.some(e => e.identifier?.value === 'B0HYS8CPD5'));
+  assert.ok(kdpBook.workExample.some(e => e.identifier.value === 'B0HYS8CPD5' && e.isbn === '9788166213991'));
+  const dev = ldNodes(html['/developer']);
   assert.ok(dev.some(n => n['@type'] === 'ProfilePage' && n.mainEntity['@id'].endsWith('/#person')));
-  const q = ld(html['/quotes/2020-03-06-rise-up-in-a-good-way'])[0]['@graph'].find(n => n['@type'] === 'Quotation');
+  const q = ldNodes(html['/quotes/2020-03-06-rise-up-in-a-good-way']).find(n => n['@type'] === 'Quotation');
   assert.match(q.text, /Rise up in a good way\.$/); assert.equal(q.dateCreated, '2020-03-06');
 });
 
@@ -616,7 +619,9 @@ test("home leads with the book title and keeps the author’s own lines", () => 
 });
 
 test('SEO: breadcrumbs on inner pages, FAQ data on the home page, preview-friendly robots meta, a heading on every quote page', () => {
-  const ld = f => JSON.parse(fs.readFileSync(path.join(DIST, f), 'utf8').match(/<script type="application\/ld\+json">([\s\S]*?)<\/script>/)[1])['@graph'];
+  const ld = f => attr(fs.readFileSync(path.join(DIST, f), 'utf8'), /<script type="application\/ld\+json">([\s\S]*?)<\/script>/g).flatMap(block => {
+    const parsed = JSON.parse(block); return parsed['@graph'] || [parsed];
+  });
   const crumbs = f => ld(f).find(n => n['@type'] === 'BreadcrumbList').itemListElement.map(i => [i.name, i.item.replace('https://aakashpriyadarshi.com', '')]);
   assert.deepEqual(crumbs('book/index.html'), [['Home', '/'], ['The book', '/book']]);
   assert.deepEqual(crumbs('developer/projects/wevory/index.html'), [['Home', '/'], ['Developer', '/developer'], ['Wevory', '/developer/projects/wevory']]);
@@ -640,7 +645,7 @@ test('the italic display font is preloaded only on pages whose main heading uses
 
 test('the launch is consistent across HTML, search data, public Markdown and the no-script shop', () => {
   const shop = fs.readFileSync(path.join(DIST, '.admin/buy.html'), 'utf8');
-  const editions = ld(html['/book'])[0]['@graph'].find(n => n['@type'] === 'Book').workExample;
+  const editions = ldNodes(html['/book']).find(n => n['@type'] === 'Book' && n.numberOfPages).workExample;
   assert.equal(editions.length, 3);
   const facts = [html['/book'], html['/press'], ...['book.md', 'llms.txt'].map(f => fs.readFileSync(path.join(DIST, f), 'utf8'))];
   for (const page of facts) assert.match(page, /316 pages/);
