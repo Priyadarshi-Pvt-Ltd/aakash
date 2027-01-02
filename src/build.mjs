@@ -155,6 +155,7 @@ function footer(mode, bookCaption = REL) {
   const col = (h, links) => `<div><p class="foot-h">${h}</p>${links.join('')}</div>`;
   const connect = [a(L.instagram, 'Instagram', true), ...(dev || !L.facebook ? [] : [a(L.facebook, 'Facebook', true)]),
     a(L.linkedin, 'LinkedIn', true), ...(dev || !L.linktree ? [] : [a(L.linktree, 'Linktree', true)]),
+    ...(dev || !L.amazonAuthor ? [] : [a(L.amazonAuthor, 'Amazon author profile', true)]),
     a(L.github, 'GitHub'), ...(dev ? [a(L.scholar, 'Google Scholar', true), a(L.leetcode, 'LeetCode', true)] : []), a(`mailto:${P.email}`, 'Email')];
   const cols = dev
     ? [col('Work', [DEV_LINKS.about, DEV_LINKS.projects, DEV_LINKS.experience, ...DEV_LINKS.evidence, DEV_LINKS.articles, DEV_LINKS.apps].map(([h, l]) => a(h, l.replace(/^\.\//, '').replace(/^./, c => c.toUpperCase())))), col('Get in touch', [a('/developer/contact', 'Contact'), a('/', 'Author side'), a('/privacy', 'Privacy')]), col('Connect', connect)]
@@ -332,6 +333,8 @@ const webPage = (route, name, extra = {}) => ({ '@type': 'WebPage', '@id': URL0 
 const profilePage = (route, name) => ({ ...webPage(route, name), '@type': 'ProfilePage', mainEntity: { '@id': PERSON_ID } });
 
 /* ---------------- author pages ---------------- */
+const amazonAuthorLink = P.links.amazonAuthor
+  ? `<a class="link-arrow" href="${esc(P.links.amazonAuthor)}" rel="me">Amazon author profile</a>` : '';
 const shortBio = `I'm Aakash, a software engineer, AI researcher and entrepreneur from Patna, Bihar. I began writing my first book in 2016, as a student at Galgotias College. My writing is shaped by Indian culture, Buddhist philosophy and a long curiosity about the gap between what people show the world and what they carry privately.`;
 const aboutPills = (withDev = true) => `<div class="row">
 <span class="pw" style="--i:0;animation-delay:.1s"><a class="pill" href="${P.links.instagram}">${icon.ig}Instagram</a></span>
@@ -444,6 +447,7 @@ ${retailerButtons()}
 <div class="prose in d5">
 <p>He's the one who makes everyone laugh. He spreads happiness wherever he goes and chooses kindness every time, while carrying a pain he has never let anyone see.</p>
 <p><em>${esc(B.title)}</em> is a novella about silence, love, and the courage to heal. It explores masculinity, friendship, family, grief and emotional suppression, and questions the expectation that men must stay strong no matter what they are going through inside.</p>
+${amazonAuthorLink ? `<p>${amazonAuthorLink}</p>` : ''}
 </div>
 <dl class="facts in d6">
 <div><dt>Release</dt><dd>${esc(REL)}</dd></div>
@@ -740,6 +744,7 @@ const aboutPage = page({
 <p class="eyebrow in">About</p>
 <h1 class="h1">${words('Behind the words.', { load: true, hi: [2], italic: true })}</h1>
 <p class="lead in d3">${esc(P.locationLine)}.</p>
+${amazonAuthorLink ? `<div class="row in d4">${amazonAuthorLink}</div>` : ''}
 </div>
 <div class="photo msk-in zoom" style="max-width:460px;justify-self:center;width:100%">${pic('author-portrait', 'Aakash Priyadarshi smiling, wearing glasses and a black quarter-zip jumper', { w: 800, h: 1067, eager: true })}</div>
 </div></section>
@@ -1926,7 +1931,7 @@ ${projects}
 
 ## Links
 
-${[['GitHub', L.github], ['LinkedIn', L.linkedin], ['Instagram', L.instagram], ['Facebook', L.facebook], ['Linktree', L.linktree], ['Google Scholar', L.scholar], ['LeetCode', L.leetcode], ['Kaggle', L.kaggle], ['Goodreads', L.goodreads]].filter(x => x[1]).map(([n, u]) => `- [${n}](${u})`).join('\n')}
+${[['GitHub', L.github], ['LinkedIn', L.linkedin], ['Instagram', L.instagram], ['Facebook', L.facebook], ['Linktree', L.linktree], ['Amazon author profile', L.amazonAuthor], ['Google Scholar', L.scholar], ['LeetCode', L.leetcode], ['Kaggle', L.kaggle], ['Goodreads', L.goodreads]].filter(x => x[1]).map(([n, u]) => `- [${n}](${u})`).join('\n')}
 
 ## Optional
 
@@ -1936,7 +1941,7 @@ ${posts.some(p => !p.draft) ? `- [Journal](${URL0}/journal)\n` : ''}
 `;
     fs.writeFileSync(path.join(OUT, 'llms.txt'), md);
     fs.writeFileSync(path.join(OUT, markdownAlternates.get('/')), md);
-    fs.writeFileSync(path.join(OUT, markdownAlternates.get('/book')), `# ${B.title}\n\nThe debut novella by ${site.person.name}. [Book page](${URL0}/book).\n\n${bookFacts}${marketMarkdown}`);
+    fs.writeFileSync(path.join(OUT, markdownAlternates.get('/book')), `# ${B.title}\n\nThe debut novella by ${site.person.name}. [Book page](${URL0}/book).${L.amazonAuthor ? ` [Amazon author profile](${L.amazonAuthor}).` : ''}\n\n${bookFacts}${marketMarkdown}`);
     if (worldwidePage) fs.writeFileSync(path.join(OUT, markdownAlternates.get(worldwide)), `# ${worldwideTitle}\n\n${markListings}\n\n${marketplaceMarkdown(staticCatalog)}${endListings}\n`);
     fs.writeFileSync(path.join(OUT, markdownAlternates.get('/films')), `# Stories Beyond the Pages\n\nShort films by ${site.person.name} inspired by *[${B.title}](${URL0}/book)*.\n\n${films.markdown}\n`);
     fs.writeFileSync(path.join(OUT, markdownAlternates.get('/developer')), `# ${site.person.name} — Developer portfolio\n\n[Portfolio and experience](${URL0}/developer) · [Research](${URL0}/developer/research)\n\n[Google Scholar](${L.scholar}) · [LeetCode](${L.leetcode})\n\n## Public projects\n\n${projects}\n`);

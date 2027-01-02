@@ -646,6 +646,19 @@ test('social profiles: Facebook and Linktree are in the author footer and in the
   assert.doesNotMatch(fs.readFileSync(path.join(DIST, 'developer/index.html'), 'utf8'), />Facebook<\/a>/);
 });
 
+test('the Amazon author profile is linked from author pages, structured data and the public Markdown', () => {
+  const url = 'https://www.amazon.com/author/aakashpriyadarshi';
+  const anchor = `href="${url}" rel="me">Amazon author profile</a>`;
+  assert.ok(html['/'].split('<footer')[1].includes(anchor));
+  for (const route of ['/about', '/book']) {
+    assert.ok(html[route].split('<footer')[0].includes(anchor), route);
+    assert.ok(ldNodes(html[route]).find(node => node['@type'] === 'Person')?.sameAs.includes(url), route);
+  }
+  for (const file of ['llms.txt', 'llms.md', 'book.md']) {
+    assert.ok(fs.readFileSync(path.join(DIST, file), 'utf8').includes(`[Amazon author profile](${url})`), file);
+  }
+});
+
 test('social profiles: a profile URL with HTML-sensitive characters is escaped in the footer', () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'social-'));
   try {
