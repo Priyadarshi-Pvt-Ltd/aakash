@@ -200,6 +200,29 @@ test('marketplaces: a deployment built before the India Kindle cutoff retires th
   assert.match(await sitemap.text(), /<loc>https:\/\/aakashpriyadarshi\.com\/book\/worldwide<\/loc><lastmod>2027-02-27<\/lastmod>/);
 });
 
+test('marketplaces: rescheduling an expired listing preserves the sitemap modification date', async t => {
+  const instant = '2027-01-15T12:00:00.000Z';
+  const dataDir = path.join(tmp, instant);
+  const schema = dbName(dataDir);
+  let server;
+  t.after(async () => {
+    try { await server?.stop(); }
+    finally { await dropSchema(schema); }
+  });
+  const listing = { market: 'GB', format: 'paperback', asin: 'B0TEST001A', published: true, ends: '2027-01-10' };
+  const store = await openStore({ url: TEST_DB, schema, retryDelays: [0] });
+  try {
+    await store.setSetting('marketplace.GB.paperback', { ...listing, verifiedOn: '2027-01-02', publicModifiedOn: '2027-01-02' });
+  } finally { await store.close(); }
+  server = await startServer(env({ DATA_DIR: dataDir, AP_TEST_NOW: instant }));
+  const lastmod = /<loc>https:\/\/aakashpriyadarshi\.com\/book\/worldwide<\/loc><lastmod>2027-01-10<\/lastmod>/;
+  assert.match((await call('GET', '/sitemap.xml', undefined, { server })).text, lastmod);
+  const save = await call('POST', '/api/admin/marketplaces', { ...listing, starts: '2027-02-01', ends: '2027-02-02' },
+    { server, cookie: sessionFor(ADMIN, Date.parse(instant)) });
+  assert.equal(save.status, 200);
+  assert.match((await call('GET', '/sitemap.xml', undefined, { server })).text, lastmod);
+});
+
 test('marketplaces: dated offers, India Kindle fallback and input validation', () => {
   const row = (market, asin, other = {}) => ({ market, asin, format: 'kindle', published: true, verifiedOn: '2027-01-02', ...other });
   const india = row('IN', 'B0TEST001A');
@@ -1081,6 +1104,14 @@ test('partner events never pay. Verified retail rows reconcile once, reverse and
     assert.equal((await call('POST', '/api/event', { name, props: { label } }, { cookie: ref })).status, 204);
   }
   assert.deepEqual((await me()).engagement, { chapter: 1, film: 1, flipkart: 1 });
+  const kindle = { label: 'Kindle', market: 'US', format: 'kindle', href: 'https://www.amazon.com/dp/B0HYS8CPD5' };
+  const click = props => call('POST', '/api/event', { name: 'retailer_click', props }, { cookie: ref });
+  assert.equal((await click(kindle)).status, 204);
+  assert.equal((await me()).engagement.amazon, 1);
+  for (const mismatch of [{ market: 'GB' }, { href: 'https://www.amazon.com/dp/B0TEST001A' }, { label: 'Unknown' }]) {
+    assert.equal((await click({ ...kindle, ...mismatch })).status, 204);
+  }
+  assert.equal((await me()).engagement.amazon, 1);
   assert.equal((await me()).retail.balance, 0);
   const row = 'flipkart,PR50READ,statement-001,2,110.50,verified';
   const record = rows => post('retail', { rows, confirmed: true });
